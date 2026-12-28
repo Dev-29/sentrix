@@ -20,6 +20,7 @@ const (
 	// JetStream's limit of 50 open atomic batches per stream.
 	maxInFlight    = 32
 	publishTimeout = 15 * time.Second
+	recordTimeout  = 5 * time.Second
 )
 
 var (
@@ -29,7 +30,7 @@ var (
 	})
 	rejectedTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_rejected_total",
-		Help: "Batches refused, by reason. The agent keeps the events of every one.",
+		Help: "Requests refused, by reason. The agent keeps the events of a refused batch.",
 	}, []string{"reason"})
 )
 
@@ -38,12 +39,18 @@ type Publisher interface {
 	Publish(ctx context.Context, events []envelope.Received) error
 }
 
+// Heartbeats keeps the latest report of each agent.
+type Heartbeats interface {
+	RecordHeartbeat(ctx context.Context, agentID string, h envelope.Heartbeat) error
+}
+
 // NewServer returns the ingest server for addr. tlsConfig must require and
 // verify client certificates.
-func NewServer(addr string, tlsConfig *tls.Config, pub Publisher, log *slog.Logger) *http.Server {
-	g := &gateway{pub: pub, log: log, slots: make(chan struct{}, maxInFlight)}
+func NewServer(addr string, tlsConfig *tls.Config, pub Publisher, beats Heartbeats, log *slog.Logger) *http.Server {
+	g := &gateway{pub: pub, beats: beats, log: log, slots: make(chan struct{}, maxInFlight)}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /v1/batches", g.ingest)
+	mux.HandleFunc("POST /v1/batches", g.identified(g.ingest))
+	mux.HandleFunc("POST /v1/heartbeat", g.identified(g.heartbeat))
 	return &http.Server{
 		Addr:              addr,
 		Handler:           mux,
@@ -59,22 +66,46 @@ func NewServer(addr string, tlsConfig *tls.Config, pub Publisher, log *slog.Logg
 
 type gateway struct {
 	pub   Publisher
+	beats Heartbeats
 	log   *slog.Logger
 	slots chan struct{}
 }
 
-func (g *gateway) ingest(w http.ResponseWriter, r *http.Request) {
-	// The identity comes from the verified certificate and nowhere else.
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-		g.reject(w, http.StatusUnauthorized, "identity", "a verified client certificate is required")
-		return
+// identified passes on the agent's identity. It comes from the verified
+// certificate and nowhere else.
+func (g *gateway) identified(next func(w http.ResponseWriter, r *http.Request, agentID string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+			g.reject(w, http.StatusUnauthorized, "identity", "a verified client certificate is required")
+			return
+		}
+		agentID, err := pki.AgentID(r.TLS.VerifiedChains[0][0])
+		if err != nil {
+			g.reject(w, http.StatusUnauthorized, "identity", err.Error())
+			return
+		}
+		next(w, r, agentID)
 	}
-	agentID, err := pki.AgentID(r.TLS.VerifiedChains[0][0])
-	if err != nil {
-		g.reject(w, http.StatusUnauthorized, "identity", err.Error())
-		return
-	}
+}
 
+func (g *gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID string) {
+	h, err := envelope.DecodeHeartbeat(r.Body)
+	if err != nil {
+		g.log.Warn("heartbeat refused", "agent_id", agentID, "error", err)
+		g.reject(w, http.StatusBadRequest, "malformed", err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), recordTimeout)
+	defer cancel()
+	if err := g.beats.RecordHeartbeat(ctx, agentID, h); err != nil {
+		g.log.Error("can't record heartbeat", "agent_id", agentID, "error", err)
+		g.reject(w, http.StatusServiceUnavailable, "database", "the heartbeat can't be stored right now")
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string) {
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()

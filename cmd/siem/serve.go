@@ -19,6 +19,7 @@ import (
 	"sentrix/internal/processor"
 	"sentrix/internal/queue"
 	"sentrix/internal/store/clickhouse"
+	"sentrix/internal/store/postgres"
 )
 
 const (
@@ -41,7 +42,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	}
 	needs := [][]string{config.NeedsNATS}
 	if slices.Contains(roles, roleGateway) {
-		needs = append(needs, config.NeedsGateway)
+		needs = append(needs, config.NeedsGateway, config.NeedsPostgres)
 	}
 	if slices.Contains(roles, roleProcessor) {
 		needs = append(needs, config.NeedsClickHouse)
@@ -71,7 +72,12 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		if err != nil {
 			return cmd.fail(err)
 		}
-		srv := gateway.NewServer(cfg.Gateway.Addr, tlsConfig, q, log)
+		db, err := postgres.OpenDB(cfg.Postgres.DSN)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		defer db.Close() //nolint:errcheck // nothing to flush
+		srv := gateway.NewServer(cfg.Gateway.Addr, tlsConfig, q, postgres.NewAgents(db), log)
 		group.Go(func() error { return httpserver.Run(ctx, srv) })
 	}
 	if slices.Contains(roles, roleProcessor) {

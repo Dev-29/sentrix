@@ -18,6 +18,8 @@ const (
 	MaxBatchEvents  = 1000
 	MaxCompressed   = 2 << 20
 	MaxDecompressed = 16 << 20
+
+	maxHostName = 255
 )
 
 // Envelope is one log record as the agent sends it.
@@ -124,7 +126,7 @@ func (e *Envelope) Validate() error {
 	}{
 		{"source_type", e.SourceType, 64},
 		{"source_id", e.SourceID, 4096},
-		{"host_name", e.HostName, 255},
+		{"host_name", e.HostName, maxHostName},
 		{"timezone", e.Timezone, 64},
 	} {
 		if f.value == "" || len(f.value) > f.limit {

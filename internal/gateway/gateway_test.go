@@ -34,8 +34,25 @@ func (f *fakeQueue) Publish(_ context.Context, events []envelope.Received) error
 	return f.err
 }
 
-// start runs the gateway with real mTLS and returns its URL.
+type fakeAgents struct {
+	err    error
+	latest map[string]envelope.Heartbeat
+}
+
+func (f *fakeAgents) RecordHeartbeat(_ context.Context, agentID string, h envelope.Heartbeat) error {
+	if f.err == nil {
+		f.latest = map[string]envelope.Heartbeat{agentID: h}
+	}
+	return f.err
+}
+
+// start runs the gateway with real mTLS and returns the URL for batches.
 func start(t *testing.T, ca *testenv.CA, pub Publisher) string {
+	t.Helper()
+	return startWith(t, ca, pub, &fakeAgents{}) + "/v1/batches"
+}
+
+func startWith(t *testing.T, ca *testenv.CA, pub Publisher, beats Heartbeats) string {
 	t.Helper()
 	cert, key := ca.Issue(t, "gateway", x509.ExtKeyUsageServerAuth)
 	tlsConfig, err := pki.ServerTLS(cert, key, ca.File)
@@ -43,11 +60,11 @@ func start(t *testing.T, ca *testenv.CA, pub Publisher) string {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(nil)
-	srv.Config = NewServer("", tlsConfig, pub, slog.New(slog.DiscardHandler))
+	srv.Config = NewServer("", tlsConfig, pub, beats, slog.New(slog.DiscardHandler))
 	srv.TLS = tlsConfig
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return srv.URL + "/v1/batches"
+	return srv.URL
 }
 
 func client(t *testing.T, serverCA, clientCA *testenv.CA, name string, usage x509.ExtKeyUsage) *http.Client {
@@ -201,12 +218,47 @@ func TestRefusesWhenBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(g.ingest))
+	srv := httptest.NewUnstartedServer(g.identified(g.ingest))
 	srv.TLS = tlsConfig
 	srv.StartTLS()
 	defer srv.Close()
 	status, err := post(t, client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth), srv.URL, batch(t, "x"))
 	if err != nil || status != http.StatusTooManyRequests {
 		t.Errorf("status %d, %v; want 429", status, err)
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	ca, agents := testenv.NewCA(t), &fakeAgents{}
+	url := startWith(t, ca, &fakeQueue{}, agents) + "/v1/heartbeat"
+	agent := client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth)
+
+	// Invariant 4: the identity comes from the certificate here, too.
+	good := `{"agent_id":"victim","version":"v1","host_name":"web01","buffer_bytes":5,"buffer_max_bytes":10,"last_event_at":"2026-12-28T10:00:00Z"}`
+	if status, err := post(t, agent, url, []byte(good)); err != nil || status != http.StatusOK {
+		t.Fatalf("status %d, %v", status, err)
+	}
+	if h, ok := agents.latest["agent-7"]; !ok || h.Version != "v1" || h.BufferBytes != 5 || h.LastEventAt.IsZero() {
+		t.Errorf("recorded %+v", agents.latest)
+	}
+	for name, body := range map[string]string{
+		"garbage":            `x`,
+		"no version":         `{"host_name":"h"}`,
+		"control characters": `{"version":"\u001b[2J","host_name":"h"}`,
+		"zero byte":          `{"version":"v","host_name":"h\u0000"}`,
+		"negative size":      `{"version":"v","host_name":"h","buffer_bytes":-1}`,
+		"impossible time":    `{"version":"v","host_name":"h","last_event_at":"0002-01-01T00:00:00Z"}`,
+		"too long":           `{"version":"v","host_name":"h","x":"` + strings.Repeat("x", 5000) + `"}`,
+	} {
+		if status, err := post(t, agent, url, []byte(body)); err != nil || status != http.StatusBadRequest {
+			t.Errorf("%s: status %d, %v; want 400", name, status, err)
+		}
+	}
+	agents.err = errors.New("database is down")
+	if status, err := post(t, agent, url, []byte(good)); err != nil || status != http.StatusServiceUnavailable {
+		t.Errorf("status %d, %v; want 503", status, err)
+	}
+	if status, err := post(t, client(t, ca, testenv.NewCA(t), "agent-7", x509.ExtKeyUsageClientAuth), url, []byte(good)); err == nil {
+		t.Errorf("another CA: status %d, want a failed handshake", status)
 	}
 }
