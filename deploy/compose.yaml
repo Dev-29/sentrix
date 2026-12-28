@@ -1,0 +1,64 @@
+# Local environment. Every port is bound to 127.0.0.1.
+# Credentials come from deploy/.env, which `make dev-secrets` creates.
+name: siem
+
+services:
+  nats:
+    image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    command: ["-c", "/etc/nats/siem.conf"]
+    environment:
+      NATS_USER: ${NATS_USER:?run make dev-secrets}
+      NATS_PASSWORD: ${NATS_PASSWORD:?run make dev-secrets}
+    ports:
+      - "127.0.0.1:${NATS_PORT:?run make dev-secrets}:4222"
+    volumes:
+      - ./nats.conf:/etc/nats/siem.conf:ro
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8222/healthz?js-server-only=true"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.12.10.4-alpine@sha256:7aabfe537234c07264a0c02533ec5aa44c635bfcdb737e4437e7d544682ac08f
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:?run make dev-secrets}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?run make dev-secrets}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run make dev-secrets}
+    ports:
+      - "127.0.0.1:${CLICKHOUSE_PORT:?run make dev-secrets}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      # The image first runs a temporary server on 127.0.0.1 to create the
+      # database. Asking through the container's own address skips that one.
+      test: ["CMD-SHELL", "wget -qO- http://$$(hostname):8123/ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  postgres:
+    image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?run make dev-secrets}
+      POSTGRES_USER: ${POSTGRES_USER:?run make dev-secrets}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make dev-secrets}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:?run make dev-secrets}:5432"
+    volumes:
+      # Since version 18 the image keeps data in a per-version folder below this path.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the image's temporary setup server has only a socket.
+      test: ["CMD-SHELL", "pg_isready -q -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  nats-data:
+  clickhouse-data:
+  postgres-data:

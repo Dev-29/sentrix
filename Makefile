@@ -1,0 +1,76 @@
+SHELL := /bin/bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+GOLANGCI_VERSION    := v2.16.0
+GOVULNCHECK_VERSION := v1.11.0
+GOLANGCI := bin/golangci-lint-$(GOLANGCI_VERSION)
+
+ENV_FILE := deploy/.env
+COMPOSE  := docker compose --env-file $(ENV_FILE) -f deploy/compose.yaml
+LOAD_ENV := set -a; source $(ENV_FILE); set +a;
+
+BINARIES  := ./cmd/siem ./cmd/siem-agent
+PLATFORMS := linux-amd64 windows-amd64
+
+.PHONY: help
+help: ## List the targets
+	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## /{printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+.PHONY: dev-secrets
+dev-secrets: ## Generate local credentials in deploy/.env (once)
+	@deploy/dev-secrets.sh
+
+$(ENV_FILE):
+	@echo "$(ENV_FILE) is missing: run 'make dev-secrets' first" >&2; exit 1
+
+.PHONY: up
+up: $(ENV_FILE) ## Start NATS, ClickHouse and PostgreSQL and wait until healthy
+	$(COMPOSE) up --detach --wait --wait-timeout 180
+
+.PHONY: down
+down: $(ENV_FILE) ## Stop the services and keep their data
+	$(COMPOSE) down
+
+.PHONY: migrate
+migrate: $(ENV_FILE) build ## Apply database migrations
+	@$(LOAD_ENV) bin/siem migrate
+
+.PHONY: build
+build: ## Build static binaries for this machine in bin/
+	CGO_ENABLED=0 go build -trimpath -o bin/ $(BINARIES)
+
+.PHONY: build-all $(PLATFORMS:%=build-%)
+build-all: $(PLATFORMS:%=build-%) ## Build static binaries for Linux and Windows in dist/
+
+$(PLATFORMS:%=build-%): build-%:
+	@mkdir -p dist/$*
+	CGO_ENABLED=0 GOOS=$(word 1,$(subst -, ,$*)) GOARCH=$(word 2,$(subst -, ,$*)) go build -trimpath -o dist/$*/ $(BINARIES)
+
+.PHONY: test
+test: ## Run unit tests with the race detector
+	go test -race ./...
+
+.PHONY: test-integration
+test-integration: $(ENV_FILE) ## Run all tests, including those against the running services
+	@$(LOAD_ENV) go test -race -count=1 -tags integration ./...
+
+$(GOLANGCI):
+	GOBIN=$(CURDIR)/bin go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
+	mv bin/golangci-lint $@
+
+.PHONY: lint
+lint: $(GOLANGCI) ## Run the linters
+	$(GOLANGCI) run ./...
+
+.PHONY: vuln
+vuln: ## Check dependencies for known vulnerabilities
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
+.PHONY: e2e
+e2e: ## End-to-end tests (built in Phase 1)
+	@echo "e2e tests don't exist yet: Phase 1 builds them" >&2; exit 1
+
+.PHONY: chaos
+chaos: ## Chaos tests (built in Phase 2)
+	@echo "chaos tests don't exist yet: Phase 2 builds them" >&2; exit 1
