@@ -1,4 +1,4 @@
-//go:build e2e
+//go:build e2e || chaos
 
 // Package stack runs the real binaries against their own throwaway copy of the
 // Compose environment, with its own ports, credentials and certificates. It
@@ -11,10 +11,13 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -23,6 +26,7 @@ import (
 
 	"sentrix/internal/config"
 	"sentrix/internal/store/clickhouse"
+	"sentrix/internal/testenv"
 )
 
 // AgentID is the identity in the agent certificate.
@@ -33,6 +37,8 @@ type Stack struct {
 	Dir        string // holds certs/, logs and agent state
 	GatewayURL string
 	Events     *clickhouse.Events
+	ClickHouse config.ClickHouse
+	PostgreSQL string // its DSN
 
 	repo, project, gatewayAddr string
 	env                        map[string]string
@@ -69,24 +75,24 @@ func Start(t *testing.T) *Stack {
 		}
 	}
 	s.env["SIEM_GATEWAY_ADDR"] = s.gatewayAddr
-	s.env["SIEM_METRICS_ADDR"] = freeAddr(t)
+	s.PostgreSQL = s.env["SIEM_POSTGRES_DSN"]
+	s.ClickHouse = config.ClickHouse{
+		Addr: s.env["SIEM_CLICKHOUSE_ADDR"], Database: s.env["SIEM_CLICKHOUSE_DATABASE"],
+		User: s.env["SIEM_CLICKHOUSE_USER"], Password: s.env["SIEM_CLICKHOUSE_PASSWORD"],
+	}
 
 	t.Cleanup(func() {
-		if out, err := s.compose("down", "--volumes", "--timeout", "2"); err != nil {
+		if out, err := s.Compose("down", "--volumes", "--timeout", "2"); err != nil {
 			t.Errorf("remove stack %s: %v\n%s", s.project, err, out)
 		}
 	})
-	if out, err := s.compose("up", "--detach", "--wait", "--wait-timeout", "120"); err != nil {
+	if out, err := s.Compose("up", "--detach", "--wait", "--wait-timeout", "120"); err != nil {
 		t.Fatalf("start stack: %v\n%s", err, out)
 	}
 	if out, err := s.Siem("migrate"); err != nil {
 		t.Fatalf("migrate: %v\n%s", err, out)
 	}
-	s.Events, err = clickhouse.OpenEvents(config.ClickHouse{
-		Addr: s.env["SIEM_CLICKHOUSE_ADDR"], Database: s.env["SIEM_CLICKHOUSE_DATABASE"],
-		User: s.env["SIEM_CLICKHOUSE_USER"], Password: s.env["SIEM_CLICKHOUSE_PASSWORD"],
-	})
-	if err != nil {
+	if s.Events, err = clickhouse.OpenEvents(s.ClickHouse); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Events.Close() })
@@ -107,7 +113,8 @@ func (s *Stack) script(t *testing.T, name string, env []string, args ...string) 
 	}
 }
 
-func (s *Stack) compose(args ...string) (string, error) {
+// Compose runs a docker compose command on this stack only.
+func (s *Stack) Compose(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	args = append([]string{"compose", "-p", s.project, "--env-file", s.envFile(), "-f", filepath.Join(s.repo, "deploy/compose.yaml")}, args...)
@@ -135,16 +142,17 @@ func (s *Stack) Siem(args ...string) (string, error) {
 
 // Process is a running siem or siem-agent.
 type Process struct {
-	cmd    *exec.Cmd
-	output *lockedBuffer
-	exited chan struct{}
+	metrics string // address of its metrics listener
+	cmd     *exec.Cmd
+	output  *lockedBuffer
+	exited  chan struct{}
 }
 
 // Serve starts the server and waits until the gateway accepts connections.
 func (s *Stack) Serve(t *testing.T) *Process {
 	t.Helper()
-	p := s.start(t, "siem", "serve")
-	Eventually(t, 20*time.Second, "the gateway accepts connections", func() bool {
+	p := s.Role(t, "gateway,processor")
+	testenv.Eventually(t, 20*time.Second, "the gateway accepts connections", func() bool {
 		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", s.gatewayAddr)
 		if err != nil {
 			return false
@@ -155,14 +163,25 @@ func (s *Stack) Serve(t *testing.T) *Process {
 	return p
 }
 
+// Role starts a server with the given roles and doesn't wait for it.
+func (s *Stack) Role(t *testing.T, roles string) *Process {
+	t.Helper()
+	metrics := freeAddr(t)
+	return s.start(t, metrics, []string{"SIEM_METRICS_ADDR=" + metrics}, "siem", "serve", "--roles="+roles)
+}
+
 // Agent starts an agent that follows one file, with its state kept in Dir.
-func (s *Stack) Agent(t *testing.T, logFile, timezone string) *Process {
+// change can adjust its configuration.
+func (s *Stack) Agent(t *testing.T, logFile, timezone string, change ...func(*config.Agent)) *Process {
 	t.Helper()
 	cfg := config.Agent{
 		LogLevel: "info", MetricsAddr: freeAddr(t), ServerURL: s.GatewayURL, HostName: "web01",
 		CAFile: s.Cert("ca.pem"), CertFile: s.Cert("agent.pem"), KeyFile: s.Cert("agent.key"),
-		StateDir: filepath.Join(s.Dir, "agent-state"),
-		Inputs:   []config.Input{{Path: logFile, SourceType: "linux.auth", Timezone: timezone}},
+		StateDir: filepath.Join(s.Dir, "agent-state"), BufferMaxMB: 500,
+		Inputs: []config.Input{{Path: logFile, SourceType: "linux.auth", Timezone: timezone}},
+	}
+	for _, f := range change {
+		f(&cfg)
 	}
 	data, err := json.Marshal(cfg)
 	if err != nil {
@@ -172,17 +191,17 @@ func (s *Stack) Agent(t *testing.T, logFile, timezone string) *Process {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return s.start(t, "siem-agent", "run", "--config", path)
+	return s.start(t, cfg.MetricsAddr, nil, "siem-agent", "run", "--config", path)
 }
 
 // start runs a binary until the test t ends. In a subtest, pass the parent's t
 // if the process must outlive it.
-func (s *Stack) start(t *testing.T, binary string, args ...string) *Process {
+func (s *Stack) start(t *testing.T, metrics string, env []string, binary string, args ...string) *Process {
 	t.Helper()
-	p := &Process{output: &lockedBuffer{}, exited: make(chan struct{})}
+	p := &Process{metrics: metrics, output: &lockedBuffer{}, exited: make(chan struct{})}
 	// Not t.Context(), which ends before the cleanup functions run.
 	p.cmd = exec.CommandContext(context.Background(), filepath.Join(s.repo, "bin", binary), args...)
-	p.cmd.Env = s.environ()
+	p.cmd.Env = append(s.environ(), env...)
 	p.cmd.Stdout, p.cmd.Stderr = p.output, p.output
 	if err := p.cmd.Start(); err != nil {
 		t.Fatalf("start %s (run make build): %v", binary, err)
@@ -198,6 +217,39 @@ func (s *Stack) start(t *testing.T, binary string, args ...string) *Process {
 		}
 	})
 	return p
+}
+
+// PID returns the process ID.
+func (p *Process) PID() int { return p.cmd.Process.Pid }
+
+// Exited returns a channel that is closed when the process has ended.
+func (p *Process) Exited() <-chan struct{} { return p.exited }
+
+// Metric returns the value of a metric without labels, or false if the process
+// doesn't answer.
+func (p *Process) Metric(ctx context.Context, name string) (float64, bool) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+p.metrics+"/metrics", nil)
+	if err != nil {
+		return 0, false
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, false
+	}
+	for line := range strings.Lines(string(body)) {
+		if value, ok := strings.CutPrefix(line, name+" "); ok {
+			v, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+			return v, err == nil
+		}
+	}
+	return 0, false
 }
 
 // Kill ends the process at once, as kill -9 does, and waits for it.
@@ -238,16 +290,6 @@ func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.b.String()
-}
-
-// Eventually waits until condition holds and fails the test after timeout.
-func Eventually(t *testing.T, timeout time.Duration, what string, condition func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(timeout); !condition(); time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("not within %s: %s", timeout, what)
-		}
-	}
 }
 
 func freeAddr(t *testing.T) string {

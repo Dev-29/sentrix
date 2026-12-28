@@ -22,6 +22,8 @@ import (
 	"sentrix/internal/pki"
 	"sentrix/internal/schema"
 	"sentrix/internal/store/clickhouse"
+	"sentrix/internal/store/postgres"
+	"sentrix/internal/testenv"
 	"sentrix/test/stack"
 )
 
@@ -140,6 +142,32 @@ func TestOneLogEndToEnd(t *testing.T) {
 		waitFor(t, s, 8)
 	})
 
+	t.Run("the agent reports its state", func(t *testing.T) {
+		db, err := postgres.OpenDB(s.PostgreSQL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var host, version string
+		var limit int64
+		var seen, lastEvent time.Time
+		row := db.QueryRowContext(t.Context(), `SELECT host_name, version, buffer_max_bytes, last_seen_at, last_event_at FROM agents WHERE agent_id = $1`, stack.AgentID)
+		if err := row.Scan(&host, &version, &limit, &seen, &lastEvent); err != nil {
+			t.Fatal(err)
+		}
+		if host != "web01" || version == "" || limit != 500<<20 || time.Since(seen) > time.Minute || time.Since(lastEvent) > 5*time.Minute {
+			t.Errorf("agent recorded as host %q, version %q, limit %d, seen %s, last event %s", host, version, limit, seen, lastEvent)
+		}
+	})
+
+	t.Run("events arrive while PostgreSQL is down", func(t *testing.T) {
+		if out, err := s.Compose("stop", "--timeout", "5", "postgres"); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		appendTo(t, logFile, line("Failed password for root from 198.51.100.4 port 3 ssh2")+"\n")
+		waitFor(t, s, 9)
+	})
+
 	t.Run("both processes stop cleanly", func(t *testing.T) {
 		if code := agent.Stop(t); code != 0 {
 			t.Errorf("agent exit code = %d", code)
@@ -147,8 +175,8 @@ func TestOneLogEndToEnd(t *testing.T) {
 		if code := server.Stop(t); code != 0 {
 			t.Errorf("server exit code = %d", code)
 		}
-		if got := all(t, s); len(got) != 8 {
-			t.Errorf("%d events at the end, want 8", len(got))
+		if got := all(t, s); len(got) != 9 {
+			t.Errorf("%d events at the end, want 9", len(got))
 		}
 	})
 }
@@ -166,7 +194,7 @@ func all(t *testing.T, s *stack.Stack) []schema.Event {
 func waitFor(t *testing.T, s *stack.Stack, n int) []schema.Event {
 	t.Helper()
 	var events []schema.Event
-	stack.Eventually(t, 20*time.Second, fmt.Sprintf("%d events are stored", n), func() bool {
+	testenv.Eventually(t, 20*time.Second, fmt.Sprintf("%d events are stored", n), func() bool {
 		events = all(t, s)
 		return len(events) >= n
 	})
