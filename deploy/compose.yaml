@@ -21,7 +21,7 @@ services:
       retries: 30
 
   clickhouse:
-    image: clickhouse/clickhouse-server:26.12.10.4-alpine@sha256:7aabfe537234c07264a0c02533ec5aa44c635bfcdb737e4437e7d544682ac08f
+    image: clickhouse/clickhouse-server:26.8.79.8-alpine@sha256:d78383d3a9a8daa8330c1becc1d975298deb32e5d3ad02a638380e450476c540
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:?run make dev-secrets}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:?run make dev-secrets}
