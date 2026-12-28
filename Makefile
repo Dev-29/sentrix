@@ -18,8 +18,12 @@ help: ## List the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## /{printf "%-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
 .PHONY: dev-secrets
-dev-secrets: ## Generate local credentials in deploy/.env (once)
+dev-secrets: ## Generate local credentials in deploy/.env, or add missing ones
 	@deploy/dev-secrets.sh
+
+.PHONY: dev-certs
+dev-certs: ## Create a local CA, gateway and agent certificate in deploy/certs (once)
+	@deploy/dev-certs.sh
 
 $(ENV_FILE):
 	@echo "$(ENV_FILE) is missing: run 'make dev-secrets' first" >&2; exit 1
@@ -35,6 +39,10 @@ down: $(ENV_FILE) ## Stop the services and keep their data
 .PHONY: migrate
 migrate: $(ENV_FILE) build ## Apply database migrations
 	@$(LOAD_ENV) bin/siem migrate
+
+.PHONY: serve
+serve: $(ENV_FILE) build ## Run the server with the local credentials
+	@$(LOAD_ENV) bin/siem serve
 
 .PHONY: build
 build: ## Build static binaries for this machine in bin/
@@ -68,8 +76,8 @@ vuln: ## Check dependencies for known vulnerabilities
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 
 .PHONY: e2e
-e2e: ## End-to-end tests (built in Phase 1)
-	@echo "e2e tests don't exist yet: Phase 1 builds them" >&2; exit 1
+e2e: build ## Run the end-to-end tests on their own throwaway stack
+	go test -count=1 -tags e2e -v ./test/e2e
 
 .PHONY: chaos
 chaos: ## Chaos tests (built in Phase 2)

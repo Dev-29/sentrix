@@ -38,3 +38,4 @@ jobs:
       - run: make up
       - run: make migrate
       - run: make test-integration
+      - run: make e2e

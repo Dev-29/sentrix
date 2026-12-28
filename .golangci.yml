@@ -1,6 +1,6 @@
 version: "2"
 run:
-  build-tags: [integration]
+  build-tags: [integration, e2e]
 linters:
   default: standard
   enable:
@@ -20,8 +20,8 @@ linters:
       require-specific: true
   exclusions:
     rules:
-      - path: _test\.go
-        linters: [errcheck]
+      - path: (_test\.go|^test/)
+        linters: [errcheck, gosec]
 formatters:
   enable: [gofmt, goimports]
   settings:
