@@ -9,14 +9,19 @@ import (
 	"sentrix/internal/config"
 )
 
-// OpenDB returns a connection pool. It doesn't connect until first use.
+// OpenDB returns a database/sql pool, which the migrations need. It doesn't
+// connect until first use.
 func OpenDB(cfg config.ClickHouse) *sql.DB {
-	return clickhouse.OpenDB(&clickhouse.Options{
+	return clickhouse.OpenDB(options(cfg))
+}
+
+func options(cfg config.ClickHouse) *clickhouse.Options {
+	return &clickhouse.Options{
 		Addr: []string{cfg.Addr},
 		Auth: clickhouse.Auth{
 			Database: cfg.Database,
 			Username: cfg.User,
 			Password: cfg.Password,
 		},
-	})
+	}
 }

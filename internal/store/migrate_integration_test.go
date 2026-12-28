@@ -4,12 +4,9 @@ package store
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -19,51 +16,10 @@ import (
 	"sentrix/internal/config"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
+	"sentrix/internal/testenv"
 )
 
-const allMigrations = 2
-
-// throwaway returns a config pointing at new, empty databases on the running
-// services. They are dropped when the test ends.
-func throwaway(t *testing.T) config.Server {
-	t.Helper()
-	cfg, err := config.LoadServer("", os.LookupEnv)
-	if err != nil {
-		t.Fatalf("integration tests need the services: run `make up`, then `make test-integration`: %v", err)
-	}
-	name := "test_" + strings.ToLower(rand.Text())
-
-	pg, err := postgres.OpenDB(cfg.Postgres.DSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch := clickhouse.OpenDB(cfg.ClickHouse)
-	exec := func(db *sql.DB, stmt string) {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if _, err := db.ExecContext(ctx, stmt); err != nil {
-			t.Errorf("%s: %v", stmt, err)
-		}
-	}
-	exec(pg, "CREATE DATABASE "+name)
-	exec(ch, "CREATE DATABASE "+name)
-	t.Cleanup(func() {
-		exec(pg, "DROP DATABASE "+name+" WITH (FORCE)")
-		exec(ch, "DROP DATABASE "+name)
-		_ = pg.Close()
-		_ = ch.Close()
-	})
-
-	dsn, err := url.Parse(cfg.Postgres.DSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dsn.Path = "/" + name
-	cfg.Postgres.DSN = dsn.String()
-	cfg.ClickHouse.Database = name
-	return cfg
-}
+const allMigrations = 3
 
 // snapshot describes the schema and migration history of both databases.
 func snapshot(t *testing.T, cfg config.Server) []string {
@@ -107,7 +63,7 @@ func snapshot(t *testing.T, cfg config.Server) []string {
 }
 
 func TestMigrateTwiceChangesNothing(t *testing.T) {
-	cfg := throwaway(t)
+	cfg := testenv.Databases(t)
 
 	first, err := Migrate(t.Context(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -134,7 +90,7 @@ func TestMigrateTwiceChangesNothing(t *testing.T) {
 }
 
 func TestConcurrentMigrateAppliesEachOnce(t *testing.T) {
-	cfg := throwaway(t)
+	cfg := testenv.Databases(t)
 
 	const runs = 4
 	var wg sync.WaitGroup
@@ -158,7 +114,7 @@ func TestConcurrentMigrateAppliesEachOnce(t *testing.T) {
 }
 
 func TestMigrateReportsUnreachableDatabase(t *testing.T) {
-	cfg := throwaway(t)
+	cfg := testenv.Databases(t)
 	cfg.ClickHouse.Addr = "127.0.0.1:1"
 	if _, err := Migrate(t.Context(), cfg, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), "clickhouse") {
 		t.Errorf("want an error naming clickhouse, got %v", err)
@@ -176,7 +132,7 @@ func TestMigrateReportsUnreachableDatabase(t *testing.T) {
 // Racing runs only collide sometimes, so this proves the lock directly: while
 // another session holds it, Migrate must wait and apply nothing.
 func TestMigrateWaitsForTheLock(t *testing.T) {
-	cfg := throwaway(t)
+	cfg := testenv.Databases(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
