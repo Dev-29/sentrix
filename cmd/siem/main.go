@@ -61,6 +61,9 @@ func migrate(ctx context.Context, args []string, lookupEnv func(string) (string,
 		return 2
 	}
 	cfg, err := config.LoadServer(*path, lookupEnv)
+	if err == nil {
+		err = cfg.Require(config.NeedsPostgres, config.NeedsClickHouse)
+	}
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "siem migrate: %v\n", err)
 		return 1

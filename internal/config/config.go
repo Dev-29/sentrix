@@ -6,19 +6,25 @@
 package config
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
+	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
+	"time"
 )
 
 // Server configures the siem binary. It holds secrets, so never log it.
 type Server struct {
-	LogLevel   string     `json:"log_level"`
-	Postgres   Postgres   `json:"postgres"`
-	ClickHouse ClickHouse `json:"clickhouse"`
+	LogLevel    string     `json:"log_level"`
+	MetricsAddr string     `json:"metrics_addr"`
+	Postgres    Postgres   `json:"postgres"`
+	ClickHouse  ClickHouse `json:"clickhouse"`
+	NATS        NATS       `json:"nats"`
+	Gateway     Gateway    `json:"gateway"`
 }
 
 // Postgres locates the PostgreSQL database.
@@ -34,51 +40,168 @@ type ClickHouse struct {
 	Password string `json:"password"`
 }
 
-// Agent configures the siem-agent binary.
-type Agent struct {
-	LogLevel string `json:"log_level"`
+// NATS locates the event queue.
+type NATS struct {
+	URL      string `json:"url"`
+	User     string `json:"user"`
+	Password string `json:"password"`
+}
+
+// Gateway configures the mTLS listener that agents connect to.
+type Gateway struct {
+	Addr         string `json:"addr"`
+	CertFile     string `json:"cert_file"`
+	KeyFile      string `json:"key_file"`
+	ClientCAFile string `json:"client_ca_file"`
+}
+
+// Settings each part of the server needs, for Require.
+var (
+	NeedsPostgres   = []string{"postgres.dsn"}
+	NeedsClickHouse = []string{"clickhouse.addr", "clickhouse.database", "clickhouse.user"}
+	NeedsNATS       = []string{"nats.url"}
+	NeedsGateway    = []string{"gateway.addr", "gateway.cert_file", "gateway.key_file", "gateway.client_ca_file"}
+)
+
+type setting struct {
+	key, env string
+	value    *string
+}
+
+func (c *Server) settings() []setting {
+	return []setting{
+		{"log_level", "SIEM_LOG_LEVEL", &c.LogLevel},
+		{"metrics_addr", "SIEM_METRICS_ADDR", &c.MetricsAddr},
+		{"postgres.dsn", "SIEM_POSTGRES_DSN", &c.Postgres.DSN},
+		{"clickhouse.addr", "SIEM_CLICKHOUSE_ADDR", &c.ClickHouse.Addr},
+		{"clickhouse.database", "SIEM_CLICKHOUSE_DATABASE", &c.ClickHouse.Database},
+		{"clickhouse.user", "SIEM_CLICKHOUSE_USER", &c.ClickHouse.User},
+		{"clickhouse.password", "SIEM_CLICKHOUSE_PASSWORD", &c.ClickHouse.Password},
+		{"nats.url", "SIEM_NATS_URL", &c.NATS.URL},
+		{"nats.user", "SIEM_NATS_USER", &c.NATS.User},
+		{"nats.password", "SIEM_NATS_PASSWORD", &c.NATS.Password},
+		{"gateway.addr", "SIEM_GATEWAY_ADDR", &c.Gateway.Addr},
+		{"gateway.cert_file", "SIEM_GATEWAY_CERT_FILE", &c.Gateway.CertFile},
+		{"gateway.key_file", "SIEM_GATEWAY_KEY_FILE", &c.Gateway.KeyFile},
+		{"gateway.client_ca_file", "SIEM_GATEWAY_CLIENT_CA_FILE", &c.Gateway.ClientCAFile},
+	}
 }
 
 // LoadServer builds the server configuration. An empty path skips the file.
-// lookupEnv is normally os.LookupEnv. Empty variables count as unset.
+// lookupEnv is normally os.LookupEnv. Empty variables count as unset. Call
+// Require next, because each command needs different settings.
 func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, error) {
-	cfg := Server{LogLevel: "info"}
+	cfg := Server{
+		LogLevel:    "info",
+		MetricsAddr: "127.0.0.1:9464",
+		Gateway:     Gateway{Addr: "127.0.0.1:8443"},
+	}
 	if path != "" {
 		if err := readFile(path, &cfg); err != nil {
 			return Server{}, err
 		}
 	}
-	for _, v := range []struct {
-		name string
-		dst  *string
-	}{
-		{"SIEM_LOG_LEVEL", &cfg.LogLevel},
-		{"SIEM_POSTGRES_DSN", &cfg.Postgres.DSN},
-		{"SIEM_CLICKHOUSE_ADDR", &cfg.ClickHouse.Addr},
-		{"SIEM_CLICKHOUSE_DATABASE", &cfg.ClickHouse.Database},
-		{"SIEM_CLICKHOUSE_USER", &cfg.ClickHouse.User},
-		{"SIEM_CLICKHOUSE_PASSWORD", &cfg.ClickHouse.Password},
-	} {
-		if s, ok := lookupEnv(v.name); ok && s != "" {
-			*v.dst = s
+	for _, s := range cfg.settings() {
+		if v, ok := lookupEnv(s.env); ok && v != "" {
+			*s.value = v
 		}
 	}
-	return cfg, errors.Join(
-		checkLevel(cfg.LogLevel),
-		required("postgres.dsn", "SIEM_POSTGRES_DSN", cfg.Postgres.DSN),
-		required("clickhouse.addr", "SIEM_CLICKHOUSE_ADDR", cfg.ClickHouse.Addr),
-		required("clickhouse.database", "SIEM_CLICKHOUSE_DATABASE", cfg.ClickHouse.Database),
-		required("clickhouse.user", "SIEM_CLICKHOUSE_USER", cfg.ClickHouse.User),
-	)
+	return cfg, checkLevel(cfg.LogLevel)
 }
 
-// LoadAgent builds the agent configuration from the file at path.
+// Require returns an error naming every listed setting that is empty.
+func (c *Server) Require(groups ...[]string) error {
+	byKey := map[string]setting{}
+	for _, s := range c.settings() {
+		byKey[s.key] = s
+	}
+	var errs []error
+	for _, group := range groups {
+		for _, key := range group {
+			if s := byKey[key]; *s.value == "" {
+				errs = append(errs, fmt.Errorf("%s is required (or set %s)", s.key, s.env))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// Agent configures the siem-agent binary.
+type Agent struct {
+	LogLevel    string  `json:"log_level"`
+	MetricsAddr string  `json:"metrics_addr"`
+	ServerURL   string  `json:"server_url"`
+	CAFile      string  `json:"ca_file"`
+	CertFile    string  `json:"cert_file"`
+	KeyFile     string  `json:"key_file"`
+	StateDir    string  `json:"state_dir"`
+	HostName    string  `json:"host_name"`
+	Inputs      []Input `json:"inputs"`
+}
+
+// Input is one log file to follow.
+type Input struct {
+	Path       string `json:"path"`
+	SourceType string `json:"source_type"`
+	// Timezone is the IANA zone the file's timestamps are written in. Classic
+	// syslog timestamps don't carry one, so it can't be guessed.
+	Timezone string `json:"timezone"`
+}
+
+var sourceType = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
+
+// LoadAgent builds the agent configuration from the file at path. The host name
+// defaults to the machine's own.
 func LoadAgent(path string) (Agent, error) {
-	cfg := Agent{LogLevel: "info"}
+	cfg := Agent{LogLevel: "info", MetricsAddr: "127.0.0.1:9465"}
 	if err := readFile(path, &cfg); err != nil {
 		return Agent{}, err
 	}
-	return cfg, checkLevel(cfg.LogLevel)
+	if cfg.HostName == "" {
+		name, err := os.Hostname()
+		if err != nil {
+			return Agent{}, fmt.Errorf("find host name (or set host_name): %w", err)
+		}
+		cfg.HostName = name
+	}
+	return cfg, cfg.check()
+}
+
+func (c *Agent) check() error {
+	errs := []error{checkLevel(c.LogLevel)}
+	if u, err := url.Parse(c.ServerURL); err != nil || u.Scheme != "https" || u.Host == "" {
+		errs = append(errs, errors.New("server_url must look like https://host:port"))
+	}
+	for _, s := range []struct{ key, value string }{
+		{"ca_file", c.CAFile}, {"cert_file", c.CertFile}, {"key_file", c.KeyFile}, {"state_dir", c.StateDir},
+	} {
+		if s.value == "" {
+			errs = append(errs, fmt.Errorf("%s is required", s.key))
+		}
+	}
+	if len(c.HostName) > 255 {
+		errs = append(errs, errors.New("host_name is longer than 255 bytes"))
+	}
+	if len(c.Inputs) == 0 {
+		errs = append(errs, errors.New("inputs needs at least one entry"))
+	}
+	seen := map[string]bool{}
+	for i, in := range c.Inputs {
+		if !filepath.IsAbs(in.Path) || len(in.Path) > 4096 {
+			errs = append(errs, fmt.Errorf("inputs[%d].path must be an absolute path", i))
+		}
+		if seen[in.Path] {
+			errs = append(errs, fmt.Errorf("inputs[%d].path is listed twice", i))
+		}
+		seen[in.Path] = true
+		if len(in.SourceType) > 64 || !sourceType.MatchString(in.SourceType) {
+			errs = append(errs, fmt.Errorf("inputs[%d].source_type must look like linux.auth", i))
+		}
+		if _, err := time.LoadLocation(in.Timezone); err != nil || in.Timezone == "" || in.Timezone == "Local" {
+			errs = append(errs, fmt.Errorf("inputs[%d].timezone must be an IANA name such as Asia/Dubai or UTC", i))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func readFile(path string, dst any) error {
@@ -87,14 +210,8 @@ func readFile(path string, dst any) error {
 		return fmt.Errorf("open config: %w", err)
 	}
 	defer f.Close() //nolint:errcheck // read-only file
-
-	dec := json.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	if err := json.UnmarshalRead(f, dst, json.RejectUnknownMembers(true)); err != nil {
 		return fmt.Errorf("parse config %s: %w", path, err)
-	}
-	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("parse config %s: unexpected data after the JSON object", path)
 	}
 	return nil
 }
@@ -103,13 +220,6 @@ func checkLevel(s string) error {
 	var l slog.Level
 	if err := l.UnmarshalText([]byte(s)); err != nil {
 		return fmt.Errorf("log_level %q is not debug, info, warn or error", s)
-	}
-	return nil
-}
-
-func required(key, env, value string) error {
-	if value == "" {
-		return fmt.Errorf("%s is required (or set %s)", key, env)
 	}
 	return nil
 }

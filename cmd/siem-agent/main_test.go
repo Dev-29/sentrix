@@ -17,7 +17,8 @@ func TestRun(t *testing.T) {
 		}
 		return path
 	}
-	good := write("good.json", `{"log_level": "info"}`)
+	good := write("good.json", `{"server_url": "https://127.0.0.1:8443", "ca_file": "/c/ca.pem", "cert_file": "/c/a.pem",
+		"key_file": "/c/a.key", "state_dir": "/s", "inputs": [{"path": "/l", "source_type": "linux.auth", "timezone": "UTC"}]}`)
 	bad := write("bad.json", `{"unknown": true}`)
 
 	for _, tc := range []struct {
