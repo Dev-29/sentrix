@@ -1,0 +1,49 @@
+# Sentrix SIEM
+
+Self-hosted SIEM. [docs/SPEC.md](docs/SPEC.md) is the specification: read the current phase
+there before starting work. Decisions are in `docs/DECISIONS.md`, ideas in `docs/BACKLOG.md`.
+
+## Working rules
+
+1. **One phase at a time.** Run the acceptance tests, show real output, commit, then stop and wait for approval.
+2. **Plan before coding.** Files, interfaces, tests, open questions.
+3. **Never fake a result.** No stubbed success, skipped tests or invented numbers. Say what failed or wasn't tested.
+4. **Stay in scope.** Nothing from "Out of scope" or a later phase. Put ideas in `docs/BACKLOG.md`.
+5. **Record decisions.** Deviating from the spec needs a reason, approval, then an entry in `docs/DECISIONS.md`.
+6. **Check library APIs.** Latest stable version, current docs, pinned.
+7. **Prefer simple code.** Standard library first. An interface needs two implementations or a test that uses it.
+8. **Treat all log content as hostile** in the parser, database, API, UI, notifications and terminal.
+
+## Invariants (each needs an automated test)
+
+1. **Acknowledge only after durable storage.** Gateway: after JetStream acks every event. Processor: after ClickHouse accepts the insert.
+2. **Delivery is at least once.** Every consumer is idempotent.
+3. **Event IDs are repeatable.** Same bytes from the same file give the same ID.
+4. **Identity comes from the certificate.** Never take `agent_id` from the request body.
+5. **Raw is never altered.** Keep it even when parsing fails. Truncation of oversized events is flagged.
+6. **Nothing is lost silently.** Drops, truncations, parse failures and gaps increment a metric.
+7. **Backpressure reaches the source.** ClickHouse down → queue fills → 503 → agent buffers → agent stops reading.
+8. **No SQL built from user or rule values.** Bind values. Field names come from the allowlist in `internal/schema`.
+
+## Commands
+
+```sh
+make dev-secrets       # once: write local credentials to deploy/.env (git-ignored)
+make up                # start NATS, ClickHouse and PostgreSQL, wait until healthy
+make migrate           # apply migrations
+make down              # stop services, keep data
+make build             # static binaries in bin/
+make build-all         # Linux and Windows builds in dist/
+make test              # unit tests with the race detector
+make test-integration  # tests against the running services (needs make up)
+make lint              # golangci-lint
+make vuln              # govulncheck
+make e2e               # from Phase 1
+make chaos             # from Phase 2
+```
+
+## Conventions
+
+- Integration tests use the `integration` build tag and create their own throwaway databases.
+- Wait on conditions with a deadline, never on fixed sleeps. Every bug fix starts with a failing test.
+- Never use log values as metric labels, and never write raw log content to the SIEM's own logs.

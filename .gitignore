@@ -1,0 +1,7 @@
+/bin/
+/dist/
+/deploy/.env
+/deploy/certs/
+*.pem
+*.key
+node_modules/
