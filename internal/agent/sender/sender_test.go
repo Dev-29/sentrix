@@ -22,20 +22,22 @@ func event(raw string) envelope.Envelope {
 }
 
 // harness runs a gateway whose answer is chosen by status, and records what it
-// accepted and what the sender quarantined.
+// accepted.
 type harness struct {
-	sender                *Sender
-	mu                    sync.Mutex
-	accepted, quarantined []string
-	requests              int
+	t        *testing.T
+	sender   *Sender
+	mu       sync.Mutex
+	accepted []string
+	requests int
 }
 
 func newHarness(t *testing.T, status func(request int, raws []string) int) *harness {
 	t.Helper()
-	h := &harness{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := &harness{t: t}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/batches", func(w http.ResponseWriter, r *http.Request) {
 		events, err := envelope.DecodeBatch(r.Body)
-		if err != nil {
+		if err != nil || r.Header.Get("Content-Encoding") != "zstd" {
 			t.Errorf("sender sent a bad batch: %v", err)
 		}
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -51,24 +53,50 @@ func newHarness(t *testing.T, status func(request int, raws []string) int) *harn
 			h.accepted = append(h.accepted, raws...)
 		}
 		w.WriteHeader(code)
-	}))
+	})
+	mux.HandleFunc("POST /v1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		beat, err := envelope.DecodeHeartbeat(r.Body)
+		if err != nil {
+			t.Errorf("sender sent a bad heartbeat: %v", err)
+		}
+		h.accepted = append(h.accepted, beat.Version)
+		w.WriteHeader(status(1, nil))
+	})
+	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	h.sender = New(srv.URL, nil, func(e envelope.Envelope) error {
-		h.quarantined = append(h.quarantined, string(e.Raw))
-		return nil
-	}, slog.New(slog.DiscardHandler))
+	h.sender = New(srv.URL, nil, slog.New(slog.DiscardHandler))
 	h.sender.base, h.sender.max = time.Millisecond, 5*time.Millisecond
 	return h
+}
+
+// send sends lines as one batch and returns the refused ones.
+func (h *harness) send(ctx context.Context, raws ...string) ([]string, error) {
+	h.t.Helper()
+	var events []envelope.Envelope
+	for _, raw := range raws {
+		events = append(events, event(raw))
+	}
+	body, err := envelope.EncodeBatch(events)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	bad, err := h.sender.Send(ctx, body)
+	var refused []string
+	for _, e := range bad {
+		refused = append(refused, string(e.Raw))
+	}
+	return refused, err
 }
 
 func TestRetriesUntilTheGatewayAccepts(t *testing.T) {
 	codes := []int{503, 429, 500, 401, 403, 302, 204, 200}
 	h := newHarness(t, func(n int, _ []string) int { return codes[n-1] })
-	if err := h.sender.Send(t.Context(), []envelope.Envelope{event("a"), event("b")}); err != nil {
+	refused, err := h.send(t.Context(), "a", "b")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if h.requests != len(codes) || !slices.Equal(h.accepted, []string{"a", "b"}) || h.quarantined != nil {
-		t.Errorf("%d requests, accepted %v, quarantined %v", h.requests, h.accepted, h.quarantined)
+	if h.requests != len(codes) || !slices.Equal(h.accepted, []string{"a", "b"}) || refused != nil {
+		t.Errorf("%d requests, accepted %v, refused %v", h.requests, h.accepted, refused)
 	}
 }
 
@@ -80,11 +108,12 @@ func TestSplitsAwayTheBadEvent(t *testing.T) {
 			}
 			return http.StatusOK
 		})
-		if err := h.sender.Send(t.Context(), []envelope.Envelope{event("a"), event("b"), event("bad"), event("c"), event("d")}); err != nil {
+		refused, err := h.send(t.Context(), "a", "b", "bad", "c", "d")
+		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(h.accepted, []string{"a", "b", "c", "d"}) || !slices.Equal(h.quarantined, []string{"bad"}) {
-			t.Errorf("status %d: accepted %v, quarantined %v", code, h.accepted, h.quarantined)
+		if !slices.Equal(h.accepted, []string{"a", "b", "c", "d"}) || !slices.Equal(refused, []string{"bad"}) {
+			t.Errorf("status %d: accepted %v, refused %v", code, h.accepted, refused)
 		}
 	}
 }
@@ -93,13 +122,26 @@ func TestSendStopsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	h := newHarness(t, func(int, []string) int { cancel(); return http.StatusServiceUnavailable })
 	h.sender.base, h.sender.max = time.Hour, time.Hour
-	if err := h.sender.Send(ctx, []envelope.Envelope{event("a")}); err == nil {
+	if _, err := h.send(ctx, "a"); err == nil {
 		t.Error("Send reported success for an event that was never accepted")
 	}
 }
 
+func TestHeartbeat(t *testing.T) {
+	code := http.StatusOK
+	h := newHarness(t, func(int, []string) int { return code })
+	beat := envelope.Heartbeat{Version: "v1", HostName: "h"}
+	if err := h.sender.Heartbeat(t.Context(), beat); err != nil || !slices.Equal(h.accepted, []string{"v1"}) {
+		t.Errorf("%v, accepted %v", err, h.accepted)
+	}
+	code = http.StatusServiceUnavailable
+	if err := h.sender.Heartbeat(t.Context(), beat); err == nil {
+		t.Error("a refused heartbeat was reported as delivered")
+	}
+}
+
 func TestBackoffIsBounded(t *testing.T) {
-	s := New("https://x", nil, nil, slog.New(slog.DiscardHandler))
+	s := New("https://x", nil, slog.New(slog.DiscardHandler))
 	for attempt := range 100 {
 		limit := time.Minute
 		if attempt < 6 {

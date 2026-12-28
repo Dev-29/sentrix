@@ -6,14 +6,16 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"sentrix/internal/agent/buffer"
 	"sentrix/internal/envelope"
 )
 
 func tempLog(t *testing.T) (path string, write func(string)) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "test.log")
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,9 +28,23 @@ func tempLog(t *testing.T) (path string, write func(string)) {
 	}
 }
 
-func open(t *testing.T, path string, offset int64) *File {
+// start returns a bookmark for the beginning of the file at path.
+func start(t *testing.T, path string) buffer.Bookmark {
 	t.Helper()
-	f, err := OpenFile(path, offset)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := pathID(path, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bookmark{GenerationID: "g", FileID: id}
+}
+
+func open(t *testing.T, path string, mark buffer.Bookmark) *File {
+	t.Helper()
+	f, err := Open(path, mark)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,14 +52,14 @@ func open(t *testing.T, path string, offset int64) *File {
 	return f
 }
 
-func expect(t *testing.T, f *File, raw string, offset, end int64) {
+func expect(t *testing.T, f *File, raw string, offset int64) {
 	t.Helper()
 	rec, ok, err := f.Next()
 	if err != nil || !ok {
 		t.Fatalf("Next = %v, %v; want %.40q", ok, err, raw)
 	}
-	if string(rec.Raw) != raw || rec.Offset != offset || rec.End != end {
-		t.Fatalf("got %.40q at %d to %d, want %.40q at %d to %d", rec.Raw, rec.Offset, rec.End, raw, offset, end)
+	if string(rec.Raw) != raw || rec.Offset != offset {
+		t.Fatalf("got %.40q at %d, want %.40q at %d", rec.Raw, rec.Offset, raw, offset)
 	}
 }
 
@@ -56,27 +72,74 @@ func expectNothing(t *testing.T, f *File) {
 
 func TestReadsOnlyCompleteLines(t *testing.T) {
 	path, write := tempLog(t)
-	f := open(t, path, 0)
+	f := open(t, path, start(t, path))
 	expectNothing(t, f)
 	write("first\nsec")
-	expect(t, f, "first", 0, 6)
+	expect(t, f, "first", 0)
 	expectNothing(t, f)
 	write("ond")
 	expectNothing(t, f)
 	write("\r\n\n\xff\x00raw\n")
-	expect(t, f, "second\r", 6, 14)
-	expect(t, f, "", 14, 15)
-	expect(t, f, "\xff\x00raw", 15, 21)
+	expect(t, f, "second\r", 6)
+	mark := f.Bookmark()
+	expect(t, f, "", 14)
+	expect(t, f, "\xff\x00raw", 15)
 	expectNothing(t, f)
+	if _, ok := f.Rest(); ok {
+		t.Error("Rest returned something after a complete line")
+	}
 
 	// Reading again from a bookmark gives the same records.
-	expect(t, open(t, path, 14), "", 14, 15)
+	expect(t, open(t, path, mark), "", 14)
+
+	write("unfinished")
+	expectNothing(t, f)
+	if rec, ok := f.Rest(); !ok || string(rec.Raw) != "unfinished" || rec.Offset != 21 {
+		t.Errorf("Rest = %+v, %v", rec, ok)
+	}
+	if got := f.Bookmark().Offset; got != 31 {
+		t.Errorf("offset after Rest = %d, want 31", got)
+	}
+}
+
+// A bookmark taken after any line must lead back to the same place, whatever the
+// line lengths are compared with the fingerprint and the read size.
+func TestEveryBookmarkResumes(t *testing.T) {
+	path, write := tempLog(t)
+	var lines []string
+	for i, n := range []int{0, 1, 100, 154, 1, 255, 256, 257, 5000, chunkSize - 1, chunkSize, chunkSize + 1, 3 * chunkSize, 7} {
+		lines = append(lines, strings.Repeat(string(rune('a'+i)), n))
+	}
+	write(strings.Join(lines, "\n") + "\n")
+	f := open(t, path, start(t, path))
+	var offset int64
+	for i, line := range lines {
+		expect(t, f, line, offset)
+		offset += int64(len(line)) + 1
+		mark := f.Bookmark()
+		if mark.Offset != offset || mark.FingerprintSize != min(256, offset) {
+			t.Fatalf("bookmark after line %d = %+v", i, mark)
+		}
+		again := open(t, path, mark)
+		if again.Bookmark().Offset != offset || string(again.Bookmark().Fingerprint) != string(mark.Fingerprint) {
+			t.Errorf("bookmark changed by reopening after line %d", i)
+		}
+		if i+1 < len(lines) {
+			expect(t, again, lines[i+1], offset)
+		} else {
+			expectNothing(t, again)
+		}
+	}
+	end, err := End(path, start(t, path))
+	if err != nil || end.Offset != offset || string(end.Fingerprint) != string(f.Bookmark().Fingerprint) {
+		t.Errorf("End = %+v, %v; want %+v", end, err, f.Bookmark())
+	}
 }
 
 // Invariant 5: an oversized line is cut and flagged, and the next one is intact.
 func TestTruncatesOversizedLine(t *testing.T) {
 	path, write := tempLog(t)
-	f := open(t, path, 0)
+	f := open(t, path, start(t, path))
 	long := strings.Repeat("a", envelope.MaxRaw) + strings.Repeat("b", 100_000)
 	write(long[:300_000])
 	expectNothing(t, f)
@@ -85,11 +148,8 @@ func TestTruncatesOversizedLine(t *testing.T) {
 	if err != nil || !ok || !rec.Truncated || string(rec.Raw) != long[:envelope.MaxRaw] {
 		t.Fatalf("got %d bytes, truncated=%v, %v, %v", len(rec.Raw), rec.Truncated, ok, err)
 	}
-	end := int64(len(long) + 1)
-	if rec.End != end {
-		t.Errorf("End = %d, want %d", rec.End, end)
-	}
-	expect(t, f, "next", end, end+5)
+	open(t, path, f.Bookmark())
+	expect(t, f, "next", int64(len(long)+1))
 
 	write(strings.Repeat("c", envelope.MaxRaw) + "\n")
 	if rec, ok, _ := f.Next(); !ok || rec.Truncated {
@@ -97,19 +157,96 @@ func TestTruncatesOversizedLine(t *testing.T) {
 	}
 }
 
-func TestDetectsShrunkFile(t *testing.T) {
+func TestDetectsTruncation(t *testing.T) {
+	header := strings.Repeat("same header ", 40) + "\n" // longer than the fingerprint
+	for name, tc := range map[string]struct{ before, after string }{
+		"emptied":                     {"one\ntwo\n", ""},
+		"shorter":                     {"one\ntwo\n", "x\n"},
+		"longer":                      {"one\ntwo\n", "three\nfour\nfive\n"},
+		"longer with the same header": {header + "one\n", header + "two\nthree\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path, write := tempLog(t)
+			write(tc.before)
+			f := open(t, path, start(t, path))
+			for range strings.Count(tc.before, "\n") {
+				if _, ok, err := f.Next(); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+			}
+			if f.Unread() {
+				t.Error("Unread before the truncation")
+			}
+			mark := f.Bookmark()
+			if err := os.Truncate(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			write(tc.after)
+			if _, ok, err := f.Next(); ok || !errors.Is(err, ErrTruncated) {
+				t.Errorf("Next = %v, %v; want ErrTruncated", ok, err)
+			}
+			if _, err := Open(path, mark); !errors.Is(err, ErrChanged) {
+				t.Errorf("after a restart: error = %v, want ErrChanged", err)
+			}
+		})
+	}
+}
+
+func TestReplacedAndIdle(t *testing.T) {
 	path, write := tempLog(t)
-	write("one\ntwo\n")
-	f := open(t, path, 0)
-	expect(t, f, "one", 0, 4)
-	expect(t, f, "two", 4, 8)
-	if err := os.Truncate(path, 3); err != nil {
+	write("one\n")
+	f := open(t, path, start(t, path))
+	expect(t, f, "one", 0)
+	check := func(want bool, when string) {
+		t.Helper()
+		if got, err := f.Replaced(path); got != want || err != nil {
+			t.Errorf("%s: Replaced = %v, %v; want %v", when, got, err, want)
+		}
+	}
+	check(false, "unchanged")
+	if err := os.Rename(path, path+".1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := f.Next(); !errors.Is(err, ErrShrunk) {
-		t.Errorf("error = %v, want ErrShrunk", err)
+	check(false, "renamed, but nothing took its place")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if _, _, err := open(t, path, 8).Next(); !errors.Is(err, ErrShrunk) {
-		t.Errorf("after a restart: error = %v, want ErrShrunk", err)
+	check(true, "a new file exists")
+
+	if f.Idle(time.Hour) || !f.Idle(0) {
+		t.Error("Idle is wrong for a file that was just written")
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(path+".1", old, old); err != nil {
+		t.Fatal(err)
+	}
+	expectNothing(t, f)
+	if !f.Idle(time.Hour) {
+		t.Error("Idle is false for a file that is two hours old")
+	}
+}
+
+func TestOpenNoticesAnotherFile(t *testing.T) {
+	path, write := tempLog(t)
+	write("one\n")
+	mark := start(t, path)
+	if err := os.Rename(path, path+".1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path, mark); !errors.Is(err, ErrMoved) {
+		t.Errorf("nothing at the path: error = %v, want ErrMoved", err)
+	}
+	if err := os.WriteFile(path, []byte("one\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(path, mark); !errors.Is(err, ErrMoved) {
+		t.Errorf("another file at the path: error = %v, want ErrMoved", err)
+	}
+}
+
+func TestOpenRefusesSpecialFiles(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Open(dir, start(t, dir)); err == nil {
+		t.Error("a directory was opened as a log")
 	}
 }

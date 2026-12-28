@@ -81,7 +81,7 @@ func TestLoadAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.LogLevel != "info" || cfg.HostName == "" || len(cfg.Inputs) != 1 || cfg.Inputs[0].Timezone != "Asia/Dubai" {
+	if cfg.LogLevel != "info" || cfg.HostName == "" || len(cfg.Inputs) != 1 || cfg.Inputs[0].Timezone != "Asia/Dubai" || cfg.BufferMaxMB != 500 {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
 	if _, err := LoadAgent(filepath.Join(t.TempDir(), "missing.json")); err == nil {
@@ -102,6 +102,7 @@ func TestLoadAgentRejects(t *testing.T) {
 		"trailing data":         agentFile + `{}`,
 		"wrong type":            change(`"/c/ca.pem"`, `3`),
 		"bad level":             change(`"state_dir"`, `"log_level": "loud", "state_dir"`),
+		"buffer too small":      change(`"state_dir"`, `"buffer_max_mb": 3, "state_dir"`),
 		"plain http":            change(`https://`, `http://`),
 		"no CA":                 change(`"/c/ca.pem"`, `""`),
 		"relative path":         change(`/var/log/auth.log`, `auth.log`),

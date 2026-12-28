@@ -135,9 +135,13 @@ type Agent struct {
 	CertFile    string  `json:"cert_file"`
 	KeyFile     string  `json:"key_file"`
 	StateDir    string  `json:"state_dir"`
+	BufferMaxMB int     `json:"buffer_max_mb"`
 	HostName    string  `json:"host_name"`
 	Inputs      []Input `json:"inputs"`
 }
+
+// minBufferMB leaves room for the largest possible batch.
+const minBufferMB = 4
 
 // Input is one log file to follow.
 type Input struct {
@@ -153,7 +157,7 @@ var sourceType = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 // LoadAgent builds the agent configuration from the file at path. The host name
 // defaults to the machine's own.
 func LoadAgent(path string) (Agent, error) {
-	cfg := Agent{LogLevel: "info", MetricsAddr: "127.0.0.1:9465"}
+	cfg := Agent{LogLevel: "info", MetricsAddr: "127.0.0.1:9465", BufferMaxMB: 500}
 	if err := readFile(path, &cfg); err != nil {
 		return Agent{}, err
 	}
@@ -178,6 +182,9 @@ func (c *Agent) check() error {
 		if s.value == "" {
 			errs = append(errs, fmt.Errorf("%s is required", s.key))
 		}
+	}
+	if c.BufferMaxMB < minBufferMB || c.BufferMaxMB > 1<<20 {
+		errs = append(errs, fmt.Errorf("buffer_max_mb must be at least %d", minBufferMB))
 	}
 	if len(c.HostName) > 255 {
 		errs = append(errs, errors.New("host_name is longer than 255 bytes"))
