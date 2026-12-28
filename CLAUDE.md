@@ -28,9 +28,11 @@ there before starting work. Decisions are in `docs/DECISIONS.md`, ideas in `docs
 ## Commands
 
 ```sh
-make dev-secrets       # once: write local credentials to deploy/.env (git-ignored)
+make dev-secrets       # write local credentials to deploy/.env (git-ignored), or add missing ones
+make dev-certs         # once: local CA, gateway and agent certificates in deploy/certs (git-ignored)
 make up                # start NATS, ClickHouse and PostgreSQL, wait until healthy
 make migrate           # apply migrations
+make serve             # run the server in the foreground
 make down              # stop services, keep data
 make build             # static binaries in bin/
 make build-all         # Linux and Windows builds in dist/
@@ -38,12 +40,13 @@ make test              # unit tests with the race detector
 make test-integration  # tests against the running services (needs make up)
 make lint              # golangci-lint
 make vuln              # govulncheck
-make e2e               # from Phase 1
+make e2e               # real binaries on their own throwaway stack
 make chaos             # from Phase 2
 ```
 
 ## Conventions
 
-- Integration tests use the `integration` build tag and create their own throwaway databases.
+- Integration tests use the `integration` build tag and `internal/testenv`, which gives each test its
+  own databases and streams. End-to-end tests use the `e2e` tag and `test/stack`.
 - Wait on conditions with a deadline, never on fixed sleeps. Every bug fix starts with a failing test.
 - Never use log values as metric labels, and never write raw log content to the SIEM's own logs.

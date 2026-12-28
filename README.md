@@ -1,7 +1,9 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 0 (scaffold).** It doesn't collect logs yet.
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 1.** An agent
+follows log files and sends them over mTLS to the server, which parses SSH logins and stores
+everything searchably. There are no detection rules or UI yet.
 
 ## Quick start
 
@@ -11,6 +13,33 @@ You need Go 1.27 or later, Docker with Compose, GNU Make, OpenSSL and, for `make
 make dev-secrets   # writes random local credentials to deploy/.env
 make up            # starts NATS, ClickHouse and PostgreSQL, waits until healthy
 make migrate       # creates the tables; safe to run again
+make dev-certs     # creates a local CA, gateway and agent certificate in deploy/certs
+make serve         # runs the server in the foreground
+```
+
+In a second terminal, follow a log file with the agent. Replace `/path/to/sentrix`, because paths
+in the file must be absolute, and set `timezone` to the zone the log's timestamps are written in:
+
+```sh
+cat > /tmp/agent.json <<'JSON'
+{
+  "server_url": "https://127.0.0.1:8443",
+  "ca_file": "/path/to/sentrix/deploy/certs/ca.pem",
+  "cert_file": "/path/to/sentrix/deploy/certs/agent.pem",
+  "key_file": "/path/to/sentrix/deploy/certs/agent.key",
+  "state_dir": "/tmp/siem-agent-state",
+  "inputs": [{"path": "/tmp/test-auth.log", "source_type": "linux.auth", "timezone": "UTC"}]
+}
+JSON
+echo "$(date -u '+%b %e %T') web01 sshd[811]: Failed password for root from 203.0.113.9 port 52144 ssh2" > /tmp/test-auth.log
+bin/siem-agent run --config /tmp/agent.json
+```
+
+Then search for it from a third terminal. An event takes about 3 seconds to arrive.
+
+```sh
+set -a; source deploy/.env; set +a
+bin/siem admin search --last 15m --field source.ip=203.0.113.9
 ```
 
 `make down` stops the services and keeps their data. Run `make help` for the other targets.
@@ -39,11 +68,32 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | File key | Environment variable | Default |
 |---|---|---|
 | `log_level` | `SIEM_LOG_LEVEL` | `info` |
-| `postgres.dsn` | `SIEM_POSTGRES_DSN` | required |
-| `clickhouse.addr` | `SIEM_CLICKHOUSE_ADDR` | required |
-| `clickhouse.database` | `SIEM_CLICKHOUSE_DATABASE` | required |
-| `clickhouse.user` | `SIEM_CLICKHOUSE_USER` | required |
-| `clickhouse.password` | `SIEM_CLICKHOUSE_PASSWORD` | empty |
+| `metrics_addr` | `SIEM_METRICS_ADDR` | `127.0.0.1:9464` |
+| `postgres.dsn` | `SIEM_POSTGRES_DSN` | |
+| `clickhouse.addr` | `SIEM_CLICKHOUSE_ADDR` | |
+| `clickhouse.database` | `SIEM_CLICKHOUSE_DATABASE` | |
+| `clickhouse.user` | `SIEM_CLICKHOUSE_USER` | |
+| `clickhouse.password` | `SIEM_CLICKHOUSE_PASSWORD` | |
+| `nats.url` | `SIEM_NATS_URL` | |
+| `nats.user` | `SIEM_NATS_USER` | |
+| `nats.password` | `SIEM_NATS_PASSWORD` | |
+| `gateway.addr` | `SIEM_GATEWAY_ADDR` | `127.0.0.1:8443` |
+| `gateway.cert_file` | `SIEM_GATEWAY_CERT_FILE` | |
+| `gateway.key_file` | `SIEM_GATEWAY_KEY_FILE` | |
+| `gateway.client_ca_file` | `SIEM_GATEWAY_CLIENT_CA_FILE` | |
 
-The agent file currently has one key, `log_level`. Check a file with
-`siem-agent check-config --config agent.json`.
+Each command asks only for the settings it needs. The metrics listeners have no authentication, so
+keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
+
+Check an agent file with `siem-agent check-config --config agent.json`.
+
+## Known limits
+
+- The agent doesn't handle log rotation until Phase 2. It keeps reading the old file after a
+  rename, and stops with an error if a file shrinks.
+- The agent has no disk buffer until Phase 2. During an outage unsent lines stay only in the log file.
+- The server stores about 2,000 events per second on a laptop, below the goal of 5,000. The figures
+  and the cause are in [docs/DECISIONS.md](docs/DECISIONS.md).
+- Agent certificates are created by a script until Phase 3 adds enrolment and revocation.
+- Only SSH password and public key logins are parsed. Other lines are stored with
+  `parse_status=failed` and their original text.
