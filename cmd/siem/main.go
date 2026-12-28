@@ -6,9 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	_ "time/tzdata" // log timezones must resolve on hosts without zone files
 
 	"sentrix/internal/buildinfo"
 	"sentrix/internal/config"
@@ -19,59 +21,110 @@ import (
 const usage = `Usage: siem <command> [flags]
 
 Commands:
-  migrate   Apply pending database migrations
-  version   Print the version
+  serve          Run the server
+  migrate        Apply pending database migrations
+  admin search   Find events
+  version        Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
+Run a command with -h to see its flags.
 `
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr)
+	c := cli{lookupEnv: os.LookupEnv, stdout: os.Stdout, stderr: os.Stderr}
+	code := c.run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
+// cli holds what the commands take from the process, so tests can replace it.
+type cli struct {
+	lookupEnv      func(string) (string, bool)
+	stdout, stderr io.Writer
+}
+
 // run returns the exit code: 0 for success, 1 for failure, 2 for wrong usage.
-func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		_, _ = fmt.Fprint(stderr, usage)
-		return 2
+func (c cli) run(ctx context.Context, args []string) int {
+	command := ""
+	if len(args) > 0 {
+		command, args = args[0], args[1:]
 	}
-	switch args[0] {
+	if command == "admin" && len(args) > 0 {
+		command, args = "admin "+args[0], args[1:]
+	}
+	switch command {
+	case "serve":
+		return c.serve(ctx, args)
+	case "migrate":
+		return c.migrate(ctx, args)
+	case "admin search":
+		return c.search(ctx, args)
 	case "version":
-		_, _ = fmt.Fprintln(stdout, buildinfo.String("siem"))
+		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0
 	case "help", "-h", "--help":
-		_, _ = fmt.Fprint(stdout, usage)
+		_, _ = fmt.Fprint(c.stdout, usage)
 		return 0
-	case "migrate":
-		return migrate(ctx, args[1:], lookupEnv, stderr)
+	case "", "admin":
+		_, _ = fmt.Fprint(c.stderr, usage)
+		return 2
 	default:
-		_, _ = fmt.Fprintf(stderr, "siem: unknown command %q\n\n%s", args[0], usage)
+		_, _ = fmt.Fprintf(c.stderr, "siem: unknown command %q\n\n%s", command, usage)
 		return 2
 	}
 }
 
-func migrate(ctx context.Context, args []string, lookupEnv func(string) (string, bool), stderr io.Writer) int {
-	flags := flag.NewFlagSet("siem migrate", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	path := flags.String("config", "", "path to a JSON config file")
-	if err := flags.Parse(args); err != nil || flags.NArg() > 0 {
+// command is the part that every command shares: flags, config and logger.
+type command struct {
+	flags  *flag.FlagSet
+	config *string
+	cli    cli
+}
+
+func (c cli) newCommand(name string) command {
+	flags := flag.NewFlagSet("siem "+name, flag.ContinueOnError)
+	flags.SetOutput(c.stderr)
+	return command{flags: flags, config: flags.String("config", "", "path to a JSON config file"), cli: c}
+}
+
+// parse returns false if the arguments are wrong. The message is already printed.
+func (c command) parse(args []string) bool {
+	if err := c.flags.Parse(args); err != nil {
+		return false
+	}
+	if c.flags.NArg() > 0 {
+		_, _ = fmt.Fprintf(c.cli.stderr, "%s: unexpected argument %q\n", c.flags.Name(), c.flags.Arg(0))
+		return false
+	}
+	return true
+}
+
+func (c command) load(needs ...[]string) (config.Server, *slog.Logger, error) {
+	cfg, err := config.LoadServer(*c.config, c.cli.lookupEnv)
+	if err == nil {
+		err = cfg.Require(needs...)
+	}
+	if err != nil {
+		return config.Server{}, nil, err
+	}
+	log, err := logging.New(c.cli.stderr, cfg.LogLevel)
+	return cfg, log, err
+}
+
+func (c command) fail(err error) int {
+	_, _ = fmt.Fprintf(c.cli.stderr, "%s: %v\n", c.flags.Name(), err)
+	return 1
+}
+
+func (c cli) migrate(ctx context.Context, args []string) int {
+	cmd := c.newCommand("migrate")
+	if !cmd.parse(args) {
 		return 2
 	}
-	cfg, err := config.LoadServer(*path, lookupEnv)
-	if err == nil {
-		err = cfg.Require(config.NeedsPostgres, config.NeedsClickHouse)
-	}
+	cfg, log, err := cmd.load(config.NeedsPostgres, config.NeedsClickHouse)
 	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "siem migrate: %v\n", err)
-		return 1
-	}
-	log, err := logging.New(stderr, cfg.LogLevel)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "siem migrate: %v\n", err)
-		return 1
+		return cmd.fail(err)
 	}
 	applied, err := store.Migrate(ctx, cfg, log)
 	if err != nil {

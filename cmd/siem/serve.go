@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"golang.org/x/sync/errgroup"
+
+	"sentrix/internal/config"
+	"sentrix/internal/gateway"
+	"sentrix/internal/httpserver"
+	"sentrix/internal/metrics"
+	"sentrix/internal/pki"
+	"sentrix/internal/processor"
+	"sentrix/internal/queue"
+	"sentrix/internal/store/clickhouse"
+)
+
+const (
+	roleGateway   = "gateway"
+	roleProcessor = "processor"
+)
+
+// serve runs the chosen roles in this process until ctx is done or one fails.
+func (c cli) serve(ctx context.Context, args []string) int {
+	cmd := c.newCommand("serve")
+	roleList := cmd.flags.String("roles", "gateway,processor", "comma-separated roles to run")
+	backfill := cmd.flags.Bool("backfill", false, "accept event times up to 29 days old, to load historical logs")
+	if !cmd.parse(args) {
+		return 2
+	}
+	roles, err := parseRoles(*roleList)
+	if err != nil {
+		cmd.fail(err)
+		return 2
+	}
+	needs := [][]string{config.NeedsNATS}
+	if slices.Contains(roles, roleGateway) {
+		needs = append(needs, config.NeedsGateway)
+	}
+	if slices.Contains(roles, roleProcessor) {
+		needs = append(needs, config.NeedsClickHouse)
+	}
+	cfg, log, err := cmd.load(needs...)
+	if err != nil {
+		return cmd.fail(err)
+	}
+
+	nc, err := queue.Connect(cfg.NATS, log)
+	if err != nil {
+		return cmd.fail(err)
+	}
+	defer nc.Close()
+	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	q, err := queue.Open(openCtx, nc, queue.Options{})
+	if err != nil {
+		return cmd.fail(err)
+	}
+	registerPending(q)
+
+	group, ctx := errgroup.WithContext(ctx)
+	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
+	if slices.Contains(roles, roleGateway) {
+		tlsConfig, err := pki.ServerTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, cfg.Gateway.ClientCAFile)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		srv := gateway.NewServer(cfg.Gateway.Addr, tlsConfig, q, log)
+		group.Go(func() error { return httpserver.Run(ctx, srv) })
+	}
+	if slices.Contains(roles, roleProcessor) {
+		events, err := clickhouse.OpenEvents(cfg.ClickHouse)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		defer events.Close() //nolint:errcheck // nothing to flush
+		p := processor.New(q, events, log, *backfill)
+		group.Go(func() error { return p.Run(ctx) })
+	}
+	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "metrics_addr", cfg.MetricsAddr)
+	if err := group.Wait(); err != nil {
+		log.Error("server failed", "error", err)
+		return 1
+	}
+	log.Info("server stopped")
+	return 0
+}
+
+func parseRoles(list string) ([]string, error) {
+	var roles []string
+	for r := range strings.SplitSeq(list, ",") {
+		switch r {
+		case roleGateway, roleProcessor:
+			roles = append(roles, r)
+		case "syslog", "detector", "api":
+			return nil, fmt.Errorf("role %q isn't built yet", r)
+		default:
+			return nil, fmt.Errorf("unknown role %q", r)
+		}
+	}
+	return roles, nil
+}
+
+func registerPending(q *queue.Queue) {
+	prometheus.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "queue_pending",
+		Help: "Events in the queue that aren't in ClickHouse yet.",
+	}, func() float64 {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		n, err := q.Pending(ctx)
+		if err != nil {
+			return math.NaN()
+		}
+		return float64(n)
+	}))
+}
