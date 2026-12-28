@@ -66,7 +66,7 @@ backpressure works as before. Events are still deleted only after ClickHouse has
   the new one. A file that is never quiet holds up the new one for at most 10 seconds.
 - **After `copytruncate` the agent goes on in the copy** if it recognises it by its content. Otherwise the
   copy would be read as a new file, which would store every line twice. The price: a rotated file the agent
-  never saw is skipped if all of it (up to 64 KB) equals the beginning of another one.
+  never saw is skipped if it starts like another one, compared up to 64 KB or the end of the shorter file.
 - **Links in the log directory are ignored**, except the configured path itself. Whoever can write to the
   directory could otherwise make the agent send any file it can read.
 - **The bookmark of a missing file is kept for 24 hours.** A disk that isn't mounted yet looks like an
