@@ -79,6 +79,8 @@ vuln: ## Check dependencies for known vulnerabilities
 e2e: build ## Run the end-to-end tests on their own throwaway stack
 	go test -count=1 -tags e2e -v ./test/e2e
 
+CHAOS_RUNS ?= 5
+
 .PHONY: chaos
-chaos: ## Chaos tests (built in Phase 2)
-	@echo "chaos tests don't exist yet: Phase 2 builds them" >&2; exit 1
+chaos: build ## Break everything at random, 5 times (CHAOS_RUNS), and check that no line is lost
+	CHAOS_RUNS=$(CHAOS_RUNS) go test -count=1 -tags chaos -timeout 60m -v ./test/chaos
