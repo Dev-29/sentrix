@@ -32,7 +32,6 @@ choices the spec leaves open.
 - **Implausible event times are replaced and flagged.** The time in the log line is used if it is at
   most 7 days old (29 with `--backfill`) and at most 1 hour ahead of the gateway's clock. Otherwise
   the event gets the agent's collection time, or the gateway's receive time if that is implausible too.
-- **The agent's state file holds only bookmarks and quarantined events.** The disk buffer is Phase 2.
 
 ### Throughput measured in Phase 1
 
@@ -53,3 +52,29 @@ acknowledgement deletes one message and flushes that deletion to disk on its own
 **Proposed deviation, not approved:** use Limits retention for `EVENTS`, and after each batch delete
 everything up to the point where all events are acknowledged. DiscardNew and the byte limit stay, so
 backpressure works as before. Events are still deleted only after ClickHouse has them.
+
+## Phase 2
+
+- **The fingerprint covers the first 256 bytes and the 256 bytes before the bookmark.** The spec asks for
+  the first bytes only. Logs that start with a fixed header would then look the same after they were
+  truncated and filled again, and lines would be skipped.
+- **The agent looks for rotated files in the whole directory every 10 seconds**, not only after a restart.
+  This finds files that were created and rotated between two looks, and lines written to an old file
+  after the new one had appeared. A new file counts as rotated only if its name is the log's plus a
+  number or date. Compressed files are never read.
+- **A rotated file is finished once it is quiet for 2 seconds.** The writer keeps using it until it opens
+  the new one. A file that is never quiet holds up the new one for at most 10 seconds.
+- **After `copytruncate` the agent goes on in the copy** if it recognises it by its content. Otherwise the
+  copy would be read as a new file, which would store every line twice. The price: a rotated file the agent
+  never saw is skipped if all of it (up to 64 KB) equals the beginning of another one.
+- **Links in the log directory are ignored**, except the configured path itself. Whoever can write to the
+  directory could otherwise make the agent send any file it can read.
+- **The bookmark of a missing file is kept for 24 hours.** A disk that isn't mounted yet looks like an
+  empty directory, and everything would be read again after it appears.
+- **An error while reading or saving doesn't stop the agent.** It logs the error and tries again after
+  10 seconds, because a full disk or a wrong permission can be fixed while it runs.
+- **Quarantined events count towards the buffer limit,** so they can't fill the disk.
+- **Heartbeats go to `POST /v1/heartbeat` and into the `agents` table.** The spec doesn't name a place. An
+  event batch never waits for PostgreSQL.
+- **State files from Phase 1 aren't converted.** An agent with one reads its logs from the beginning
+  again, once. No release used that format.

@@ -41,12 +41,12 @@ make test-integration  # tests against the running services (needs make up)
 make lint              # golangci-lint
 make vuln              # govulncheck
 make e2e               # real binaries on their own throwaway stack
-make chaos             # from Phase 2
+make chaos             # 5 runs with random faults, about 10 minutes (CHAOS_RUNS=1 for one)
 ```
 
 ## Conventions
 
 - Integration tests use the `integration` build tag and `internal/testenv`, which gives each test its
-  own databases and streams. End-to-end tests use the `e2e` tag and `test/stack`.
+  own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, both with `test/stack`.
 - Wait on conditions with a deadline, never on fixed sleeps. Every bug fix starts with a failing test.
 - Never use log values as metric labels, and never write raw log content to the SIEM's own logs.

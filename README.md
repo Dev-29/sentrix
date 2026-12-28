@@ -1,9 +1,9 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 1.** An agent
-follows log files and sends them over mTLS to the server, which parses SSH logins and stores
-everything searchably. There are no detection rules or UI yet.
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 2.** An agent
+follows log files through rotation, buffers them on disk and sends them over mTLS to the server,
+which parses SSH logins and stores everything searchably. There are no detection rules or UI yet.
 
 ## Quick start
 
@@ -82,16 +82,48 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `gateway.key_file` | `SIEM_GATEWAY_KEY_FILE` | |
 | `gateway.client_ca_file` | `SIEM_GATEWAY_CLIENT_CA_FILE` | |
 
-Each command asks only for the settings it needs. The metrics listeners have no authentication, so
+Each command asks only for the settings it needs. The gateway role needs PostgreSQL for agent
+heartbeats, but events keep flowing while PostgreSQL is down. The metrics listeners have no authentication, so
 keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
 
 Check an agent file with `siem-agent check-config --config agent.json`.
 
+## How the agent avoids losing logs
+
+- **Disk buffer.** Events are saved in `agent.db` in the `state_dir` together with the position in the
+  log, and deleted only after the server has stored them. `buffer_max_mb` (default 500, at least 4)
+  limits the compressed events. When the buffer is full the agent stops reading the logs, and goes on
+  once the server accepts events again. The file can be about 3% larger than the limit, and it doesn't
+  shrink afterwards: the space is used again.
+- **Rotation.** The agent finishes a rotated file before it starts the new one. It recognises files by
+  inode and content, so it also finds those that were rotated while it was stopped. New rotated files
+  must be in the same directory and be named like `auth.log.1`, `auth.log-20261228` or
+  `auth-20261228.log`.
+- **First start.** The agent reads the current file from its beginning, and skips files that were
+  rotated before.
+- **Heartbeat.** Every 30 seconds each agent reports its version, buffer usage and last event time to
+  the `agents` table in PostgreSQL.
+
+`make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
+and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
+one event ID. It does so 5 times and takes about 10 minutes. `CHAOS_RUNS`, `CHAOS_SEED` and
+`CHAOS_LINES` change that.
+
+Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
+truncated before the agent is known to have read all of it), `agent_events_truncated_total` and
+`agent_events_quarantined_total`.
+
 ## Known limits
 
-- The agent doesn't handle log rotation until Phase 2. It keeps reading the old file after a
-  rename, and stops with an error if a file shrinks.
-- The agent has no disk buffer until Phase 2. During an outage unsent lines stay only in the log file.
+- With logrotate's `copytruncate`, lines written between its copy and truncate steps are lost. Prefer
+  the default, which renames the file.
+- A rotated file that is compressed, deleted or moved to another directory before the agent has read it
+  is lost. The agent counts a gap if it knew the file. It can't know about one that was created and
+  removed while it was stopped.
+- If a log is truncated and then filled again with the same first and last 256 bytes before the agent
+  looks, the agent can't tell. Lines with timestamps make this practically impossible.
+- Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There
+  is no command to inspect or remove them yet.
 - The server stores about 2,000 events per second on a laptop, below the goal of 5,000. The figures
   and the cause are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Agent certificates are created by a script until Phase 3 adds enrolment and revocation.
