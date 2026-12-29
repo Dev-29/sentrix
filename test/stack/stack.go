@@ -33,6 +33,7 @@ import (
 type Stack struct {
 	Dir        string // holds certs/, logs and agent state
 	GatewayURL string
+	APIURL     string // for browsers
 	AgentID    string // of the agent that is enrolled from the start
 	StateDir   string // its state directory
 	Events     *clickhouse.Events
@@ -76,6 +77,8 @@ func Start(t *testing.T) *Stack {
 		}
 	}
 	s.env["SIEM_GATEWAY_ADDR"], s.env["SIEM_GATEWAY_ENROLMENT_ADDR"] = s.gatewayAddr, s.enrolmentAddr
+	s.env["SIEM_API_ADDR"] = freeAddr(t)
+	s.APIURL = "https://" + s.env["SIEM_API_ADDR"]
 	s.PostgreSQL = s.env["SIEM_POSTGRES_DSN"]
 	s.ClickHouse = config.ClickHouse{
 		Addr: s.env["SIEM_CLICKHOUSE_ADDR"], Database: s.env["SIEM_CLICKHOUSE_DATABASE"],
@@ -198,6 +201,21 @@ type Process struct {
 	cmd     *exec.Cmd
 	output  *lockedBuffer
 	exited  chan struct{}
+}
+
+// ServeWithAPI starts the server and waits until browsers can connect too.
+func (s *Stack) ServeWithAPI(t *testing.T) *Process {
+	t.Helper()
+	p := s.serve(t, "gateway,processor,api")
+	testenv.Eventually(t, 20*time.Second, "the API accepts connections", func() bool {
+		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", s.env["SIEM_API_ADDR"])
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
+	return p
 }
 
 // Serve starts the server and waits until the gateway accepts connections.
