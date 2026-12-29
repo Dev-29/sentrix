@@ -159,8 +159,9 @@ func TestSilentSources(t *testing.T) {
 	e.send("a", "forgotten", "ok", each(12*day, 9*day, hour)...)
 	e.send("stopped", "silent", "ok", each(3*day, 3*hour, 10*minute)...)
 	e.send("revoked", "silent", "ok", each(3*day, 3*hour, 10*minute)...)
+	e.send("syslog", "silent", "ok", each(3*day, 3*hour, 10*minute)...) // from a device, so no agent reports for it
 	e.want("right after a start", postgres.RuleSourceSilent, time.Now())
-	e.want("later", postgres.RuleSourceSilent, longAgo, "a hourly_silent", "a silent")
+	e.want("later", postgres.RuleSourceSilent, longAgo, "a hourly_silent", "a silent", "syslog silent")
 }
 
 func TestParseFailures(t *testing.T) {

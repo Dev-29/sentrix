@@ -37,7 +37,7 @@ func TestRun(t *testing.T) {
 		{"serve without config", []string{"serve"}, 1, "", "SIEM_GATEWAY_CERT_FILE"},
 		{"processor needs no certificate", []string{"serve", "--roles=processor"}, 1, "", "SIEM_CLICKHOUSE_ADDR"},
 		{"unknown role", []string{"serve", "--roles=gateway,magic"}, 2, "", `unknown role "magic"`},
-		{"role from a later phase", []string{"serve", "--roles=syslog"}, 2, "", "isn't built yet"},
+		{"syslog without config", []string{"serve", "--roles=syslog"}, 1, "", "SIEM_NATS_URL"},
 		{"browsers need a certificate", []string{"serve", "--roles=api"}, 1, "", "SIEM_API_CERT_FILE"},
 		{"create nobody", []string{"admin", "user", "create", "--role", "admin"}, 2, "", "give the name of a user"},
 		{"create a user without a role", []string{"admin", "user", "create", "eve"}, 2, "", "--role is required"},

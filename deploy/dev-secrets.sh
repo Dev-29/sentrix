@@ -49,6 +49,8 @@ add SIEM_GATEWAY_CERT_FILE "$certs/gateway.pem"
 add SIEM_GATEWAY_KEY_FILE "$certs/gateway.key"
 add SIEM_GATEWAY_CLIENT_CA_FILE "$certs/ca.pem"
 add SIEM_GATEWAY_CLIENT_CA_KEY_FILE "$certs/ca.key"
+add SIEM_SYSLOG_CERT_FILE "$certs/gateway.pem"
+add SIEM_SYSLOG_KEY_FILE "$certs/gateway.key"
 add SIEM_API_CERT_FILE "$certs/gateway.pem"
 add SIEM_API_KEY_FILE "$certs/gateway.key"
 

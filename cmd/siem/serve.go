@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -29,11 +30,13 @@ import (
 	"sentrix/internal/queue"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
+	"sentrix/internal/syslog"
 	"sentrix/web"
 )
 
 const (
 	roleGateway   = "gateway"
+	roleSyslog    = "syslog"
 	roleProcessor = "processor"
 	roleDetector  = "detector"
 	roleAPI       = "api"
@@ -42,7 +45,7 @@ const (
 // serve runs the chosen roles in this process until ctx is done or one fails.
 func (c cli) serve(ctx context.Context, args []string) int {
 	cmd := c.newCommand("serve")
-	roleList := cmd.flags.String("roles", "gateway,processor,detector,api", "comma-separated roles to run")
+	roleList := cmd.flags.String("roles", "gateway,syslog,processor,detector,api", "comma-separated roles to run")
 	backfill := cmd.flags.Bool("backfill", false, "accept event times up to 29 days old, to load historical logs")
 	if !cmd.parse(args) {
 		return 2
@@ -67,6 +70,14 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	cfg, log, err := cmd.load(needs...)
 	if err != nil {
 		return cmd.fail(err)
+	}
+	runsSyslog := slices.Contains(roles, roleSyslog)
+	if runsSyslog && len(cfg.Syslog.Sources) == 0 {
+		if len(roles) == 1 {
+			return cmd.fail(errors.New("the role syslog needs syslog.sources in the configuration file"))
+		}
+		log.Info("syslog.sources is empty, so the server doesn't receive syslog")
+		runsSyslog = false
 	}
 
 	nc, err := queue.Connect(cfg.NATS, log)
@@ -111,6 +122,14 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		group.Go(func() error {
 			return httpserver.Run(ctx, gw.EnrolmentServer(cfg.Gateway.EnrolmentAddr, enrolmentTLS))
 		})
+	}
+	if runsSyslog {
+		receiver, err := syslog.Listen(ctx, cfg.Syslog, q.Publish, log)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		log.Info("receiving syslog", "addrs", receiver.Addrs(), "sources", len(cfg.Syslog.Sources))
+		group.Go(func() error { return receiver.Run(ctx) })
 	}
 	var events *clickhouse.Events
 	if runsProcessor || runsDetector {
@@ -186,10 +205,8 @@ func parseRoles(list string) ([]string, error) {
 	var roles []string
 	for r := range strings.SplitSeq(list, ",") {
 		switch r {
-		case roleGateway, roleProcessor, roleDetector, roleAPI:
+		case roleGateway, roleSyslog, roleProcessor, roleDetector, roleAPI:
 			roles = append(roles, r)
-		case "syslog":
-			return nil, fmt.Errorf("role %q isn't built yet", r)
 		default:
 			return nil, fmt.Errorf("unknown role %q", r)
 		}

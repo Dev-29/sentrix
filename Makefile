@@ -41,8 +41,8 @@ migrate: $(ENV_FILE) build ## Apply database migrations
 	@$(LOAD_ENV) bin/siem migrate
 
 .PHONY: serve
-serve: $(ENV_FILE) build ## Run the server with the local credentials
-	@$(LOAD_ENV) bin/siem serve
+serve: $(ENV_FILE) build ## Run the server with the local credentials (CONFIG=file.json for more settings)
+	@$(LOAD_ENV) bin/siem serve $(if $(CONFIG),--config "$(CONFIG)")
 
 # The web interface is built again only if something in it has changed.
 WEB_SOURCES := $(shell find web/src web/public -type f) web/index.html web/vite.config.ts web/tsconfig.json
@@ -76,10 +76,10 @@ FUZZ_TIME ?= 60s
 
 .PHONY: fuzz
 fuzz: ## Fuzz every parser at the same time, for 60 seconds each (FUZZ_TIME)
-	@cd internal/processor/parsers; pids=(); \
-	for target in $$(sed -n 's/^func \(Fuzz[A-Za-z]*\).*/\1/p' fuzz_test.go); do \
-	  go test -run '^$$' -fuzz "^$$target$$" -fuzztime $(FUZZ_TIME) -parallel 2 . 2>&1 | sed "s/^/$$target: /" & pids+=($$!); \
-	done; \
+	@pids=(); \
+	while IFS=: read -r file target; do \
+	  go test -run '^$$' -fuzz "^$$target$$" -fuzztime $(FUZZ_TIME) -parallel 2 "./$${file%/*}" 2>&1 | sed "s/^/$$target: /" & pids+=($$!); \
+	done < <(grep -rHo --include='*_test.go' '^func Fuzz[A-Za-z0-9]*' internal | sed 's/func //'); \
 	failed=0; for pid in $${pids[@]}; do wait $$pid || failed=1; done; exit $$failed
 
 .PHONY: test-integration
