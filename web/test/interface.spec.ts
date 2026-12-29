@@ -142,6 +142,7 @@ test('from an alert to its evidence and to everything from that address in three
   await expect(page.locator('.events tbody tr')).toHaveCount(5)
   await expect(page.locator('.events')).toContainText('bob')
   await expect(page.locator('.events')).not.toContainText('carol')
+  expect(new URL(page.url()).searchParams.get('range')).toBe('30d')
   await picture(page, 'activity-dark')
   expect(clicks).toBeLessThanOrEqual(3)
 })
@@ -201,6 +202,40 @@ test('a search takes filters, says what is wrong and exports a table', async () 
   expect(text).not.toContain('carol')
   await page.goBack()
   await expect(page.getByRole('alert')).toContainText('IP address')
+})
+
+// The server's own tests make real searches run into the limits. Here its answers
+// are given, to see what the page does with them.
+test('a search that reaches a limit says so and can go on', async () => {
+  const page = as('viewer')
+  const event = (id: string, line: string) => ({ id, time: '2026-01-02T03:04:05Z', fields: { raw: line }, shortened: false })
+  const answers = [
+    { status: 200, json: { events: [event('a', 'first line')], next: 'place-1', searched_to: '2026-01-02T00:00:00Z' } },
+    { status: 422, json: { error: 'the search reads too much: choose a shorter time' } },
+    { status: 200, json: { events: [event('a', 'first line'), event('b', 'second line')] } },
+  ]
+  const places: unknown[] = []
+  await page.route('**/api/search', async (route) => {
+    places.push((route.request().postDataJSON() as { after: string }).after)
+    await route.fulfill(answers[places.length - 1] ?? { status: 500 })
+  })
+  await page.route('**/api/search/csv', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/csv', headers: { 'Export-Complete': 'false' }, body: 'time\r\n' }),
+  )
+  await page.goto('/search?range=30d')
+  await expect(page.getByText("Events before 2026-01-02 00:00:00 haven't been looked at.")).toBeVisible()
+  await picture(page, 'search-limit')
+  const goOn = page.getByRole('button', { name: 'Continue to older events' })
+  await goOn.click()
+  await expect(page.getByRole('alert')).toHaveText('The search reads too much: choose a shorter time.')
+  await expect(page.locator('.events tbody tr')).toHaveCount(1)
+  await goOn.click()
+  await expect(page.locator('.events tbody tr')).toHaveCount(2)
+  await expect(goOn).toHaveCount(0)
+  expect(places).toEqual(['', 'place-1', 'place-1'])
+  await page.getByRole('button', { name: 'Export as CSV' }).click()
+  await expect(page.getByText('There are more events than one file can hold.')).toBeVisible()
+  await page.unrouteAll()
 })
 
 test('each role sees what it can do', async () => {

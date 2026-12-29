@@ -123,6 +123,10 @@ main {
   padding: var(--gap);
 }
 
+main > button {
+  justify-self: start;
+}
+
 section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -539,6 +543,10 @@ td:not(.wide, .wrap, .line, .details td) {
 
 .wrap {
   overflow-wrap: anywhere;
+}
+
+.wrap:not(.wide) {
+  min-width: 14rem;
 }
 
 .alerts .title {

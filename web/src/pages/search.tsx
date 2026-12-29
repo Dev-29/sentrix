@@ -67,7 +67,7 @@ function Results({ request }: { request: SearchRequest }) {
       <div className="toolbar">
         <output>
           {busy && 'Searching…'}
-          {!busy && place && (place.next ? `The newest ${events.length} events` : `${events.length} events`)}
+          {!busy && place && `${events.length} ${events.length === 1 ? 'event' : 'events'}${place.next ? ' so far, newest first' : ''}`}
         </output>
         <Export request={request} disabled={busy || events.length === 0} />
       </div>
