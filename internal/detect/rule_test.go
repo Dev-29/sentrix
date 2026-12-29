@@ -1,0 +1,202 @@
+package detect
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"sentrix/internal/store/clickhouse"
+)
+
+const nativeHead = "id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\ntitle: T\nlevel: high\n"
+
+func sigmaRule(detection string) string {
+	return "title: T\nid: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\nlevel: low\nlogsource: {category: webserver}\ndetection:\n" +
+		"  " + strings.ReplaceAll(detection, "\n", "\n  ") + "\n"
+}
+
+// text writes a condition in a short form.
+func text(c clickhouse.Condition) string {
+	var parts []string
+	for _, a := range c.Args {
+		parts = append(parts, text(a))
+	}
+	switch c.Op {
+	case clickhouse.All:
+		return "(" + strings.Join(parts, " and ") + ")"
+	case clickhouse.Any:
+		return "(" + strings.Join(parts, " or ") + ")"
+	case clickhouse.Not:
+		return "not " + parts[0]
+	}
+	op := map[clickhouse.Op]string{clickhouse.Is: "=", clickhouse.Contains: "~", clickhouse.StartsWith: "^", clickhouse.EndsWith: "$", clickhouse.InNetwork: "in"}[c.Op]
+	return c.Field.Name + op + c.Value
+}
+
+func TestSigmaDetection(t *testing.T) {
+	for name, tc := range map[string]struct{ detection, want string }{
+		"map is and, list is or": {
+			"s: {user.name: a, source.port: [22, 23]}\ncondition: s", "(user.name=a and (source.port=22 or source.port=23))"},
+		"list of maps": {"s: [{user.name: a}, {user.name: b, event.action: c}]\ncondition: s", "(user.name=a or (user.name=b and event.action=c))"},
+		"modifiers": {
+			"s: {raw|contains: a, raw|startswith: b, raw|endswith: c, source.ip|cidr: 10.0.0.0/8}\ncondition: s",
+			"(raw~a and raw^b and raw$c and source.ipin10.0.0.0/8)"},
+		"wildcards at the ends": {"s: {raw: ['*a*', 'b*', '*c'], user.name|startswith: '*d'}\ncondition: s", "((raw~a or raw^b or raw$c) and user.name~d)"},
+		"backslashes": {
+			`s: {raw: ['C:\Windows', 'a\\b', 'a\*b\?', 'a\\*', 'a\\\*', 'a\\\\b']}` + "\ncondition: s",
+			`(raw=C:\Windows or raw=a\b or raw=a*b? or raw^a\ or raw=a\* or raw=a\\b)`},
+		"values as they are written": {
+			"s: {source.geo.country: NO, user.name: [yes, 010, 1.10, 2026-12-29]}\ncondition: s",
+			"(source.geo.country=NO and (user.name=yes or user.name=010 or user.name=1.10 or user.name=2026-12-29))"},
+		"precedence": {
+			"a: {raw: a}\nb: {raw: b}\nc: {raw: c}\ncondition: a or b and not c", "(raw=a or (raw=b and not raw=c))"},
+		"brackets": {
+			"a: {raw: a}\nb: {raw: b}\nc: {raw: c}\ncondition: (a or b) and not (c)", "((raw=a or raw=b) and not raw=c)"},
+		"1 of, all of": {
+			"a1: {raw: a}\na2: {raw: b}\nc: {raw: c}\ncondition: all of a* and not 1 of c*", "((raw=a and raw=b) and not (raw=c))"},
+		"1 of them": {"a: {raw: a}\nb: {raw: b}\n_c: {raw: c}\ncondition: 1 of them", "(raw=a or raw=b)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule, err := Parse([]byte(sigmaRule(tc.detection)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := text(rule.counted.where), "((source_type=nginx.access) and "+tc.want+")"; got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+			if rule.Format != FormatSigma || rule.minCount != 1 || rule.window != sigmaWindow || !rule.partialGroups {
+				t.Errorf("rule: %+v", rule)
+			}
+		})
+	}
+}
+
+func TestNativeRules(t *testing.T) {
+	where := "where: {user.name: a}\nmin_count: 7\n"
+	rule, err := Parse([]byte(nativeHead + "type: threshold\ngroup_by: [source.ip]\nwindow: 90s\ntags: [attack.t1110]\n" + where))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.window != 90*time.Second || rule.minCount != 7 || text(rule.counted.where) != "user.name=a" || text(rule.final.where) != "user.name=a" ||
+		rule.partialGroups || rule.Level != "high" || rule.Format != FormatNative || len(rule.groupBy) != 1 {
+		t.Errorf("threshold: %+v", rule)
+	}
+	rule, err = Parse([]byte(nativeHead + `
+type: sequence
+group_by: [source.ip, attributes.x]
+window: 5m
+steps:
+  - {name: one, where: {user.name: a}, min_count: 3}
+  - {name: two, where: [{user.name: b}, {user.name: c}], min_count: 1}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.minCount != 3 || rule.counted.name != "one" || rule.final.name != "two" || text(rule.final.where) != "(user.name=b or user.name=c)" {
+		t.Errorf("sequence: %+v", rule)
+	}
+}
+
+// Whatever isn't supported must be refused, never ignored.
+func TestUnsupportedRulesAreRefused(t *testing.T) {
+	native := func(rest string) string { return nativeHead + rest }
+	threshold := func(change, to string) string {
+		return strings.Replace(native("type: threshold\ngroup_by: [source.ip]\nwindow: 5m\nwhere: {user.name: a}\nmin_count: 2\n"), change, to, 1)
+	}
+	steps := func(second string) string {
+		return native("type: sequence\ngroup_by: [source.ip]\nwindow: 5m\nsteps:\n- {name: a, where: {user.name: a}, min_count: 2}\n" + second)
+	}
+	for name, tc := range map[string]struct{ rule, want string }{
+		"empty":             {"", "no documents"},
+		"no mapping":        {"- a", "want names with values"},
+		"two documents":     {threshold("", "") + "---\na: b\n", "document"},
+		"no type":           {native("group_by: [source.ip]"), "needs either type"},
+		"other type":        {threshold("threshold", "anomaly"), `type "anomaly" is neither`},
+		"unknown key":       {threshold("min_count", "min_cuont"), `"min_cuont" isn't supported`},
+		"key twice":         {threshold("level: high", "level: high\nlevel: low"), "twice"},
+		"no id":             {threshold("id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\n", ""), "not a UUID"},
+		"level":             {threshold("high", "urgent"), `level "urgent"`},
+		"title":             {threshold("title: T", `title: "a\nb"`), "title must be one line"},
+		"tag":               {threshold("type:", "tags: [T1110]\ntype:"), `tag "T1110"`},
+		"no group":          {threshold("[source.ip]", "[]"), "group_by must name"},
+		"unknown group":     {threshold("[source.ip]", "[source_ip]"), `"source_ip"`},
+		"group by time":     {threshold("[source.ip]", "['@timestamp']"), `"@timestamp"`},
+		"group twice":       {threshold("[source.ip]", "[source.ip, source.ip]"), "twice"},
+		"window unit":       {threshold("5m", "300"), "window"},
+		"window too long":   {threshold("5m", "25h"), "window"},
+		"min_count 0":       {threshold("min_count: 2", "min_count: 0"), "min_count must be at least 1"},
+		"min_count -1":      {threshold("min_count: 2", "min_count: -1"), "line 8"},
+		"where missing":     {threshold("where: {user.name: a}\n", ""), "where is missing"},
+		"unknown field":     {threshold("user.name: a", "user: a"), `unknown field "user"`},
+		"SQL as a field":    {threshold("user.name: a", "'1=1) OR (user_name': a"), "unknown field"},
+		"steps in both":     {threshold("where:", "steps: []\nwhere:"), `"steps" isn't supported`},
+		"one step":          {steps(""), "a sequence has 2 steps"},
+		"last step's count": {steps("- {name: b, where: {user.name: b}, min_count: 2}"), "min_count of the last step must be 1"},
+		"same names":        {steps("- {name: a, where: {user.name: b}, min_count: 1}"), "both steps"},
+		"step without name": {steps("- {where: {user.name: b}, min_count: 1}"), "needs a name"},
+
+		"re":                  {sigmaRule("s: {raw|re: a.*b}\ncondition: s"), `"re" isn't supported`},
+		"all":                 {sigmaRule("s: {raw|contains|all: [a, b]}\ncondition: s"), `"contains|all" isn't supported`},
+		"cased":               {sigmaRule("s: {raw|cased: a}\ncondition: s"), `"cased" isn't supported`},
+		"gt":                  {sigmaRule("s: {source.port|gt: 5}\ncondition: s"), `"gt" isn't supported`},
+		"null":                {sigmaRule("s: {user.name: null}\ncondition: s"), "null and empty"},
+		"nothing after colon": {sigmaRule("s:\n  user.name:\ncondition: s"), "null and empty"},
+		"empty value":         {sigmaRule("s: {user.name: ''}\ncondition: s"), "null and empty"},
+		"empty list":          {sigmaRule("s: {user.name: []}\ncondition: s"), "nothing to compare"},
+		"empty selection":     {sigmaRule("s: {}\ncondition: s"), "nothing to compare"},
+		"keywords":            {sigmaRule("s: [a, b]\ncondition: s"), "keyword searches"},
+		"wildcard inside":     {sigmaRule("s: {raw: 'a*b'}\ncondition: s"), "wildcards are supported only"},
+		"question mark":       {sigmaRule("s: {raw: 'a?'}\ncondition: s"), "wildcards are supported only"},
+		"only a wildcard":     {sigmaRule("s: {raw: '*'}\ncondition: s"), "fits everything"},
+		"alias":               {sigmaRule("s: {raw: &x a}\nt: {raw: *x}\ncondition: s or t"), "want a value"},
+		"contains on a port":  {sigmaRule("s: {source.port|contains: 2}\ncondition: s"), "isn't text"},
+		"contains on an IP":   {sigmaRule("s: {source.ip|startswith: '10.'}\ncondition: s"), "isn't text"},
+		"cidr on text":        {sigmaRule("s: {user.name|cidr: 10.0.0.0/8}\ncondition: s"), "isn't an IP address"},
+		"bad network":         {sigmaRule("s: {source.ip|cidr: 10.0.0.1/8}\ncondition: s"), "did you mean 10.0.0.0/8"},
+		"bad address":         {sigmaRule("s: {source.ip: 10.0.0.300}\ncondition: s"), "not an IP address"},
+		"bad port":            {sigmaRule("s: {source.port: 70000}\ncondition: s"), "not a number"},
+		"time field":          {sigmaRule("s: {'@timestamp': 2026-12-29}\ncondition: s"), "can't be used"},
+		"timeframe":           {sigmaRule("s: {raw: a}\ntimeframe: 5m\ncondition: s"), "timeframe isn't supported"},
+		"aggregation":         {sigmaRule("s: {raw: a}\ncondition: s | count() > 5"), "aggregations"},
+		"condition list":      {sigmaRule("s: {raw: a}\ncondition: [s, s]"), "a list isn't supported"},
+		"no condition":        {sigmaRule("s: {raw: a}"), "needs one condition"},
+		"2 of":                {sigmaRule("s: {raw: a}\ncondition: 2 of s*"), `"2 of" isn't supported`},
+		"nothing fits":        {sigmaRule("s: {raw: a}\ncondition: s and 1 of x*"), `no name fits "x*"`},
+		"undefined name":      {sigmaRule("s: {raw: a}\ncondition: s and t"), `"t" isn't defined`},
+		"unused name":         {sigmaRule("s: {raw: a}\nfilter: {raw: b}\ncondition: s"), `"filter" isn't used`},
+		"open bracket":        {sigmaRule("s: {raw: a}\ncondition: (s"), "closing bracket"},
+		"extra bracket":       {sigmaRule("s: {raw: a}\ncondition: s)"), `didn't expect ")"`},
+		"ends early":          {sigmaRule("s: {raw: a}\ncondition: s and"), "ends too early"},
+		"deep nesting":        {sigmaRule("s: {raw: a}\ncondition: " + strings.Repeat("(", 60) + "s" + strings.Repeat(")", 60)), "levels of brackets"},
+		"logsource":           {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "category: webserver", "product: windows", 1), "no events of this logsource"},
+		"logsource key":       {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "category: webserver", "category: webserver, zone: x", 1), `"zone" isn't supported`},
+		"correlation":         {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", "level: low\ncorrelation: {type: event_count}", 1), `"correlation" isn't supported`},
+		"taxonomy":            {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", "level: low\ntaxonomy: other", 1), `"taxonomy" isn't supported`},
+		"status":              {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", "level: low\nstatus: unsupported", 1), "own status"},
+		"too large":           {strings.Repeat("#", maxSource+1), "larger than"},
+		"too many values":     {sigmaRule("s: {source.port: [" + strings.Repeat("1, ", maxComparisons) + "1]}\ncondition: s"), "more than the limit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule, err := Parse([]byte(tc.rule))
+			if err == nil {
+				t.Fatalf("accepted as %s", text(rule.counted.where))
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %q doesn't say %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A short rule must not grow into a huge query.
+func TestExpansionIsLimited(t *testing.T) {
+	var b strings.Builder
+	for i := range 100 {
+		fmt.Fprintf(&b, "s%d: {raw: a}\n", i)
+	}
+	_, err := Parse([]byte(sigmaRule(b.String() + "condition: 1 of s*" + strings.Repeat(" or 1 of s*", 1000))))
+	if err == nil || !strings.Contains(err.Error(), "more than the limit") {
+		t.Errorf("got %v", err)
+	}
+}
