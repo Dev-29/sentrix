@@ -1,2 +1,2 @@
-// Package notify delivers alert notifications from the outbox.
+// Package notify sends alerts from the outbox to Slack and to a webhook.
 package notify

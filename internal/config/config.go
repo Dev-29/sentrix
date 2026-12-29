@@ -26,6 +26,7 @@ type Server struct {
 	NATS        NATS       `json:"nats"`
 	Gateway     Gateway    `json:"gateway"`
 	Enrichment  Enrichment `json:"enrichment"`
+	Notify      Notify     `json:"notify"`
 }
 
 // Postgres locates the PostgreSQL database.
@@ -66,6 +67,17 @@ type Enrichment struct {
 	GeoIPASNFile     string `json:"geoip_asn_file"`
 }
 
+// Notify says where new alerts are announced. Both URLs are secrets: whoever knows
+// one can post there.
+type Notify struct {
+	SlackURL      string `json:"slack_url"`
+	WebhookURL    string `json:"webhook_url"`
+	WebhookSecret string `json:"webhook_secret"`
+	// AllowedNetworks lists networks that aren't public but may still be a target,
+	// separated by commas.
+	AllowedNetworks string `json:"allowed_networks"`
+}
+
 // Settings each part of the server needs, for Require.
 var (
 	NeedsPostgres   = []string{"postgres.dsn"}
@@ -101,6 +113,10 @@ func (c *Server) settings() []setting {
 		{"gateway.client_ca_key_file", "SIEM_GATEWAY_CLIENT_CA_KEY_FILE", &c.Gateway.ClientCAKeyFile},
 		{"enrichment.geoip_country_file", "SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE", &c.Enrichment.GeoIPCountryFile},
 		{"enrichment.geoip_asn_file", "SIEM_ENRICHMENT_GEOIP_ASN_FILE", &c.Enrichment.GeoIPASNFile},
+		{"notify.slack_url", "SIEM_NOTIFY_SLACK_URL", &c.Notify.SlackURL},
+		{"notify.webhook_url", "SIEM_NOTIFY_WEBHOOK_URL", &c.Notify.WebhookURL},
+		{"notify.webhook_secret", "SIEM_NOTIFY_WEBHOOK_SECRET", &c.Notify.WebhookSecret},
+		{"notify.allowed_networks", "SIEM_NOTIFY_ALLOWED_NETWORKS", &c.Notify.AllowedNetworks},
 	}
 }
 
