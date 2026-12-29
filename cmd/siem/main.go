@@ -26,6 +26,8 @@ Commands:
   admin search              Find events
   admin token create        Create a single-use token that enrols an agent
   admin agent revoke <id>   Block an agent for good
+  admin assets import       Replace the list of rated hosts from a CSV file
+  admin threats import      Replace the indicators of a threat feed from a CSV file
   version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
@@ -54,7 +56,7 @@ func (c cli) run(ctx context.Context, args []string) int {
 	}
 	if command == "admin" && len(args) > 0 {
 		command, args = "admin "+args[0], args[1:]
-		if (command == "admin token" || command == "admin agent") && len(args) > 0 {
+		if command != "admin search" && len(args) > 0 {
 			command, args = command+" "+args[0], args[1:]
 		}
 	}
@@ -69,6 +71,10 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.createToken(ctx, args)
 	case "admin agent revoke":
 		return c.revokeAgent(ctx, args)
+	case "admin assets import":
+		return c.importAssets(ctx, args)
+	case "admin threats import":
+		return c.importThreats(ctx, args)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0
