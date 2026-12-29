@@ -34,7 +34,13 @@ Commands:
   admin rule disable <id>   Turn a rule off
   admin rule test <file>    Try a rule on sample events
   admin alert list          List the newest alerts
-  admin alert show <n>      Print an alert with its events
+  admin alert show <n>      Print an alert with its events, notes and notifications
+  admin alert investigate <n>  Start to work on a new alert
+  admin alert close <n>     Close an alert with a reason
+  admin alert note <n>      Add a note to an alert
+  admin suppression add     Hold back alerts of a rule about events that fit a condition
+  admin suppression list    List the suppressions and how many alerts they held back
+  admin suppression end <n> End a suppression now
   version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
@@ -96,6 +102,18 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.listAlerts(ctx, args)
 	case "admin alert show":
 		return c.showAlert(ctx, args)
+	case "admin alert investigate":
+		return c.investigateAlert(ctx, args)
+	case "admin alert close":
+		return c.closeAlert(ctx, args)
+	case "admin alert note":
+		return c.noteAlert(ctx, args)
+	case "admin suppression add":
+		return c.addSuppression(ctx, args)
+	case "admin suppression list":
+		return c.listSuppressions(ctx, args)
+	case "admin suppression end":
+		return c.endSuppression(ctx, args)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0

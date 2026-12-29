@@ -11,6 +11,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/errgroup"
 
+	"sentrix/internal/alert/health"
+	"sentrix/internal/alert/notify"
 	"sentrix/internal/config"
 	"sentrix/internal/detect"
 	"sentrix/internal/gateway"
@@ -45,10 +47,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	}
 	runsGateway, runsProcessor := slices.Contains(roles, roleGateway), slices.Contains(roles, roleProcessor)
 	runsDetector := slices.Contains(roles, roleDetector)
-	needs := [][]string{config.NeedsPostgres}
-	if runsGateway || runsProcessor {
-		needs = append(needs, config.NeedsNATS)
-	}
+	needs := [][]string{config.NeedsPostgres, config.NeedsNATS}
 	if runsGateway {
 		needs = append(needs, config.NeedsGateway)
 	}
@@ -60,20 +59,18 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		return cmd.fail(err)
 	}
 
-	var q *queue.Queue
-	if runsGateway || runsProcessor {
-		nc, err := queue.Connect(cfg.NATS, log)
-		if err != nil {
-			return cmd.fail(err)
-		}
-		defer nc.Close()
-		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		if q, err = queue.Open(openCtx, nc, queue.Options{}); err != nil {
-			return cmd.fail(err)
-		}
-		registerPending(q)
+	nc, err := queue.Connect(cfg.NATS, log)
+	if err != nil {
+		return cmd.fail(err)
 	}
+	defer nc.Close()
+	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	q, err := queue.Open(openCtx, nc, queue.Options{})
+	if err != nil {
+		return cmd.fail(err)
+	}
+	registerPending(q)
 	db, err := postgres.OpenDB(cfg.Postgres.DSN)
 	if err != nil {
 		return cmd.fail(err)
@@ -122,8 +119,19 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		})
 	}
 	if runsDetector {
-		d := detect.New(events, postgres.NewDetections(db), log)
+		sender, err := notify.New(cfg.Notify, log)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		alerts := postgres.NewDetections(db, sender.Channels()...)
+		if len(sender.Channels()) == 0 {
+			log.Info("no notification channel is configured; alerts are only stored")
+		}
+		d := detect.New(events, alerts, log)
+		h := health.New(alerts, postgres.NewAgents(db), events, q.Pending, log)
 		group.Go(func() error { d.Run(ctx); return nil })
+		group.Go(func() error { h.Run(ctx); return nil })
+		group.Go(func() error { sender.Run(ctx, alerts); return nil })
 	}
 	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {
