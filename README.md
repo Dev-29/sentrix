@@ -289,7 +289,8 @@ must listen on an address they can reach.
 
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
-one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
+one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. At the same time it stops ClickHouse
+or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
 `CHAOS_SEED` and `CHAOS_LINES` change that.
 
 Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
