@@ -103,6 +103,9 @@ func Start(t *testing.T) *Stack {
 	return s
 }
 
+// EnrolmentURL is where new agents enrol.
+func (s *Stack) EnrolmentURL() string { return "https://" + s.enrolmentAddr }
+
 // Token creates an enrolment token with the siem command.
 func (s *Stack) Token(t *testing.T, ttl time.Duration) (token, fingerprint string) {
 	t.Helper()
@@ -124,7 +127,7 @@ func (s *Stack) Enroll(t *testing.T, stateDir, token, fingerprint string) (outpu
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.repo, "bin/siem-agent"), "enroll", "--config", path,
-		"--server", "https://"+s.enrolmentAddr, "--ca-fingerprint", fingerprint)
+		"--server", s.EnrolmentURL(), "--ca-fingerprint", fingerprint)
 	cmd.Stdin = strings.NewReader(token + "\n")
 	out, err := cmd.CombinedOutput()
 	return string(out), err

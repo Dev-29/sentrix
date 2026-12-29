@@ -1,0 +1,54 @@
+# Runs the agent as the user siem-agent, whose membership in the group adm lets it
+# read /var/log/auth.log. The README describes the installation.
+[Unit]
+Description=Sentrix SIEM agent
+Wants=network-online.target
+After=network-online.target
+# Never give up: a host without its agent is blind.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/siem-agent run --config /etc/siem-agent/agent.json
+Restart=always
+RestartSec=10
+User=siem-agent
+UMask=0077
+StateDirectory=siem-agent
+StateDirectoryMode=0700
+
+# It can write to its state directory and nowhere else, and it sees neither home
+# directories nor other processes.
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+# It has no privileges and can't gain any.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RemoveIPC=yes
+
+# It can't touch the kernel or the system's settings.
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+
+# It only needs the network and ordinary system calls.
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

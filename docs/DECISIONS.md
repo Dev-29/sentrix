@@ -80,3 +80,28 @@ SSD. These are short single runs, not the 10-minute load test, which is still to
   event batch never waits for PostgreSQL.
 - **State files from Phase 1 aren't converted.** An agent with one reads its logs from the beginning
   again, once. No release used that format.
+
+## Phase 3
+
+- **The gateway holds the CA key** and signs agent certificates itself, because it has to renew them. It
+  takes only the public key from a request, and only ECDSA P-256. Whoever controls the gateway can create
+  agent identities. The threat model in Phase 9 will cover this.
+- **The agent's key, certificate and CA certificate are one file, `identity.pem`, in the state directory.** It
+  is replaced in one step, so a crash during a renewal can't leave a key without its certificate. The
+  settings `ca_file`, `cert_file` and `key_file` are gone. No release had them.
+- **The token is read from standard input.** Other users of a host can see the arguments of a process.
+- **Tokens last at most 24 hours** and are stored as SHA-256. They have 130 random bits, so a slow hash adds
+  nothing. A client isn't told why its token was refused; the server's log says it.
+- **A certificate request that can't be signed doesn't use up the token.** If the server's answer is lost,
+  the token is used up and an agent without a certificate stays in the table. Create a new token then.
+- **Revocation is a list that the gateway reloads from PostgreSQL every 10 seconds** and checks for every
+  request, and again after a batch has been read. While PostgreSQL is down the last list stays in use, so
+  events keep flowing, but the gateway doesn't start without a list. A revoked agent gets the answer 403
+  and its connection is closed.
+- **A certificate that the CA has signed is accepted even if the agent isn't in the table,** for example after
+  PostgreSQL was restored from an older backup. The alternative would lock out working agents.
+- **Expired certificates are also refused on open connections.** TLS checks them only at the start.
+- **Agents renew after two thirds of the certificate's lifetime,** which is 60 of 90 days. No certificate
+  outlives the CA, so towards the end of the CA's life they get shorter.
+- **The systemd unit is tested in a container that runs systemd and rsyslog,** by running the commands from
+  the README. The container needs `SYS_ADMIN` for systemd's mounts, but isn't privileged.

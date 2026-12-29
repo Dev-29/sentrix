@@ -29,7 +29,7 @@ there before starting work. Decisions are in `docs/DECISIONS.md`, ideas in `docs
 
 ```sh
 make dev-secrets       # write local credentials to deploy/.env (git-ignored), or add missing ones
-make dev-certs         # once: local CA, gateway and agent certificates in deploy/certs (git-ignored)
+make dev-certs         # once: local CA and gateway certificate in deploy/certs (git-ignored)
 make up                # start NATS, ClickHouse and PostgreSQL, wait until healthy
 make migrate           # apply migrations
 make serve             # run the server in the foreground
