@@ -46,5 +46,6 @@ add SIEM_POSTGRES_DSN "postgres://$(get POSTGRES_USER):$(get POSTGRES_PASSWORD)@
 add SIEM_GATEWAY_CERT_FILE "$certs/gateway.pem"
 add SIEM_GATEWAY_KEY_FILE "$certs/gateway.key"
 add SIEM_GATEWAY_CLIENT_CA_FILE "$certs/ca.pem"
+add SIEM_GATEWAY_CLIENT_CA_KEY_FILE "$certs/ca.key"
 
 echo "$out: added $added settings"

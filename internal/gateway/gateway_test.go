@@ -3,14 +3,17 @@ package gateway
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +22,7 @@ import (
 
 	"sentrix/internal/envelope"
 	"sentrix/internal/pki"
+	"sentrix/internal/store/postgres"
 	"sentrix/internal/testenv"
 )
 
@@ -35,8 +39,35 @@ func (f *fakeQueue) Publish(_ context.Context, events []envelope.Received) error
 }
 
 type fakeAgents struct {
-	err    error
-	latest map[string]envelope.Heartbeat
+	err      error
+	latest   map[string]envelope.Heartbeat
+	token    string // the only valid one
+	enrolled []string
+	mu       sync.Mutex
+	revoked  map[string]bool
+}
+
+func (f *fakeAgents) revoke(agentID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.revoked = map[string]bool{agentID: true}
+}
+
+func (f *fakeAgents) Enrol(_ context.Context, token, agentID string) error {
+	if f.err != nil {
+		return f.err
+	}
+	if token == "" || token != f.token {
+		return postgres.ErrTokenUnknown
+	}
+	f.token, f.enrolled = "", append(f.enrolled, agentID)
+	return nil
+}
+
+func (f *fakeAgents) Revoked(context.Context) (map[string]bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return maps.Clone(f.revoked), f.err
 }
 
 func (f *fakeAgents) RecordHeartbeat(_ context.Context, agentID string, h envelope.Heartbeat) error {
@@ -49,19 +80,34 @@ func (f *fakeAgents) RecordHeartbeat(_ context.Context, agentID string, h envelo
 // start runs the gateway with real mTLS and returns the URL for batches.
 func start(t *testing.T, ca *testenv.CA, pub Publisher) string {
 	t.Helper()
-	return startWith(t, ca, pub, &fakeAgents{}) + "/v1/batches"
+	return serve(t, ca, newGateway(t, ca, pub, &fakeAgents{})) + "/v1/batches"
 }
 
-func startWith(t *testing.T, ca *testenv.CA, pub Publisher, beats Heartbeats) string {
+func newGateway(t *testing.T, ca *testenv.CA, pub Publisher, agents Agents) *Gateway {
 	t.Helper()
-	cert, key := ca.Issue(t, "gateway", x509.ExtKeyUsageServerAuth)
-	tlsConfig, err := pki.ServerTLS(cert, key, ca.File)
+	g := New(pub, agents, ca.CA, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	if err := g.LoadRevocations(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// serve runs the listener for enrolled agents.
+func serve(t *testing.T, ca *testenv.CA, g *Gateway) string {
+	t.Helper()
+	cert, key := ca.IssueFiles(t, "gateway", x509.ExtKeyUsageServerAuth)
+	tlsConfig, err := pki.IngestTLS(cert, key, ca.CA)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return run(t, g.IngestServer("", tlsConfig))
+}
+
+func run(t *testing.T, config *http.Server) string {
+	t.Helper()
 	srv := httptest.NewUnstartedServer(nil)
-	srv.Config = NewServer("", tlsConfig, pub, beats, slog.New(slog.DiscardHandler))
-	srv.TLS = tlsConfig
+	srv.Config, srv.TLS, srv.EnableHTTP2 = config, config.TLSConfig, true
+	config.TLSConfig = nil // or the server would only speak HTTP/1.1 here
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return srv.URL
@@ -69,12 +115,13 @@ func startWith(t *testing.T, ca *testenv.CA, pub Publisher, beats Heartbeats) st
 
 func client(t *testing.T, serverCA, clientCA *testenv.CA, name string, usage x509.ExtKeyUsage) *http.Client {
 	t.Helper()
-	cert, key := clientCA.Issue(t, name, usage)
-	tlsConfig, _, err := pki.ClientTLS(cert, key, serverCA.File)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig}, Timeout: 10 * time.Second}
+	tlsConfig := clientCA.Client(t, name, usage)
+	tlsConfig.RootCAs = serverCA.Pool()
+	return httpClient(tlsConfig)
+}
+
+func httpClient(tlsConfig *tls.Config) *http.Client {
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true}, Timeout: 10 * time.Second}
 }
 
 func batch(t *testing.T, raws ...string) []byte {
@@ -211,18 +258,10 @@ func TestRejects(t *testing.T) {
 }
 
 func TestRefusesWhenBusy(t *testing.T) {
-	g := &gateway{pub: &fakeQueue{}, log: slog.New(slog.DiscardHandler), slots: make(chan struct{})}
 	ca := testenv.NewCA(t)
-	cert, key := ca.Issue(t, "gateway", x509.ExtKeyUsageServerAuth)
-	tlsConfig, err := pki.ServerTLS(cert, key, ca.File)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewUnstartedServer(g.identified(g.ingest))
-	srv.TLS = tlsConfig
-	srv.StartTLS()
-	defer srv.Close()
-	status, err := post(t, client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth), srv.URL, batch(t, "x"))
+	g := newGateway(t, ca, &fakeQueue{}, &fakeAgents{})
+	g.slots = make(chan struct{})
+	status, err := post(t, client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth), serve(t, ca, g)+"/v1/batches", batch(t, "x"))
 	if err != nil || status != http.StatusTooManyRequests {
 		t.Errorf("status %d, %v; want 429", status, err)
 	}
@@ -230,7 +269,7 @@ func TestRefusesWhenBusy(t *testing.T) {
 
 func TestHeartbeat(t *testing.T) {
 	ca, agents := testenv.NewCA(t), &fakeAgents{}
-	url := startWith(t, ca, &fakeQueue{}, agents) + "/v1/heartbeat"
+	url := serve(t, ca, newGateway(t, ca, &fakeQueue{}, agents)) + "/v1/heartbeat"
 	agent := client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth)
 
 	// Invariant 4: the identity comes from the certificate here, too.

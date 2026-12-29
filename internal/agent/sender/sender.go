@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"sentrix/internal/envelope"
@@ -18,23 +19,28 @@ import (
 // Sender talks to the gateway.
 type Sender struct {
 	url       string
-	client    *http.Client
+	client    atomic.Pointer[http.Client]
 	log       *slog.Logger
 	base, max time.Duration
 }
 
 // New returns a sender for the gateway at serverURL.
 func New(serverURL string, tlsConfig *tls.Config, log *slog.Logger) *Sender {
-	return &Sender{
-		url: serverURL,
-		client: &http.Client{
-			Transport:     &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, IdleConnTimeout: time.Minute},
-			Timeout:       90 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
-		log:  log,
-		base: time.Second,
-		max:  time.Minute,
+	s := &Sender{url: serverURL, log: log, base: time.Second, max: time.Minute}
+	s.SetTLS(tlsConfig)
+	return s
+}
+
+// SetTLS makes all further requests use a new connection with tlsConfig. Requests
+// that are running finish on the old one.
+func (s *Sender) SetTLS(tlsConfig *tls.Config) {
+	old := s.client.Swap(&http.Client{
+		Transport:     &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, IdleConnTimeout: time.Minute},
+		Timeout:       90 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	})
+	if old != nil {
+		old.CloseIdleConnections()
 	}
 }
 
@@ -43,7 +49,7 @@ func New(serverURL string, tlsConfig *tls.Config, log *slog.Logger) *Sender {
 // good. Until then it blocks and retries.
 func (s *Sender) Send(ctx context.Context, batch []byte) (refused []envelope.Envelope, err error) {
 	for attempt := 0; ; attempt++ {
-		status, err := s.post(ctx, "/v1/batches", "application/x-ndjson", "zstd", batch)
+		status, _, err := s.post(ctx, "/v1/batches", "application/x-ndjson", "zstd", batch)
 		wait := s.backoff(attempt)
 		switch {
 		case ctx.Err() != nil:
@@ -100,29 +106,51 @@ func (s *Sender) Heartbeat(ctx context.Context, h envelope.Heartbeat) error {
 	if err != nil {
 		return err
 	}
-	status, err := s.post(ctx, "/v1/heartbeat", "application/json", "", body)
+	status, _, err := s.post(ctx, "/v1/heartbeat", "application/json", "", body)
 	if err == nil && status != http.StatusOK {
 		err = fmt.Errorf("the gateway answered with status %d", status)
 	}
 	return err
 }
 
-func (s *Sender) post(ctx context.Context, path, contentType, encoding string, body []byte) (int, error) {
+// Renew asks for a new certificate for the identity in use.
+func (s *Sender) Renew(ctx context.Context, request envelope.CertificateRequest) (certificate string, err error) {
+	body, err := json.Marshal(request)
+	if err != nil {
+		return "", err
+	}
+	status, answer, err := s.post(ctx, "/v1/renew", "application/json", "", body)
+	if err != nil {
+		return "", err
+	}
+	if status != http.StatusOK {
+		return "", fmt.Errorf("the gateway answered with status %d", status)
+	}
+	var response envelope.CertificateResponse
+	if err := json.Unmarshal(answer, &response); err != nil {
+		return "", fmt.Errorf("read the gateway's answer: %w", err)
+	}
+	return response.Certificate, nil
+}
+
+func (s *Sender) post(ctx context.Context, path, contentType, encoding string, body []byte) (status int, answer []byte, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, fmt.Errorf("build request: %w", err)
+		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", contentType)
 	if encoding != "" {
 		req.Header.Set("Content-Encoding", encoding)
 	}
-	resp, err := s.client.Do(req)
+	resp, err := s.client.Load().Do(req)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	defer resp.Body.Close() //nolint:errcheck // the status is all that matters
-	_, _ = io.CopyN(io.Discard, resp.Body, 4096)
-	return resp.StatusCode, nil
+	defer resp.Body.Close() //nolint:errcheck // read-only
+	// The status alone decides, so a broken body only matters to Renew, which
+	// can't parse it then.
+	answer, _ = io.ReadAll(io.LimitReader(resp.Body, envelope.MaxEnrolment))
+	return resp.StatusCode, answer, nil
 }
 
 // backoff grows exponentially with full jitter, so that many agents don't

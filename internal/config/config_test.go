@@ -37,7 +37,7 @@ func TestLoadServerEnvironmentOverridesFile(t *testing.T) {
 		MetricsAddr: "127.0.0.1:9464",
 		Postgres:    Postgres{DSN: "postgres://env"},
 		ClickHouse:  ClickHouse{Addr: "file:9000", Database: "db", User: "u", Password: "file-secret"},
-		Gateway:     Gateway{Addr: "127.0.0.1:8443"},
+		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
 	}
 	if cfg != want {
 		t.Errorf("got %+v, want %+v", cfg, want)
@@ -59,6 +59,7 @@ func TestRequireNamesEveryMissingSetting(t *testing.T) {
 	for _, want := range []string{
 		"SIEM_POSTGRES_DSN", "SIEM_CLICKHOUSE_ADDR", "SIEM_CLICKHOUSE_DATABASE", "SIEM_CLICKHOUSE_USER",
 		"SIEM_NATS_URL", "SIEM_GATEWAY_CERT_FILE", "SIEM_GATEWAY_KEY_FILE", "SIEM_GATEWAY_CLIENT_CA_FILE",
+		"SIEM_GATEWAY_CLIENT_CA_KEY_FILE",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error doesn't mention %s: %v", want, err)
@@ -71,7 +72,6 @@ func TestRequireNamesEveryMissingSetting(t *testing.T) {
 
 const agentFile = `{
 	"server_url": "https://siem.example:8443",
-	"ca_file": "/c/ca.pem", "cert_file": "/c/agent.pem", "key_file": "/c/agent.key",
 	"state_dir": "/var/lib/siem-agent",
 	"inputs": [{"path": "/var/log/auth.log", "source_type": "linux.auth", "timezone": "Asia/Dubai"}]
 }`
@@ -100,11 +100,11 @@ func TestLoadAgentRejects(t *testing.T) {
 		"not JSON":              `log_level = info`,
 		"unknown key":           change(`"state_dir"`, `"stat_dir": "/x", "state_dir"`),
 		"trailing data":         agentFile + `{}`,
-		"wrong type":            change(`"/c/ca.pem"`, `3`),
+		"wrong type":            change(`"/var/lib/siem-agent"`, `3`),
 		"bad level":             change(`"state_dir"`, `"log_level": "loud", "state_dir"`),
 		"buffer too small":      change(`"state_dir"`, `"buffer_max_mb": 3, "state_dir"`),
 		"plain http":            change(`https://`, `http://`),
-		"no CA":                 change(`"/c/ca.pem"`, `""`),
+		"no state directory":    change(`"/var/lib/siem-agent"`, `""`),
 		"relative path":         change(`/var/log/auth.log`, `auth.log`),
 		"bad source type":       change(`linux.auth`, `Linux Auth`),
 		"source type with gap":  change(`linux.auth`, `linux..auth`),

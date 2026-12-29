@@ -68,7 +68,15 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
 	if slices.Contains(roles, roleGateway) {
-		tlsConfig, err := pki.ServerTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, cfg.Gateway.ClientCAFile)
+		ca, err := pki.LoadCA(cfg.Gateway.ClientCAFile, cfg.Gateway.ClientCAKeyFile)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		ingestTLS, err := pki.IngestTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, ca)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		enrolmentTLS, err := pki.EnrolmentTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, ca)
 		if err != nil {
 			return cmd.fail(err)
 		}
@@ -77,8 +85,15 @@ func (c cli) serve(ctx context.Context, args []string) int {
 			return cmd.fail(err)
 		}
 		defer db.Close() //nolint:errcheck // nothing to flush
-		srv := gateway.NewServer(cfg.Gateway.Addr, tlsConfig, q, postgres.NewAgents(db), log)
-		group.Go(func() error { return httpserver.Run(ctx, srv) })
+		gw := gateway.New(q, postgres.NewAgents(db), ca, log)
+		if err := gw.LoadRevocations(ctx); err != nil {
+			return cmd.fail(err)
+		}
+		group.Go(func() error { gw.WatchRevocations(ctx); return nil })
+		group.Go(func() error { return httpserver.Run(ctx, gw.IngestServer(cfg.Gateway.Addr, ingestTLS)) })
+		group.Go(func() error {
+			return httpserver.Run(ctx, gw.EnrolmentServer(cfg.Gateway.EnrolmentAddr, enrolmentTLS))
+		})
 	}
 	if slices.Contains(roles, roleProcessor) {
 		events, err := clickhouse.OpenEvents(cfg.ClickHouse)
@@ -89,7 +104,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		p := processor.New(q, events, log, *backfill)
 		group.Go(func() error { p.Run(ctx); return nil })
 	}
-	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "metrics_addr", cfg.MetricsAddr)
+	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {
 		log.Error("server failed", "error", err)
 		return 1

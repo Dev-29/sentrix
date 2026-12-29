@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Creates a CA, a gateway certificate and an agent certificate for local use.
+# Creates a CA and a gateway certificate for local use. Agents get theirs by
+# enrolment, which needs the CA key on the server.
 # Usage: dev-certs.sh [directory]   (default: deploy/certs)
-# Never overwrites them. Phase 3 replaces this with enrolment.
+# Never overwrites them.
 set -euo pipefail
 
 dir="${1:-$(cd "$(dirname "$0")" && pwd)/certs}"
-agent_id="${AGENT_ID:-dev-agent}"
 if [[ -e "$dir/ca.pem" ]]; then
   echo "$dir already holds certificates, leaving them unchanged"
   exit 0
@@ -28,7 +28,4 @@ new_cert ca "/CN=Sentrix development CA" 365 \
 new_cert gateway "/CN=gateway" 90 -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
   -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \
   -addext "extendedKeyUsage=serverAuth" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
-new_cert agent "/CN=$agent_id" 90 -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
-  -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \
-  -addext "extendedKeyUsage=clientAuth"
-echo "wrote certificates to $dir (agent ID: $agent_id)"
+echo "wrote certificates to $dir"

@@ -22,7 +22,7 @@ dev-secrets: ## Generate local credentials in deploy/.env, or add missing ones
 	@deploy/dev-secrets.sh
 
 .PHONY: dev-certs
-dev-certs: ## Create a local CA, gateway and agent certificate in deploy/certs (once)
+dev-certs: ## Create a local CA and gateway certificate in deploy/certs (once)
 	@deploy/dev-certs.sh
 
 $(ENV_FILE):

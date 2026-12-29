@@ -21,10 +21,12 @@ import (
 const usage = `Usage: siem <command> [flags]
 
 Commands:
-  serve          Run the server
-  migrate        Apply pending database migrations
-  admin search   Find events
-  version        Print the version
+  serve                     Run the server
+  migrate                   Apply pending database migrations
+  admin search              Find events
+  admin token create        Create a single-use token that enrols an agent
+  admin agent revoke <id>   Block an agent for good
+  version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
 Run a command with -h to see its flags.
@@ -52,6 +54,9 @@ func (c cli) run(ctx context.Context, args []string) int {
 	}
 	if command == "admin" && len(args) > 0 {
 		command, args = "admin "+args[0], args[1:]
+		if (command == "admin token" || command == "admin agent") && len(args) > 0 {
+			command, args = command+" "+args[0], args[1:]
+		}
 	}
 	switch command {
 	case "serve":
@@ -60,6 +65,10 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.migrate(ctx, args)
 	case "admin search":
 		return c.search(ctx, args)
+	case "admin token create":
+		return c.createToken(ctx, args)
+	case "admin agent revoke":
+		return c.revokeAgent(ctx, args)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0

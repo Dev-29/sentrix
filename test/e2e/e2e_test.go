@@ -19,7 +19,7 @@ import (
 
 	"github.com/klauspost/compress/zstd"
 
-	"sentrix/internal/pki"
+	"sentrix/internal/agent/enroll"
 	"sentrix/internal/schema"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
@@ -30,6 +30,7 @@ import (
 const zone = "Asia/Dubai"
 
 func TestOneLogEndToEnd(t *testing.T) {
+	t.Parallel()
 	whole := t // for processes that outlive the subtest that starts them
 	s := stack.Start(t)
 	server := s.Serve(t)
@@ -71,7 +72,7 @@ func TestOneLogEndToEnd(t *testing.T) {
 			if !e.Timestamp.Equal(at) || e.TimestampSuspect {
 				t.Errorf("timestamp = %s (suspect: %v), want %s", e.Timestamp, e.TimestampSuspect, at.UTC())
 			}
-			if e.AgentID != stack.AgentID || e.HostName != "web01" {
+			if e.AgentID != s.AgentID || e.HostName != "web01" {
 				t.Errorf("identity = %s on %s", e.AgentID, e.HostName)
 			}
 		}
@@ -103,10 +104,7 @@ func TestOneLogEndToEnd(t *testing.T) {
 			"no certificate":            nil,
 			"the gateway's certificate": {load(t, s.Cert("gateway.pem"), s.Cert("gateway.key"))},
 		} {
-			tlsConfig, _, err := pki.ClientTLS(s.Cert("agent.pem"), s.Cert("agent.key"), s.Cert("ca.pem"))
-			if err != nil {
-				t.Fatal(err)
-			}
+			tlsConfig := identity(t, s.StateDir).TLS()
 			tlsConfig.Certificates = certs
 			status, err := post(t, s, tlsConfig, "{}\n")
 			t.Logf("%s: %v", name, err)
@@ -117,10 +115,7 @@ func TestOneLogEndToEnd(t *testing.T) {
 	})
 
 	t.Run("a forged agent_id has no effect", func(t *testing.T) {
-		tlsConfig, _, err := pki.ClientTLS(s.Cert("agent.pem"), s.Cert("agent.key"), s.Cert("ca.pem"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		tlsConfig := identity(t, s.StateDir).TLS()
 		body := fmt.Sprintf(`{"agent_id":"victim","received_at":"2001-01-01T00:00:00Z","event_id":%q,"source_type":"linux.auth",`+
 			`"source_id":"/forged","host_name":"h","timezone":"UTC","collected_at":%q,"truncated":false,"raw":"forged"}`+"\n",
 			strings.Repeat("ab", 32), time.Now().UTC().Format(time.RFC3339))
@@ -129,7 +124,7 @@ func TestOneLogEndToEnd(t *testing.T) {
 		}
 		events := waitFor(t, s, 6)
 		i := slices.IndexFunc(events, func(e schema.Event) bool { return e.Raw == "forged" })
-		if i < 0 || events[i].AgentID != stack.AgentID || events[i].ReceivedAt.Year() == 2001 {
+		if i < 0 || events[i].AgentID != s.AgentID || events[i].ReceivedAt.Year() == 2001 {
 			t.Errorf("forged event stored as %+v", events)
 		}
 	})
@@ -151,7 +146,7 @@ func TestOneLogEndToEnd(t *testing.T) {
 		var host, version string
 		var limit int64
 		var seen, lastEvent time.Time
-		row := db.QueryRowContext(t.Context(), `SELECT host_name, version, buffer_max_bytes, last_seen_at, last_event_at FROM agents WHERE agent_id = $1`, stack.AgentID)
+		row := db.QueryRowContext(t.Context(), `SELECT host_name, version, buffer_max_bytes, last_seen_at, last_event_at FROM agents WHERE agent_id = $1`, s.AgentID)
 		if err := row.Scan(&host, &version, &limit, &seen, &lastEvent); err != nil {
 			t.Fatal(err)
 		}
@@ -214,6 +209,15 @@ func appendTo(t *testing.T, path, s string) {
 	if _, err := f.WriteString(s); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func identity(t *testing.T, stateDir string) *enroll.Identity {
+	t.Helper()
+	i, err := enroll.Load(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return i
 }
 
 func load(t *testing.T, cert, key string) tls.Certificate {

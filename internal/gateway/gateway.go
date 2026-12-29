@@ -39,56 +39,96 @@ type Publisher interface {
 	Publish(ctx context.Context, events []envelope.Received) error
 }
 
-// Heartbeats keeps the latest report of each agent.
-type Heartbeats interface {
+// Agents keeps the state of each agent. Enrol returns one of the ErrToken errors
+// of package postgres if the token isn't valid.
+type Agents interface {
 	RecordHeartbeat(ctx context.Context, agentID string, h envelope.Heartbeat) error
+	Enrol(ctx context.Context, token, agentID string) error
+	Revoked(ctx context.Context) (map[string]bool, error)
 }
 
-// NewServer returns the ingest server for addr. tlsConfig must require and
+// Gateway handles all requests from agents.
+type Gateway struct {
+	pub        Publisher
+	agents     Agents
+	ca         *pki.CA
+	log        *slog.Logger
+	revoked    revocations
+	slots      chan struct{}
+	enrolments chan struct{}
+}
+
+// New returns a gateway. Call LoadRevocations before running a server from it.
+func New(pub Publisher, agents Agents, ca *pki.CA, log *slog.Logger) *Gateway {
+	return &Gateway{
+		pub: pub, agents: agents, ca: ca, log: log,
+		slots: make(chan struct{}, maxInFlight), enrolments: make(chan struct{}, maxEnrolments),
+	}
+}
+
+// IngestServer returns the server for enrolled agents. tlsConfig must require and
 // verify client certificates.
-func NewServer(addr string, tlsConfig *tls.Config, pub Publisher, beats Heartbeats, log *slog.Logger) *http.Server {
-	g := &gateway{pub: pub, beats: beats, log: log, slots: make(chan struct{}, maxInFlight)}
+func (g *Gateway) IngestServer(addr string, tlsConfig *tls.Config) *http.Server {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/batches", g.identified(g.ingest))
 	mux.HandleFunc("POST /v1/heartbeat", g.identified(g.heartbeat))
+	mux.HandleFunc("POST /v1/renew", g.identified(g.renew))
+	return g.server(addr, tlsConfig, mux)
+}
+
+func (g *Gateway) server(addr string, tlsConfig *tls.Config, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           handler,
 		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		MaxHeaderBytes:    16 << 10,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		ErrorLog:          slog.NewLogLogger(g.log.Handler(), slog.LevelWarn),
 	}
 }
 
-type gateway struct {
-	pub   Publisher
-	beats Heartbeats
-	log   *slog.Logger
-	slots chan struct{}
-}
-
 // identified passes on the agent's identity. It comes from the verified
-// certificate and nowhere else.
-func (g *gateway) identified(next func(w http.ResponseWriter, r *http.Request, agentID string)) http.HandlerFunc {
+// certificate and nowhere else. The checks run for every request, because a
+// connection can stay open after the certificate has expired or was revoked.
+func (g *Gateway) identified(next func(w http.ResponseWriter, r *http.Request, agentID string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
 			g.reject(w, http.StatusUnauthorized, "identity", "a verified client certificate is required")
 			return
 		}
-		agentID, err := pki.AgentID(r.TLS.VerifiedChains[0][0])
+		cert := r.TLS.VerifiedChains[0][0]
+		agentID, err := pki.AgentID(cert)
 		if err != nil {
 			g.reject(w, http.StatusUnauthorized, "identity", err.Error())
+			return
+		}
+		if time.Now().After(cert.NotAfter) {
+			w.Header().Set("Connection", "close")
+			g.reject(w, http.StatusUnauthorized, "identity", "the certificate has expired")
+			return
+		}
+		if g.refuseRevoked(w, agentID) {
 			return
 		}
 		next(w, r, agentID)
 	}
 }
 
-func (g *gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID string) {
+// refuseRevoked answers a revoked agent and closes its connection.
+func (g *Gateway) refuseRevoked(w http.ResponseWriter, agentID string) bool {
+	if !g.revoked.contains(agentID) {
+		return false
+	}
+	g.log.Warn("revoked agent refused", "agent_id", agentID)
+	w.Header().Set("Connection", "close")
+	g.reject(w, http.StatusForbidden, "revoked", "this agent is revoked")
+	return true
+}
+
+func (g *Gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID string) {
 	h, err := envelope.DecodeHeartbeat(r.Body)
 	if err != nil {
 		g.log.Warn("heartbeat refused", "agent_id", agentID, "error", err)
@@ -97,7 +137,7 @@ func (g *gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID stri
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), recordTimeout)
 	defer cancel()
-	if err := g.beats.RecordHeartbeat(ctx, agentID, h); err != nil {
+	if err := g.agents.RecordHeartbeat(ctx, agentID, h); err != nil {
 		g.log.Error("can't record heartbeat", "agent_id", agentID, "error", err)
 		g.reject(w, http.StatusServiceUnavailable, "database", "the heartbeat can't be stored right now")
 		return
@@ -105,7 +145,7 @@ func (g *gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID stri
 	w.WriteHeader(http.StatusOK)
 }
 
-func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string) {
+func (g *Gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string) {
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()
@@ -131,6 +171,10 @@ func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string)
 		return
 	}
 
+	// The agent may have been revoked while it was still sending.
+	if g.refuseRevoked(w, agentID) {
+		return
+	}
 	now := time.Now().UTC()
 	received := make([]envelope.Received, len(events))
 	for i, e := range events {
@@ -147,7 +191,7 @@ func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string)
 	w.WriteHeader(http.StatusOK)
 }
 
-func (g *gateway) reject(w http.ResponseWriter, status int, reason, message string) {
+func (g *Gateway) reject(w http.ResponseWriter, status int, reason, message string) {
 	rejectedTotal.WithLabelValues(reason).Inc()
 	http.Error(w, message, status)
 }

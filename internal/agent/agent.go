@@ -10,12 +10,12 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"sentrix/internal/agent/buffer"
+	"sentrix/internal/agent/enroll"
 	"sentrix/internal/agent/sender"
 	"sentrix/internal/buildinfo"
 	"sentrix/internal/config"
 	"sentrix/internal/envelope"
 	"sentrix/internal/metrics"
-	"sentrix/internal/pki"
 )
 
 const (
@@ -23,6 +23,7 @@ const (
 	maxBatch       = 500
 	heartbeatEvery = 30 * time.Second
 	storeRetry     = 10 * time.Second
+	identityCheck  = 10 * time.Minute
 )
 
 var (
@@ -46,7 +47,7 @@ var (
 
 // Run follows every configured file and delivers its lines until ctx is done.
 func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
-	tlsConfig, agentID, err := pki.ClientTLS(cfg.CertFile, cfg.KeyFile, cfg.CAFile)
+	identity, err := enroll.Load(cfg.StateDir)
 	if err != nil {
 		return err
 	}
@@ -56,15 +57,16 @@ func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 	}
 	defer store.Close() //nolint:errcheck // every write is already synced
 
-	log.Info("agent started", "agent_id", agentID, "inputs", len(cfg.Inputs))
-	send := sender.New(cfg.ServerURL, tlsConfig, log)
+	log.Info("agent started", "agent_id", identity.AgentID, "inputs", len(cfg.Inputs))
+	send := sender.New(cfg.ServerURL, identity.TLS(), log)
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
 	group.Go(func() error { trackBuffer(ctx, store); return nil })
 	group.Go(func() error { deliver(ctx, store, send.Send, log); return nil })
 	group.Go(func() error { heartbeats(ctx, store, cfg.HostName, send.Heartbeat, log); return nil })
+	group.Go(func() error { keepIdentity(ctx, identity, cfg.StateDir, send, log); return nil })
 	for _, in := range cfg.Inputs {
-		f := &follower{agentID: agentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
+		f := &follower{agentID: identity.AgentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
 		group.Go(func() error { f.run(ctx); return nil })
 	}
 	if err := group.Wait(); err != nil {
@@ -134,5 +136,29 @@ func heartbeats(ctx context.Context, store *buffer.Store, hostName string, send 
 		case <-ctx.Done():
 		case <-tick.C:
 		}
+	}
+}
+
+// keepIdentity renews the certificate when it is due. It has a month to succeed,
+// and tries again at every check.
+func keepIdentity(ctx context.Context, identity *enroll.Identity, stateDir string, send *sender.Sender, log *slog.Logger) {
+	for ctx.Err() == nil {
+		if now := time.Now(); now.After(identity.Expires()) {
+			log.Error("the agent's certificate has expired, no logs are being delivered: enrol this host again", "expired", identity.Expires())
+		} else if now.After(identity.RenewAt()) {
+			renewed, err := identity.Renew(ctx, send.Renew)
+			if err == nil {
+				// Without the new certificate on disk, a restart would need the old one.
+				err = renewed.Save(stateDir)
+			}
+			if err == nil {
+				identity = renewed
+				send.SetTLS(identity.TLS())
+				log.Info("certificate renewed", "expires", identity.Expires())
+			} else if ctx.Err() == nil {
+				log.Error("can't renew the certificate, will retry", "expires", identity.Expires(), "error", err)
+			}
+		}
+		sleep(ctx, identityCheck)
 	}
 }

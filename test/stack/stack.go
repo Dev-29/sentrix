@@ -29,23 +29,23 @@ import (
 	"sentrix/internal/testenv"
 )
 
-// AgentID is the identity in the agent certificate.
-const AgentID = "e2e-agent"
-
 // Stack is one isolated environment.
 type Stack struct {
 	Dir        string // holds certs/, logs and agent state
 	GatewayURL string
+	AgentID    string // of the agent that is enrolled from the start
+	StateDir   string // its state directory
 	Events     *clickhouse.Events
 	ClickHouse config.ClickHouse
 	PostgreSQL string // its DSN
 
-	repo, project, gatewayAddr string
+	repo, project              string
+	gatewayAddr, enrolmentAddr string
 	env                        map[string]string
 }
 
-// Start brings up the services and applies the migrations. Everything is removed
-// when the test ends.
+// Start brings up the services, applies the migrations and enrols an agent.
+// Everything is removed when the test ends.
 func Start(t *testing.T) *Stack {
 	t.Helper()
 	repo, err := filepath.Abs("../..")
@@ -53,15 +53,16 @@ func Start(t *testing.T) *Stack {
 		t.Fatal(err)
 	}
 	s := &Stack{
-		Dir:         t.TempDir(),
-		repo:        repo,
-		project:     "siem-e2e-" + strings.ToLower(rand.Text()[:8]),
-		gatewayAddr: freeAddr(t),
-		env:         map[string]string{},
+		Dir:           t.TempDir(),
+		repo:          repo,
+		project:       "siem-e2e-" + strings.ToLower(rand.Text()[:8]),
+		gatewayAddr:   freeAddr(t),
+		enrolmentAddr: freeAddr(t),
+		env:           map[string]string{},
 	}
-	s.GatewayURL = "https://" + s.gatewayAddr
+	s.GatewayURL, s.StateDir = "https://"+s.gatewayAddr, filepath.Join(s.Dir, "agent-state")
 	certs := filepath.Join(s.Dir, "certs")
-	s.script(t, "dev-certs.sh", []string{"AGENT_ID=" + AgentID}, certs)
+	s.script(t, "dev-certs.sh", nil, certs)
 	s.script(t, "dev-secrets.sh", []string{
 		"CERT_DIR=" + certs, "NATS_PORT=" + freePort(t), "CLICKHOUSE_PORT=" + freePort(t), "POSTGRES_PORT=" + freePort(t),
 	}, s.envFile())
@@ -74,7 +75,7 @@ func Start(t *testing.T) *Stack {
 			s.env[name] = value
 		}
 	}
-	s.env["SIEM_GATEWAY_ADDR"] = s.gatewayAddr
+	s.env["SIEM_GATEWAY_ADDR"], s.env["SIEM_GATEWAY_ENROLMENT_ADDR"] = s.gatewayAddr, s.enrolmentAddr
 	s.PostgreSQL = s.env["SIEM_POSTGRES_DSN"]
 	s.ClickHouse = config.ClickHouse{
 		Addr: s.env["SIEM_CLICKHOUSE_ADDR"], Database: s.env["SIEM_CLICKHOUSE_DATABASE"],
@@ -96,7 +97,52 @@ func Start(t *testing.T) *Stack {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Events.Close() })
+	gateway := s.serve(t, "gateway")
+	s.AgentID = s.Enrol(t, s.StateDir)
+	gateway.Kill()
 	return s
+}
+
+// Token creates an enrolment token with the siem command.
+func (s *Stack) Token(t *testing.T, ttl time.Duration) (token, fingerprint string) {
+	t.Helper()
+	out, err := s.Siem("admin", "token", "create", "--ttl", ttl.String())
+	if err != nil {
+		t.Fatalf("create token: %v\n%s", err, out)
+	}
+	if _, err := fmt.Sscanf(out, "Token: %s\nCA fingerprint: %s\n", &token, &fingerprint); err != nil {
+		t.Fatalf("read token: %v\n%s", err, out)
+	}
+	return token, fingerprint
+}
+
+// Enroll runs siem-agent enroll for the agent with this state directory. The
+// gateway must be running.
+func (s *Stack) Enroll(t *testing.T, stateDir, token, fingerprint string) (output string, err error) {
+	t.Helper()
+	path := s.writeConfig(t, s.agentConfig(t, filepath.Join(s.Dir, "auth.log"), "UTC", stateDir))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.repo, "bin/siem-agent"), "enroll", "--config", path,
+		"--server", "https://"+s.enrolmentAddr, "--ca-fingerprint", fingerprint)
+	cmd.Stdin = strings.NewReader(token + "\n")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// Enrol gives the agent with this state directory an identity and returns its ID.
+func (s *Stack) Enrol(t *testing.T, stateDir string) (agentID string) {
+	t.Helper()
+	token, fingerprint := s.Token(t, time.Minute)
+	out, err := s.Enroll(t, stateDir, token, fingerprint)
+	if err != nil {
+		t.Fatalf("enrol: %v\n%s", err, out)
+	}
+	_, id, ok := strings.Cut(out, "enrolled as ")
+	if !ok {
+		t.Fatalf("enrol: no agent ID in %q", out)
+	}
+	return strings.TrimSpace(id)
 }
 
 func (s *Stack) envFile() string { return filepath.Join(s.Dir, "env") }
@@ -151,13 +197,20 @@ type Process struct {
 // Serve starts the server and waits until the gateway accepts connections.
 func (s *Stack) Serve(t *testing.T) *Process {
 	t.Helper()
-	p := s.Role(t, "gateway,processor")
+	return s.serve(t, "gateway,processor")
+}
+
+func (s *Stack) serve(t *testing.T, roles string) *Process {
+	t.Helper()
+	p := s.Role(t, roles)
 	testenv.Eventually(t, 20*time.Second, "the gateway accepts connections", func() bool {
-		conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", s.gatewayAddr)
-		if err != nil {
-			return false
+		for _, addr := range []string{s.gatewayAddr, s.enrolmentAddr} {
+			conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", addr)
+			if err != nil {
+				return false
+			}
+			conn.Close()
 		}
-		conn.Close()
 		return true
 	})
 	return p
@@ -170,28 +223,36 @@ func (s *Stack) Role(t *testing.T, roles string) *Process {
 	return s.start(t, metrics, []string{"SIEM_METRICS_ADDR=" + metrics}, "siem", "serve", "--roles="+roles)
 }
 
-// Agent starts an agent that follows one file, with its state kept in Dir.
-// change can adjust its configuration.
+// Agent starts the enrolled agent, which follows one file. change can adjust its
+// configuration, for example to run another agent.
 func (s *Stack) Agent(t *testing.T, logFile, timezone string, change ...func(*config.Agent)) *Process {
 	t.Helper()
-	cfg := config.Agent{
-		LogLevel: "info", MetricsAddr: freeAddr(t), ServerURL: s.GatewayURL, HostName: "web01",
-		CAFile: s.Cert("ca.pem"), CertFile: s.Cert("agent.pem"), KeyFile: s.Cert("agent.key"),
-		StateDir: filepath.Join(s.Dir, "agent-state"), BufferMaxMB: 500,
-		Inputs: []config.Input{{Path: logFile, SourceType: "linux.auth", Timezone: timezone}},
-	}
+	cfg := s.agentConfig(t, logFile, timezone, s.StateDir)
 	for _, f := range change {
 		f(&cfg)
 	}
+	return s.start(t, cfg.MetricsAddr, nil, "siem-agent", "run", "--config", s.writeConfig(t, cfg))
+}
+
+func (s *Stack) agentConfig(t *testing.T, logFile, timezone, stateDir string) config.Agent {
+	t.Helper()
+	return config.Agent{
+		LogLevel: "info", MetricsAddr: freeAddr(t), ServerURL: s.GatewayURL, HostName: "web01", StateDir: stateDir, BufferMaxMB: 500,
+		Inputs: []config.Input{{Path: logFile, SourceType: "linux.auth", Timezone: timezone}},
+	}
+}
+
+func (s *Stack) writeConfig(t *testing.T, cfg config.Agent) (path string) {
+	t.Helper()
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(s.Dir, "agent.json")
+	path = cfg.StateDir + ".json"
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return s.start(t, cfg.MetricsAddr, nil, "siem-agent", "run", "--config", path)
+	return path
 }
 
 // start runs a binary until the test t ends. In a subtest, pass the parent's t

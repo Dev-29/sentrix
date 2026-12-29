@@ -47,12 +47,15 @@ type NATS struct {
 	Password string `json:"password"`
 }
 
-// Gateway configures the mTLS listener that agents connect to.
+// Gateway configures the listeners that agents connect to: Addr for enrolled
+// agents and EnrolmentAddr for new ones. The client CA signs agent certificates.
 type Gateway struct {
-	Addr         string `json:"addr"`
-	CertFile     string `json:"cert_file"`
-	KeyFile      string `json:"key_file"`
-	ClientCAFile string `json:"client_ca_file"`
+	Addr            string `json:"addr"`
+	EnrolmentAddr   string `json:"enrolment_addr"`
+	CertFile        string `json:"cert_file"`
+	KeyFile         string `json:"key_file"`
+	ClientCAFile    string `json:"client_ca_file"`
+	ClientCAKeyFile string `json:"client_ca_key_file"`
 }
 
 // Settings each part of the server needs, for Require.
@@ -60,7 +63,9 @@ var (
 	NeedsPostgres   = []string{"postgres.dsn"}
 	NeedsClickHouse = []string{"clickhouse.addr", "clickhouse.database", "clickhouse.user"}
 	NeedsNATS       = []string{"nats.url"}
-	NeedsGateway    = []string{"gateway.addr", "gateway.cert_file", "gateway.key_file", "gateway.client_ca_file"}
+	NeedsCA         = []string{"gateway.client_ca_file"}
+	NeedsGateway    = []string{"gateway.addr", "gateway.enrolment_addr", "gateway.cert_file", "gateway.key_file",
+		"gateway.client_ca_file", "gateway.client_ca_key_file"}
 )
 
 type setting struct {
@@ -81,9 +86,11 @@ func (c *Server) settings() []setting {
 		{"nats.user", "SIEM_NATS_USER", &c.NATS.User},
 		{"nats.password", "SIEM_NATS_PASSWORD", &c.NATS.Password},
 		{"gateway.addr", "SIEM_GATEWAY_ADDR", &c.Gateway.Addr},
+		{"gateway.enrolment_addr", "SIEM_GATEWAY_ENROLMENT_ADDR", &c.Gateway.EnrolmentAddr},
 		{"gateway.cert_file", "SIEM_GATEWAY_CERT_FILE", &c.Gateway.CertFile},
 		{"gateway.key_file", "SIEM_GATEWAY_KEY_FILE", &c.Gateway.KeyFile},
 		{"gateway.client_ca_file", "SIEM_GATEWAY_CLIENT_CA_FILE", &c.Gateway.ClientCAFile},
+		{"gateway.client_ca_key_file", "SIEM_GATEWAY_CLIENT_CA_KEY_FILE", &c.Gateway.ClientCAKeyFile},
 	}
 }
 
@@ -94,7 +101,7 @@ func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, err
 	cfg := Server{
 		LogLevel:    "info",
 		MetricsAddr: "127.0.0.1:9464",
-		Gateway:     Gateway{Addr: "127.0.0.1:8443"},
+		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
 	}
 	if path != "" {
 		if err := readFile(path, &cfg); err != nil {
@@ -131,9 +138,6 @@ type Agent struct {
 	LogLevel    string  `json:"log_level"`
 	MetricsAddr string  `json:"metrics_addr"`
 	ServerURL   string  `json:"server_url"`
-	CAFile      string  `json:"ca_file"`
-	CertFile    string  `json:"cert_file"`
-	KeyFile     string  `json:"key_file"`
 	StateDir    string  `json:"state_dir"`
 	BufferMaxMB int     `json:"buffer_max_mb"`
 	HostName    string  `json:"host_name"`
@@ -176,12 +180,8 @@ func (c *Agent) check() error {
 	if u, err := url.Parse(c.ServerURL); err != nil || u.Scheme != "https" || u.Host == "" {
 		errs = append(errs, errors.New("server_url must look like https://host:port"))
 	}
-	for _, s := range []struct{ key, value string }{
-		{"ca_file", c.CAFile}, {"cert_file", c.CertFile}, {"key_file", c.KeyFile}, {"state_dir", c.StateDir},
-	} {
-		if s.value == "" {
-			errs = append(errs, fmt.Errorf("%s is required", s.key))
-		}
+	if c.StateDir == "" {
+		errs = append(errs, errors.New("state_dir is required"))
 	}
 	if c.BufferMaxMB < minBufferMB || c.BufferMaxMB > 1<<20 {
 		errs = append(errs, fmt.Errorf("buffer_max_mb must be at least %d", minBufferMB))
