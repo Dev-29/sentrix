@@ -49,7 +49,15 @@ func Migrate(ctx context.Context, cfg config.Server, log *slog.Logger) (applied 
 	ch := clickhouse.OpenDB(cfg.ClickHouse)
 	defer ch.Close() //nolint:errcheck // nothing to flush
 	n, err = up(ctx, log, goose.DialectClickHouse, ch, "clickhouse")
-	return applied + n, err
+	applied += n
+	if err != nil {
+		return applied, err
+	}
+	if cfg.ClickHouse.APIUser == "" {
+		log.Info("clickhouse.api_user isn't set, so no user for the API was created")
+		return applied, nil
+	}
+	return applied, clickhouse.CreateReader(ctx, ch, cfg.ClickHouse.APIUser, cfg.ClickHouse.APIPassword)
 }
 
 func up(ctx context.Context, log *slog.Logger, dialect goose.Dialect, db *sql.DB, name string) (int, error) {

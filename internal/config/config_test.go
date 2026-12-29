@@ -38,6 +38,7 @@ func TestLoadServerEnvironmentOverridesFile(t *testing.T) {
 		Postgres:    Postgres{DSN: "postgres://env"},
 		ClickHouse:  ClickHouse{Addr: "file:9000", Database: "db", User: "u", Password: "file-secret"},
 		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
+		API:         API{Addr: "127.0.0.1:8445"},
 	}
 	if cfg != want {
 		t.Errorf("got %+v, want %+v", cfg, want)

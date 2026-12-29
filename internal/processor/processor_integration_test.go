@@ -79,11 +79,11 @@ func run(t *testing.T, q *queue.Queue, events *clickhouse.Events, change func(*P
 
 func all(t *testing.T, events *clickhouse.Events) []schema.Event {
 	t.Helper()
-	got, err := events.Search(t.Context(), clickhouse.Query{Since: time.Now().Add(-8 * 24 * time.Hour), Limit: 10_000})
+	got, err := events.Search(t.Context(), clickhouse.Query{From: time.Now().Add(-8 * 24 * time.Hour), To: time.Now().Add(48 * time.Hour), Limit: 10_000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return got.Events
 }
 
 func waitEmpty(t *testing.T, q *queue.Queue) {

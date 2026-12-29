@@ -58,6 +58,7 @@ func Databases(t *testing.T) config.Server {
 	t.Cleanup(func() {
 		exec(pg, "DROP DATABASE "+name+" WITH (FORCE)")
 		exec(ch, "DROP DATABASE "+name)
+		exec(ch, "DROP USER IF EXISTS "+name)
 		_ = pg.Close()
 		_ = ch.Close()
 	})
@@ -69,6 +70,7 @@ func Databases(t *testing.T) config.Server {
 	dsn.Path = "/" + name
 	cfg.Postgres.DSN = dsn.String()
 	cfg.ClickHouse.Database = name
+	cfg.ClickHouse.APIUser, cfg.ClickHouse.APIPassword = name, rand.Text() // a migration creates it
 	return cfg
 }
 

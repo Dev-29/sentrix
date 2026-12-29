@@ -25,6 +25,7 @@ type Server struct {
 	ClickHouse  ClickHouse `json:"clickhouse"`
 	NATS        NATS       `json:"nats"`
 	Gateway     Gateway    `json:"gateway"`
+	API         API        `json:"api"`
 	Enrichment  Enrichment `json:"enrichment"`
 	Notify      Notify     `json:"notify"`
 }
@@ -34,12 +35,15 @@ type Postgres struct {
 	DSN string `json:"dsn"`
 }
 
-// ClickHouse locates the event database (native protocol).
+// ClickHouse locates the event database (native protocol). The API uses its own
+// user, which siem migrate creates and which can only read.
 type ClickHouse struct {
-	Addr     string `json:"addr"`
-	Database string `json:"database"`
-	User     string `json:"user"`
-	Password string `json:"password"`
+	Addr        string `json:"addr"`
+	Database    string `json:"database"`
+	User        string `json:"user"`
+	Password    string `json:"password"`
+	APIUser     string `json:"api_user"`
+	APIPassword string `json:"api_password"`
 }
 
 // NATS locates the event queue.
@@ -58,6 +62,13 @@ type Gateway struct {
 	KeyFile         string `json:"key_file"`
 	ClientCAFile    string `json:"client_ca_file"`
 	ClientCAKeyFile string `json:"client_ca_key_file"`
+}
+
+// API configures the listener that browsers connect to.
+type API struct {
+	Addr     string `json:"addr"`
+	CertFile string `json:"cert_file"`
+	KeyFile  string `json:"key_file"`
 }
 
 // Enrichment names the MaxMind DB files that the operator supplies. Without a
@@ -86,6 +97,8 @@ var (
 	NeedsCA         = []string{"gateway.client_ca_file"}
 	NeedsGateway    = []string{"gateway.addr", "gateway.enrolment_addr", "gateway.cert_file", "gateway.key_file",
 		"gateway.client_ca_file", "gateway.client_ca_key_file"}
+	NeedsAPI = []string{"api.addr", "api.cert_file", "api.key_file", "clickhouse.addr", "clickhouse.database",
+		"clickhouse.api_user", "clickhouse.api_password", "gateway.client_ca_file"}
 )
 
 type setting struct {
@@ -102,6 +115,8 @@ func (c *Server) settings() []setting {
 		{"clickhouse.database", "SIEM_CLICKHOUSE_DATABASE", &c.ClickHouse.Database},
 		{"clickhouse.user", "SIEM_CLICKHOUSE_USER", &c.ClickHouse.User},
 		{"clickhouse.password", "SIEM_CLICKHOUSE_PASSWORD", &c.ClickHouse.Password},
+		{"clickhouse.api_user", "SIEM_CLICKHOUSE_API_USER", &c.ClickHouse.APIUser},
+		{"clickhouse.api_password", "SIEM_CLICKHOUSE_API_PASSWORD", &c.ClickHouse.APIPassword},
 		{"nats.url", "SIEM_NATS_URL", &c.NATS.URL},
 		{"nats.user", "SIEM_NATS_USER", &c.NATS.User},
 		{"nats.password", "SIEM_NATS_PASSWORD", &c.NATS.Password},
@@ -111,6 +126,9 @@ func (c *Server) settings() []setting {
 		{"gateway.key_file", "SIEM_GATEWAY_KEY_FILE", &c.Gateway.KeyFile},
 		{"gateway.client_ca_file", "SIEM_GATEWAY_CLIENT_CA_FILE", &c.Gateway.ClientCAFile},
 		{"gateway.client_ca_key_file", "SIEM_GATEWAY_CLIENT_CA_KEY_FILE", &c.Gateway.ClientCAKeyFile},
+		{"api.addr", "SIEM_API_ADDR", &c.API.Addr},
+		{"api.cert_file", "SIEM_API_CERT_FILE", &c.API.CertFile},
+		{"api.key_file", "SIEM_API_KEY_FILE", &c.API.KeyFile},
 		{"enrichment.geoip_country_file", "SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE", &c.Enrichment.GeoIPCountryFile},
 		{"enrichment.geoip_asn_file", "SIEM_ENRICHMENT_GEOIP_ASN_FILE", &c.Enrichment.GeoIPASNFile},
 		{"notify.slack_url", "SIEM_NOTIFY_SLACK_URL", &c.Notify.SlackURL},
@@ -128,6 +146,7 @@ func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, err
 		LogLevel:    "info",
 		MetricsAddr: "127.0.0.1:9464",
 		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
+		API:         API{Addr: "127.0.0.1:8445"},
 	}
 	if path != "" {
 		if err := readFile(path, &cfg); err != nil {

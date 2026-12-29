@@ -68,6 +68,29 @@ func (e *Events) UnparsedSources(ctx context.Context, now time.Time) ([]Unparsed
 	})
 }
 
+// SourceActivity is what a source has sent in the last hour.
+type SourceActivity struct {
+	Source
+	Events, Failed uint64
+	LastAt         time.Time // when its last event was stored
+}
+
+// Activity returns the sources of the last seven days, the busiest first.
+func (e *Events) Activity(ctx context.Context, now time.Time) ([]SourceActivity, error) {
+	b := newBuilder()
+	hour := "bucket > " + b.time(now.Add(-time.Hour))
+	rows, err := e.conn.Query(e.context(ctx, b), `
+		SELECT agent_id, host_name, source_type, sumIf(events, `+hour+`) AS total, sumIf(failed, `+hour+`), toUnixTimestamp64Milli(max(last_at))
+		FROM source_activity WHERE bucket >= `+b.time(now.AddDate(0, 0, -7))+`
+		GROUP BY agent_id, host_name, source_type ORDER BY total DESC, agent_id, host_name, source_type LIMIT `+b.bind("UInt32", fmt.Sprint(maxSources)))
+	return readSources(rows, err, func(rows driver.Rows, s *SourceActivity) error {
+		var last int64
+		err := rows.Scan(&s.AgentID, &s.HostName, &s.SourceType, &s.Events, &s.Failed, &last)
+		s.LastAt = time.UnixMilli(last).UTC()
+		return err
+	})
+}
+
 func readSources[T any](rows driver.Rows, err error, scan func(driver.Rows, *T) error) ([]T, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check the sources: %w", err)

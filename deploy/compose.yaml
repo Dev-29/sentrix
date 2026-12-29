@@ -26,6 +26,7 @@ services:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:?run make dev-secrets}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:?run make dev-secrets}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run make dev-secrets}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1 # so that siem migrate can create the user for searches
     ports:
       - "127.0.0.1:${CLICKHOUSE_PORT:?run make dev-secrets}:9000"
     volumes:

@@ -53,15 +53,19 @@ func (c cli) search(ctx context.Context, args []string) int {
 		return cmd.fail(err)
 	}
 	defer events.Close() //nolint:errcheck // read-only
-	found, err := events.Search(ctx, clickhouse.Query{Since: time.Now().Add(-*last), Filters: filters, Limit: *limit})
+	now := time.Now()
+	page, err := events.Search(ctx, clickhouse.Query{From: now.Add(-*last), To: now.Add(24 * time.Hour), Filters: filters, Limit: *limit})
 	if err != nil {
 		return cmd.fail(err)
 	}
-	for _, e := range found {
+	for _, e := range page.Events {
 		_, _ = fmt.Fprintln(c.stdout, formatEvent(e))
 	}
-	_, _ = fmt.Fprintf(c.stderr, "%d events\n", len(found))
-	if len(found) == *limit {
+	_, _ = fmt.Fprintf(c.stderr, "%d events\n", len(page.Events))
+	switch {
+	case page.Unfinished:
+		_, _ = fmt.Fprintf(c.stderr, "the search took too long and only covers events since %s: narrow it with --last or --field\n", formatTime(page.Next.Time))
+	case page.Next != clickhouse.Cursor{}:
 		_, _ = fmt.Fprintln(c.stderr, "there may be more: raise --limit or narrow the search")
 	}
 	return 0

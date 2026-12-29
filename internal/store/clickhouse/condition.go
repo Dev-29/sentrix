@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"strings"
 	"time"
@@ -64,11 +65,10 @@ type builder struct {
 
 func newBuilder() *builder { return &builder{clickhouse.Parameters{}} }
 
-// context returns ctx with what a query needs besides its text. The query may run
-// for 30 seconds.
+// context returns ctx with what a query needs besides its text.
 func (e *Events) context(ctx context.Context, b *builder) context.Context {
 	options := []clickhouse.QueryOption{
-		clickhouse.WithParameters(b.params), clickhouse.WithSettings(clickhouse.Settings{"max_execution_time": 30}),
+		clickhouse.WithParameters(b.params), clickhouse.WithSettings(maps.Clone(e.settings)),
 	}
 	if e.sample != nil {
 		options = append(options, clickhouse.WithExternalTable(e.sample))

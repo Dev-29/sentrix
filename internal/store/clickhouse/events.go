@@ -19,13 +19,25 @@ import (
 
 // Events reads and writes the events table.
 type Events struct {
-	conn   driver.Conn
-	table  string
-	sample *ext.Table // takes the place of the table, if set
+	conn     driver.Conn
+	table    string
+	settings clickhouse.Settings // of each query
+	sample   *ext.Table          // takes the place of the table, if set
 }
 
 // OpenEvents returns a handle that connects on first use.
 func OpenEvents(cfg config.ClickHouse) (*Events, error) {
+	return open(cfg, clickhouse.Settings{"max_execution_time": 30})
+}
+
+// OpenReader returns a handle for the user that CreateReader has created. It has
+// its limits on the server, and may not change any setting.
+func OpenReader(cfg config.ClickHouse) (*Events, error) {
+	cfg.User, cfg.Password = cfg.APIUser, cfg.APIPassword
+	return open(cfg, nil)
+}
+
+func open(cfg config.ClickHouse, settings clickhouse.Settings) (*Events, error) {
 	opts := options(cfg)
 	opts.Compression = &clickhouse.Compression{Method: clickhouse.CompressionLZ4}
 	opts.DialTimeout = 5 * time.Second
@@ -33,7 +45,7 @@ func OpenEvents(cfg config.ClickHouse) (*Events, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open clickhouse: %w", err)
 	}
-	return &Events{conn: conn, table: "events"}, nil
+	return &Events{conn: conn, table: "events", settings: settings}, nil
 }
 
 // OpenSample returns a handle whose queries see only these events. Each query
@@ -120,41 +132,6 @@ func (e *Events) Insert(ctx context.Context, events []schema.Event) error {
 	return nil
 }
 
-// Filter keeps events whose field equals a value.
-type Filter struct {
-	Field schema.Field
-	Value string
-}
-
-// Query selects events. Filters are combined with AND.
-type Query struct {
-	Since   time.Time
-	Filters []Filter
-	Limit   int
-}
-
-// Search returns matching events, newest first. An event that was delivered
-// more than once is returned once.
-func (e *Events) Search(ctx context.Context, q Query) ([]schema.Event, error) {
-	b := newBuilder()
-	sql := "SELECT " + columns + " FROM " + e.table + " WHERE timestamp >= " + b.time(q.Since)
-	for _, f := range q.Filters {
-		value, err := b.value(f.Field, f.Value)
-		if err != nil {
-			return nil, err
-		}
-		sql += " AND " + b.field(f.Field) + " = " + value
-	}
-	sql += " ORDER BY timestamp DESC, event_id LIMIT 1 BY event_id LIMIT " + b.bind("UInt32", fmt.Sprint(q.Limit))
-
-	ctx = e.context(ctx, b)
-	var out []schema.Event
-	if err := e.conn.Select(ctx, &out, sql); err != nil {
-		return nil, fmt.Errorf("search events: %w", err)
-	}
-	return out, nil
-}
-
 // Get returns the events with these IDs that happened within the range, oldest
 // first. The range makes the search fast.
 func (e *Events) Get(ctx context.Context, ids []string, r TimeRange) ([]schema.Event, error) {
@@ -171,7 +148,7 @@ func (e *Events) Get(ctx context.Context, ids []string, r TimeRange) ([]schema.E
 		" AND event_id IN (" + strings.Join(list, ", ") + ") ORDER BY timestamp, event_id LIMIT 1 BY event_id"
 	var out []schema.Event
 	if err := e.conn.Select(e.context(ctx, b), &out, sql); err != nil {
-		return nil, fmt.Errorf("get events: %w", err)
+		return nil, searchError(ctx, err)
 	}
 	return out, nil
 }

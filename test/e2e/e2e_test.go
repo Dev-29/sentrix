@@ -178,11 +178,11 @@ func TestOneLogEndToEnd(t *testing.T) {
 
 func all(t *testing.T, s *stack.Stack) []schema.Event {
 	t.Helper()
-	events, err := s.Events.Search(t.Context(), clickhouse.Query{Since: time.Now().Add(-time.Hour), Limit: 1000})
+	page, err := s.Events.Search(t.Context(), clickhouse.Query{From: time.Now().Add(-time.Hour), To: time.Now().Add(time.Hour), Limit: 1000})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return events
+	return page.Events
 }
 
 // waitFor waits until exactly n distinct events are stored.

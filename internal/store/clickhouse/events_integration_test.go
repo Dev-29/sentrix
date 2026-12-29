@@ -48,11 +48,11 @@ func filter(t *testing.T, name, value string) clickhouse.Filter {
 
 func search(t *testing.T, events *clickhouse.Events, filters ...clickhouse.Filter) []schema.Event {
 	t.Helper()
-	got, err := events.Search(t.Context(), clickhouse.Query{Since: time.Now().Add(-time.Hour), Filters: filters, Limit: 100})
+	got, err := events.Search(t.Context(), clickhouse.Query{From: time.Now().Add(-time.Hour), To: time.Now().Add(time.Hour), Filters: filters, Limit: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return got
+	return got.Events
 }
 
 func TestSchemaMatchesTheTable(t *testing.T) {
