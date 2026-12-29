@@ -140,7 +140,8 @@ func TestAgentIdentity(t *testing.T) {
 	t.Run("an agent with an expired certificate says so", func(t *testing.T) {
 		state := newState()
 		s.Enrol(t, state)
-		age(t, s, state, 91*24*time.Hour)
+		expires := age(t, s, state, pki.Lifetime-time.Second)
+		testenv.Eventually(t, 5*time.Second, "the certificate has expired", func() bool { return time.Now().After(expires) })
 		agent := s.Agent(whole, filepath.Join(s.Dir, "expired.log"), "UTC", func(c *config.Agent) { c.StateDir = state })
 		testenv.Eventually(t, 10*time.Second, "the agent reports it", func() bool {
 			return strings.Contains(agent.Output(), "certificate has expired, no logs are being delivered: enrol this host again")
