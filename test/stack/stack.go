@@ -103,6 +103,9 @@ func Start(t *testing.T) *Stack {
 	return s
 }
 
+// Setenv sets an environment variable for the siem processes that start later.
+func (s *Stack) Setenv(name, value string) { s.env[name] = value }
+
 // EnrolmentURL is where new agents enrol.
 func (s *Stack) EnrolmentURL() string { return "https://" + s.enrolmentAddr }
 
