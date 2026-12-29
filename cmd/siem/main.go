@@ -28,6 +28,13 @@ Commands:
   admin agent revoke <id>   Block an agent for good
   admin assets import       Replace the list of rated hosts from a CSV file
   admin threats import      Replace the indicators of a threat feed from a CSV file
+  admin rule import         Add or update detection rules from YAML files
+  admin rule list           List the rules and their last runs
+  admin rule enable <id>    Turn a rule on
+  admin rule disable <id>   Turn a rule off
+  admin rule test <file>    Try a rule on sample events
+  admin alert list          List the newest alerts
+  admin alert show <n>      Print an alert with its events
   version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
@@ -75,6 +82,20 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.importAssets(ctx, args)
 	case "admin threats import":
 		return c.importThreats(ctx, args)
+	case "admin rule import":
+		return c.importRules(ctx, args)
+	case "admin rule list":
+		return c.listRules(ctx, args)
+	case "admin rule enable":
+		return c.setRule(ctx, args, true)
+	case "admin rule disable":
+		return c.setRule(ctx, args, false)
+	case "admin rule test":
+		return c.testRule(ctx, args)
+	case "admin alert list":
+		return c.listAlerts(ctx, args)
+	case "admin alert show":
+		return c.showAlert(ctx, args)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0
@@ -127,8 +148,9 @@ func (c command) load(needs ...[]string) (config.Server, *slog.Logger, error) {
 	return cfg, log, err
 }
 
+// fail prints the error, which can quote a file that someone else wrote.
 func (c command) fail(err error) int {
-	_, _ = fmt.Fprintf(c.cli.stderr, "%s: %v\n", c.flags.Name(), err)
+	_, _ = fmt.Fprintf(c.cli.stderr, "%s: %s\n", c.flags.Name(), escape(err.Error(), "\n"))
 	return 1
 }
 

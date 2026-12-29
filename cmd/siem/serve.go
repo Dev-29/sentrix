@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"sentrix/internal/config"
+	"sentrix/internal/detect"
 	"sentrix/internal/gateway"
 	"sentrix/internal/httpserver"
 	"sentrix/internal/metrics"
@@ -26,12 +27,13 @@ import (
 const (
 	roleGateway   = "gateway"
 	roleProcessor = "processor"
+	roleDetector  = "detector"
 )
 
 // serve runs the chosen roles in this process until ctx is done or one fails.
 func (c cli) serve(ctx context.Context, args []string) int {
 	cmd := c.newCommand("serve")
-	roleList := cmd.flags.String("roles", "gateway,processor", "comma-separated roles to run")
+	roleList := cmd.flags.String("roles", "gateway,processor,detector", "comma-separated roles to run")
 	backfill := cmd.flags.Bool("backfill", false, "accept event times up to 29 days old, to load historical logs")
 	if !cmd.parse(args) {
 		return 2
@@ -41,11 +43,16 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		cmd.fail(err)
 		return 2
 	}
-	needs := [][]string{config.NeedsNATS, config.NeedsPostgres}
-	if slices.Contains(roles, roleGateway) {
+	runsGateway, runsProcessor := slices.Contains(roles, roleGateway), slices.Contains(roles, roleProcessor)
+	runsDetector := slices.Contains(roles, roleDetector)
+	needs := [][]string{config.NeedsPostgres}
+	if runsGateway || runsProcessor {
+		needs = append(needs, config.NeedsNATS)
+	}
+	if runsGateway {
 		needs = append(needs, config.NeedsGateway)
 	}
-	if slices.Contains(roles, roleProcessor) {
+	if runsProcessor || runsDetector {
 		needs = append(needs, config.NeedsClickHouse)
 	}
 	cfg, log, err := cmd.load(needs...)
@@ -53,18 +60,20 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		return cmd.fail(err)
 	}
 
-	nc, err := queue.Connect(cfg.NATS, log)
-	if err != nil {
-		return cmd.fail(err)
+	var q *queue.Queue
+	if runsGateway || runsProcessor {
+		nc, err := queue.Connect(cfg.NATS, log)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		defer nc.Close()
+		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if q, err = queue.Open(openCtx, nc, queue.Options{}); err != nil {
+			return cmd.fail(err)
+		}
+		registerPending(q)
 	}
-	defer nc.Close()
-	openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	q, err := queue.Open(openCtx, nc, queue.Options{})
-	if err != nil {
-		return cmd.fail(err)
-	}
-	registerPending(q)
 	db, err := postgres.OpenDB(cfg.Postgres.DSN)
 	if err != nil {
 		return cmd.fail(err)
@@ -73,7 +82,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
-	if slices.Contains(roles, roleGateway) {
+	if runsGateway {
 		ca, err := pki.LoadCA(cfg.Gateway.ClientCAFile, cfg.Gateway.ClientCAKeyFile)
 		if err != nil {
 			return cmd.fail(err)
@@ -96,12 +105,14 @@ func (c cli) serve(ctx context.Context, args []string) int {
 			return httpserver.Run(ctx, gw.EnrolmentServer(cfg.Gateway.EnrolmentAddr, enrolmentTLS))
 		})
 	}
-	if slices.Contains(roles, roleProcessor) {
-		events, err := clickhouse.OpenEvents(cfg.ClickHouse)
-		if err != nil {
+	var events *clickhouse.Events
+	if runsProcessor || runsDetector {
+		if events, err = clickhouse.OpenEvents(cfg.ClickHouse); err != nil {
 			return cmd.fail(err)
 		}
 		defer events.Close() //nolint:errcheck // nothing to flush
+	}
+	if runsProcessor {
 		data := enrich.New(cfg.Enrichment, postgres.NewLists(db), log)
 		p := processor.New(q, events, data.Apply, log, *backfill)
 		group.Go(func() error {
@@ -109,6 +120,10 @@ func (c cli) serve(ctx context.Context, args []string) int {
 			p.Run(ctx)
 			return nil
 		})
+	}
+	if runsDetector {
+		d := detect.New(events, postgres.NewDetections(db), log)
+		group.Go(func() error { d.Run(ctx); return nil })
 	}
 	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {
@@ -123,9 +138,9 @@ func parseRoles(list string) ([]string, error) {
 	var roles []string
 	for r := range strings.SplitSeq(list, ",") {
 		switch r {
-		case roleGateway, roleProcessor:
+		case roleGateway, roleProcessor, roleDetector:
 			roles = append(roles, r)
-		case "syslog", "detector", "api":
+		case "syslog", "api":
 			return nil, fmt.Errorf("role %q isn't built yet", r)
 		default:
 			return nil, fmt.Errorf("unknown role %q", r)

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
@@ -35,7 +37,21 @@ func TestRun(t *testing.T) {
 		{"serve without config", []string{"serve"}, 1, "", "SIEM_GATEWAY_CERT_FILE"},
 		{"processor needs no certificate", []string{"serve", "--roles=processor"}, 1, "", "SIEM_CLICKHOUSE_ADDR"},
 		{"unknown role", []string{"serve", "--roles=gateway,magic"}, 2, "", `unknown role "magic"`},
-		{"role from a later phase", []string{"serve", "--roles=detector"}, 2, "", "isn't built yet"},
+		{"role from a later phase", []string{"serve", "--roles=api"}, 2, "", "isn't built yet"},
+		{"detector needs no queue", []string{"serve", "--roles=detector"}, 1, "", "SIEM_POSTGRES_DSN"},
+		{"import no rules", []string{"admin", "rule", "import"}, 2, "", "give rule files"},
+		{"import missing rules", []string{"admin", "rule", "import", "/nonexistent"}, 1, "", "no such file"},
+		{"import a folder without rules", []string{"admin", "rule", "import", "."}, 1, "", "no .yml files"},
+		{"import something else as a rule", []string{"admin", "rule", "import", "main.go"}, 1, "", "main.go: "},
+		{"rules without config", []string{"admin", "rule", "import", "../../rules"}, 1, "", "SIEM_POSTGRES_DSN"},
+		{"enable no rule", []string{"admin", "rule", "enable"}, 2, "", "give the ID of a rule"},
+		{"test a rule without events", []string{"admin", "rule", "test", "r.yml"}, 2, "", "--events is required"},
+		{"test a missing rule", []string{"admin", "rule", "test", "r.yml", "--events", "e"}, 1, "", "r.yml"},
+		{"test a rule without config", []string{"admin", "rule", "test", "--events",
+			"../../test/testdata/rules/web_scan.match.ndjson", "../../rules/native/web_scan.yml"}, 1, "", "SIEM_CLICKHOUSE_ADDR"},
+		{"show no alert", []string{"admin", "alert", "show"}, 2, "", "give the number of an alert"},
+		{"show a wrong alert", []string{"admin", "alert", "show", "x"}, 2, "", "whole number"},
+		{"list too many alerts", []string{"admin", "alert", "list", "--limit", "0"}, 2, "", "--limit"},
 		{"search unknown field", []string{"admin", "search", "--field", "source_ip=1"}, 2, "", "unknown field"},
 		{"search bad value", []string{"admin", "search", "--field", "source.ip=1' OR 1=1"}, 2, "", "not an IP address"},
 		{"search bad limit", []string{"admin", "search", "--limit", "0"}, 2, "", "--limit"},
@@ -80,5 +96,41 @@ func TestPrintableIsSafeForATerminal(t *testing.T) {
 				t.Errorf("printable(%q) contains %U", in, r)
 			}
 		}
+	}
+}
+
+func TestReadRules(t *testing.T) {
+	rules, err := readRules([]string{"../../rules"})
+	if err != nil || len(rules) != 10 {
+		t.Fatalf("read %d rules, %v; want the 10 starter rules", len(rules), err)
+	}
+	if r := rules[0]; r.ID == "" || r.Title == "" || r.Level == "" || r.Format != "native" || !strings.Contains(r.Source, r.Title) {
+		t.Errorf("first rule: %+v", r)
+	}
+
+	dir := t.TempDir()
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a.yml", rules[0].Source)
+	write("b.yaml", rules[0].Source)
+	write("c.yml", "title: \"\\e[2J\"\nid: [\"\\e[2J\"]\ntype: threshold\n")
+	write("notes.txt", "no rule")
+	rules, err = readRules([]string{dir})
+	if err == nil || len(rules) != 1 {
+		t.Fatalf("got %d rules and %v, want errors for b.yaml and c.yml", len(rules), err)
+	}
+	for _, want := range []string{"b.yaml: has the same id as ", "c.yml: "} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error doesn't say %q: %v", want, err)
+		}
+	}
+	var stderr bytes.Buffer
+	cli{stderr: &stderr}.newCommand("x").fail(err)
+	if strings.Contains(stderr.String(), "\x1b") || strings.Count(stderr.String(), "\n") < 2 {
+		t.Errorf("the error isn't safe or readable: %q", stderr.String())
 	}
 }

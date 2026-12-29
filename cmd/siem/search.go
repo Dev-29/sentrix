@@ -104,10 +104,19 @@ func formatEvent(e schema.Event) string {
 	return strings.Join(parts, " ") + " raw=" + printable(e.Raw)
 }
 
-// printable makes log content safe to print: a terminal acts on escape
-// sequences, and other invisible characters can disguise text. Such characters
-// are shown as Go escapes. Values with spaces or quotes are quoted.
+// printable makes log content safe to print. Values with spaces or quotes are
+// quoted.
 func printable(s string) string {
+	escaped := escape(s, "")
+	if s == "" || strings.ContainsAny(s, ` "=`) {
+		return `"` + strings.ReplaceAll(escaped, `"`, `\"`) + `"`
+	}
+	return escaped
+}
+
+// escape shows invisible characters as Go escapes, except for those in keep: a
+// terminal acts on escape sequences, and others can disguise text.
+func escape(s, keep string) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -116,16 +125,13 @@ func printable(s string) string {
 			fmt.Fprintf(&b, `\x%02x`, s[i])
 		case r == '\\':
 			b.WriteString(`\\`)
-		case r == ' ' || unicode.IsPrint(r):
+		case r == ' ' || unicode.IsPrint(r) || strings.ContainsRune(keep, r):
 			b.WriteRune(r)
 		default:
 			quoted := strconv.QuoteRuneToASCII(r)
 			b.WriteString(quoted[1 : len(quoted)-1])
 		}
 		i += size
-	}
-	if s == "" || strings.ContainsAny(s, ` "=`) {
-		return `"` + strings.ReplaceAll(b.String(), `"`, `\"`) + `"`
 	}
 	return b.String()
 }
