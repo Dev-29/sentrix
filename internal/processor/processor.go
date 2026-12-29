@@ -68,13 +68,9 @@ func New(q *queue.Queue, events *clickhouse.Events, log *slog.Logger, backfill b
 }
 
 // Run processes events until ctx is done. A batch that has started is finished.
-func (p *Processor) Run(ctx context.Context) error {
-	consumer, err := p.queue.Consumer(ctx)
-	if err != nil {
-		return err
-	}
+func (p *Processor) Run(ctx context.Context) {
 	for ctx.Err() == nil {
-		batch, err := consumer.Fetch(maxBatch, jetstream.FetchMaxWait(batchWait), jetstream.FetchMaxBytes(maxBatchBytes))
+		batch, err := p.queue.Consumer().Fetch(maxBatch, jetstream.FetchMaxWait(batchWait), jetstream.FetchMaxBytes(maxBatchBytes))
 		var msgs []jetstream.Msg
 		if err == nil {
 			for m := range batch.Messages() {
@@ -91,8 +87,10 @@ func (p *Processor) Run(ctx context.Context) error {
 			p.log.Warn("can't fetch from the queue, retrying", "error", err)
 			p.wait(ctx)
 		}
+		if err := p.queue.Trim(ctx); err != nil && ctx.Err() == nil {
+			p.log.Warn("can't delete finished events from the queue, will retry", "error", err)
+		}
 	}
-	return nil
 }
 
 func (p *Processor) wait(ctx context.Context) {

@@ -124,8 +124,8 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There
   is no command to inspect or remove them yet.
-- The server stores about 2,000 events per second on a laptop, below the goal of 5,000. The figures
-  and the cause are in [docs/DECISIONS.md](docs/DECISIONS.md).
+- Throughput has only been measured in short runs: about 23,000 events per second on a laptop. The
+  10-minute load test is still to come. The figures are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - Agent certificates are created by a script until Phase 3 adds enrolment and revocation.
 - Only SSH password and public key logins are parsed. Other lines are stored with
   `parse_status=failed` and their original text.

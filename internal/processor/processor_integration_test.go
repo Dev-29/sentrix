@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -61,14 +62,14 @@ func run(t *testing.T, q *queue.Queue, events *clickhouse.Events, change func(*P
 		change(p)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() { done <- p.Run(ctx) }()
+	done := make(chan struct{})
+	go func() {
+		p.Run(ctx)
+		close(done)
+	}()
 	return func() {
-		t.Helper()
 		cancel()
-		if err := <-done; err != nil {
-			t.Errorf("processor: %v", err)
-		}
+		<-done
 	}
 }
 
@@ -91,7 +92,12 @@ func waitEmpty(t *testing.T, q *queue.Queue) {
 
 func dlqCount(t *testing.T, js jetstream.JetStream, stream string) uint64 {
 	t.Helper()
-	s, err := js.Stream(t.Context(), stream+"_DLQ")
+	return streamCount(t, js, stream+"_DLQ")
+}
+
+func streamCount(t *testing.T, js jetstream.JetStream, stream string) uint64 {
+	t.Helper()
+	s, err := js.Stream(t.Context(), stream)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +182,10 @@ func TestClickHouseOutageLosesNothing(t *testing.T) {
 	})
 	stop()
 	if n, err := q.Pending(t.Context()); err != nil || n != count {
-		t.Errorf("queue holds %d events during the outage, want %d (%v)", n, count, err)
+		t.Errorf("%d events are pending during the outage, want %d (%v)", n, count, err)
+	}
+	if n := streamCount(t, js, stream); n != count {
+		t.Errorf("queue holds %d events during the outage, want %d", n, count)
 	}
 
 	events := openEvents(t, cfg.ClickHouse)
@@ -208,5 +217,59 @@ func TestRedeliveredEventIsStoredOnce(t *testing.T) {
 	waitEmpty(t, q)
 	if got := all(t, events); len(got) != 1 {
 		t.Errorf("found %d events, want 1", len(got))
+	}
+}
+
+// Finished events leave the queue, or it would fill up and stay full.
+func TestFinishedEventsAreDeleted(t *testing.T) {
+	cfg := migrated(t)
+	q, js, stream := testenv.Queue(t, 1<<20)
+	events := openEvents(t, cfg.ClickHouse)
+	raw := strings.Repeat("x", 1000)
+	var offset int64
+	batch := func() []envelope.Received {
+		var out []envelope.Received
+		for range 100 {
+			out = append(out, received(offset, raw))
+			offset++
+		}
+		return out
+	}
+
+	// Fill the queue, then finish everything without deleting it, as a processor
+	// does that crashes in between. No new event can arrive to wake up the next one.
+	var refused []envelope.Received
+	for refused == nil {
+		if b := batch(); q.Publish(t.Context(), b) != nil {
+			refused = b
+		}
+	}
+	full := streamCount(t, js, stream)
+	msgs, err := q.Consumer().Fetch(int(full), jetstream.FetchMaxWait(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for m := range msgs.Messages() {
+		if err := m.DoubleAck(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := streamCount(t, js, stream); n != full || n == 0 {
+		t.Fatalf("queue holds %d events, want %d", n, full)
+	}
+
+	defer run(t, q, events, nil)()
+	testenv.Eventually(t, 20*time.Second, "the refused batch is accepted", func() bool {
+		return q.Publish(t.Context(), refused) == nil
+	})
+	// More than twice the size of the queue goes through it.
+	for range 20 {
+		b := batch()
+		testenv.Eventually(t, 20*time.Second, "the batch is accepted", func() bool { return q.Publish(t.Context(), b) == nil })
+	}
+	waitEmpty(t, q)
+	testenv.Eventually(t, 20*time.Second, "every event is deleted", func() bool { return streamCount(t, js, stream) == 0 })
+	if got, want := len(all(t, events)), len(refused)+20*100; got != want {
+		t.Errorf("stored %d events, want %d", got, want)
 	}
 }

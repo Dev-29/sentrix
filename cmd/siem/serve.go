@@ -87,7 +87,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		}
 		defer events.Close() //nolint:errcheck // nothing to flush
 		p := processor.New(q, events, log, *backfill)
-		group.Go(func() error { return p.Run(ctx) })
+		group.Go(func() error { p.Run(ctx); return nil })
 	}
 	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {

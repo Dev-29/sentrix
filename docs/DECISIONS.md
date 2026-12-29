@@ -33,25 +33,27 @@ choices the spec leaves open.
   most 7 days old (29 with `--backfill`) and at most 1 hour ahead of the gateway's clock. Otherwise
   the event gets the agent's collection time, or the gateway's receive time if that is implausible too.
 
-### Throughput measured in Phase 1
+- **Deviation, approved 2026-12-29: `EVENTS` uses Limits retention instead of WorkQueue.** The processor
+  deletes finished events itself, in one step up to the first event that isn't finished. In a WorkQueue
+  stream every acknowledgement deletes one message and flushes that deletion to disk on its own, which
+  limited the whole system to about 2,100 events per second. What the spec wants from WorkQueue still
+  holds: events are deleted only after ClickHouse has them, and with DiscardNew and the byte limit a full
+  queue still refuses new events. The processor also deletes when no events arrive. Otherwise a crash
+  just before a deletion could leave the queue full for good.
+- **An existing WorkQueue stream isn't converted,** because NATS refuses to change that setting. The server
+  then stops with an error. No release used the old setting.
+
+### Throughput
 
 One agent, one file, everything on one laptop: Intel i7-1255U, 15 GiB RAM, Intel SSDPEKNU010TZ NVMe
-SSD. These are short single runs, not the 10-minute load test, which is still to come.
+SSD. These are short single runs, not the 10-minute load test, which is still to come in Phase 9.
 
 | What | Events per second |
 |---|---|
 | Queue, one publish per event | 975 to 1,529 |
 | Queue, atomic batches of 500 (in use) | 20,823 to 26,813 |
-| **End to end, as built** (60,000 events) | **2,126** |
-| End to end, proposal below (300,000 events) | 12,711 |
-
-**The build doesn't reach the goal of 5,000 events per second yet.** In a WorkQueue stream, every
-acknowledgement deletes one message and flushes that deletion to disk on its own. Acknowledging
-5,000 events takes 3.3 to 6 seconds; fetching, parsing and inserting them takes about 0.1 seconds.
-
-**Proposed deviation, not approved:** use Limits retention for `EVENTS`, and after each batch delete
-everything up to the point where all events are acknowledged. DiscardNew and the byte limit stay, so
-backpressure works as before. Events are still deleted only after ClickHouse has them.
+| End to end with WorkQueue (60,000 events) | 2,126 in Phase 1, 2,148 in Phase 2 |
+| **End to end with Limits, as built** (300,000 events) | **22,495 and 23,864** |
 
 ## Phase 2
 

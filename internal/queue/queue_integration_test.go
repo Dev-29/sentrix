@@ -4,6 +4,7 @@ package queue_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -35,6 +36,49 @@ func pending(t *testing.T, q *queue.Queue) uint64 {
 	return n
 }
 
+// stored returns how many events the stream holds, finished or not.
+func stored(t *testing.T, js jetstream.JetStream, name string) uint64 {
+	t.Helper()
+	s, err := js.Stream(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.CachedInfo().State.Msgs
+}
+
+// fetch takes n events off the queue without finishing them.
+func fetch(t *testing.T, q *queue.Queue, n int) []jetstream.Msg {
+	t.Helper()
+	batch, err := q.Consumer().Fetch(n, jetstream.FetchMaxWait(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msgs []jetstream.Msg
+	for m := range batch.Messages() {
+		msgs = append(msgs, m)
+	}
+	if batch.Error() != nil || len(msgs) != n {
+		t.Fatalf("fetched %d events, want %d: %v", len(msgs), n, batch.Error())
+	}
+	return msgs
+}
+
+func ack(t *testing.T, msgs []jetstream.Msg) {
+	t.Helper()
+	for _, m := range msgs {
+		if err := m.DoubleAck(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func trim(t *testing.T, q *queue.Queue) {
+	t.Helper()
+	if err := q.Trim(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestStreamNeverDropsUnprocessedEvents(t *testing.T) {
 	_, js, name := testenv.Queue(t, 1<<20)
 	stream, err := js.Stream(t.Context(), name)
@@ -42,7 +86,7 @@ func TestStreamNeverDropsUnprocessedEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := stream.CachedInfo().Config
-	if c.Storage != jetstream.FileStorage || c.Retention != jetstream.WorkQueuePolicy || c.Discard != jetstream.DiscardNew || c.MaxAge != 0 || c.MaxMsgs > 0 {
+	if c.Storage != jetstream.FileStorage || c.Retention != jetstream.LimitsPolicy || c.Discard != jetstream.DiscardNew || c.MaxAge != 0 || c.MaxMsgs > 0 {
 		t.Errorf("unsafe stream config: %+v", c)
 	}
 }
@@ -97,22 +141,59 @@ func TestFullQueueRefusesNewEvents(t *testing.T) {
 	}
 
 	// Once the processor catches up, the refused batch goes through.
-	c, err := q.Consumer(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	msgs, err := c.Fetch(int(n), jetstream.FetchMaxWait(5*time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for m := range msgs.Messages() {
-		if err := m.DoubleAck(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-	}
+	ack(t, fetch(t, q, int(n)))
+	trim(t, q)
 	if err := q.Publish(t.Context(), batch(accepted, accepted+100, raw)); err != nil {
 		t.Errorf("publish after draining: %v", err)
 	}
+}
+
+// Invariant 1: an event is deleted only when it and all events before it are
+// finished. One that is waiting, on its way or put back stays.
+func TestTrimKeepsUnfinishedEvents(t *testing.T) {
+	q, js, name := testenv.Queue(t, 10<<20)
+	trim(t, q) // nothing there yet
+	if err := q.Publish(t.Context(), batch(0, 300, "x")); err != nil {
+		t.Fatal(err)
+	}
+	trim(t, q)
+	check := func(when string, wantStored, wantPending uint64) {
+		t.Helper()
+		if s, p := stored(t, js, name), pending(t, q); s != wantStored || p != wantPending {
+			t.Errorf("%s: %d events stored and %d pending, want %d and %d", when, s, p, wantStored, wantPending)
+		}
+	}
+	check("nothing delivered", 300, 300)
+
+	msgs := fetch(t, q, 200)
+	trim(t, q)
+	check("200 delivered", 300, 300)
+
+	ack(t, msgs[:50])
+	ack(t, msgs[51:])
+	trim(t, q)
+	check("all but the 51st finished", 250, 101)
+
+	if err := msgs[50].NakWithDelay(time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	trim(t, q)
+	check("the 51st put back", 250, 101)
+
+	again := fetch(t, q, 101)
+	if !slices.ContainsFunc(again, func(m jetstream.Msg) bool { return string(m.Data()) == string(msgs[50].Data()) }) {
+		t.Error("the event that was put back didn't come again")
+	}
+	ack(t, again)
+	trim(t, q)
+	check("all finished", 0, 0)
+
+	// The agent resends a batch whose confirmation was lost, but which was
+	// processed and deleted since.
+	if err := q.Publish(t.Context(), batch(0, 300, "x")); err != nil {
+		t.Fatal(err)
+	}
+	check("sent again", 0, 0)
 }
 
 // BenchmarkPublish reports events per second with every batch flushed to disk

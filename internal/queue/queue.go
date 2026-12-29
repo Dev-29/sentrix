@@ -38,10 +38,12 @@ type Options struct {
 
 // Queue is the durable buffer between the gateway and the processor.
 type Queue struct {
-	js      jetstream.JetStream
-	events  jetstream.Stream
-	subject string // prefix of all event subjects
-	dlq     string // subject of the dead-letter stream
+	js       jetstream.JetStream
+	events   jetstream.Stream
+	consumer jetstream.Consumer // the processor's
+	subject  string             // prefix of all event subjects
+	dlq      string             // subject of the dead-letter stream
+	trimmed  uint64             // Trim has deleted everything up to this sequence number
 }
 
 // Connect opens a NATS connection that keeps trying to reconnect.
@@ -63,7 +65,7 @@ func Connect(cfg config.NATS, log *slog.Logger) (*nats.Conn, error) {
 	return nc, nil
 }
 
-// Open creates or updates the streams.
+// Open creates or updates the streams and the processor's consumer.
 func Open(ctx context.Context, nc *nats.Conn, opts Options) (*Queue, error) {
 	js, err := jetstream.New(nc)
 	if err != nil {
@@ -80,10 +82,12 @@ func Open(ctx context.Context, nc *nats.Conn, opts Options) (*Queue, error) {
 		opts.DLQMaxBytes = dlqMaxBytes
 	}
 	events, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:      name,
-		Subjects:  []string{subject + ".raw.>"},
-		Storage:   jetstream.FileStorage,
-		Retention: jetstream.WorkQueuePolicy,
+		Name:     name,
+		Subjects: []string{subject + ".raw.>"},
+		Storage:  jetstream.FileStorage,
+		// Trim deletes finished events. WorkQueue retention would do that by itself,
+		// but it flushes every single deletion to disk, which is too slow.
+		Retention: jetstream.LimitsPolicy,
 		// When full, refuse new events so the agents hold them. The default
 		// policy would silently delete the oldest ones. For the same reason
 		// there is no maximum age.
@@ -106,7 +110,17 @@ func Open(ctx context.Context, nc *nats.Conn, opts Options) (*Queue, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create stream %s_DLQ: %w", name, err)
 	}
-	return &Queue{js: js, events: events, subject: subject + ".raw.", dlq: subject + ".dlq"}, nil
+	consumer, err := events.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
+		Durable:       "processor",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+		AckWait:       AckWait,
+		MaxDeliver:    -1,
+		MaxAckPending: maxAckPending,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create consumer: %w", err)
+	}
+	return &Queue{js: js, events: events, consumer: consumer, subject: subject + ".raw.", dlq: subject + ".dlq"}, nil
 }
 
 // Subject returns the subject that events of a source type are published on.
@@ -163,18 +177,27 @@ func (q *Queue) publishEach(ctx context.Context, msgs []*nats.Msg) error {
 
 // Consumer returns the processor's durable consumer. It redelivers a message
 // until it is acknowledged, without limit.
-func (q *Queue) Consumer(ctx context.Context) (jetstream.Consumer, error) {
-	c, err := q.events.CreateOrUpdateConsumer(ctx, jetstream.ConsumerConfig{
-		Durable:       "processor",
-		AckPolicy:     jetstream.AckExplicitPolicy,
-		AckWait:       AckWait,
-		MaxDeliver:    -1,
-		MaxAckPending: maxAckPending,
-	})
+func (q *Queue) Consumer() jetstream.Consumer { return q.consumer }
+
+// Trim deletes the events that the processor has finished, up to the first one
+// that it hasn't. Until then they count towards the size limit, so call it
+// regularly, even when no events arrive: a full queue refuses the event that
+// would otherwise trigger the next call. Not safe for concurrent use.
+func (q *Queue) Trim(ctx context.Context) error {
+	info, err := q.consumer.Info(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("create consumer: %w", err)
+		return fmt.Errorf("read the consumer's progress: %w", err)
 	}
-	return c, nil
+	// Every event up to the floor is acknowledged.
+	floor := info.AckFloor.Stream
+	if floor == q.trimmed {
+		return nil
+	}
+	if err := q.events.Purge(ctx, jetstream.WithPurgeSequence(floor+1)); err != nil {
+		return fmt.Errorf("delete finished events: %w", err)
+	}
+	q.trimmed = floor
+	return nil
 }
 
 // DeadLetter moves a message that can never be processed to the dead-letter
@@ -193,11 +216,11 @@ func (q *Queue) DeadLetter(ctx context.Context, m jetstream.Msg, reason string) 
 
 // Pending returns how many events aren't in ClickHouse yet.
 func (q *Queue) Pending(ctx context.Context) (uint64, error) {
-	info, err := q.events.Info(ctx)
+	info, err := q.consumer.Info(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return info.State.Msgs, nil
+	return info.NumPending + uint64(max(0, info.NumAckPending)), nil
 }
 
 // subjectToken makes a source type safe to use in a subject. Characters outside
