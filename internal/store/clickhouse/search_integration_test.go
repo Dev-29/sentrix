@@ -166,8 +166,8 @@ func TestReaderCanOnlyRead(t *testing.T) {
 
 	for _, tc := range [][2]string{{"a b", "a long enough password"}, {"x IDENTIFIED BY 'y'", "a long enough password"}, {"", "a long enough password"}, {"x", "short"}} {
 		admin := clickhouse.OpenDB(cfg.ClickHouse)
-		if err := clickhouse.CreateReader(t.Context(), admin, tc[0], tc[1]); err == nil {
-			t.Errorf("created a user named %q with password %q", tc[0], tc[1])
+		if err := clickhouse.CreateReader(t.Context(), admin, tc[0], tc[1]); err == nil || !strings.HasPrefix(err.Error(), "clickhouse.api_") {
+			t.Errorf("a user named %q with password %q got as far as the database: %v", tc[0], tc[1], err)
 		}
 		admin.Close()
 	}

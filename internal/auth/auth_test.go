@@ -26,6 +26,16 @@ func TestPasswords(t *testing.T) {
 	}
 }
 
+// Whoever finds the password behind the decoy still isn't a user.
+func TestDecoyIsNobodysPassword(t *testing.T) {
+	old := decoy
+	defer func() { decoy = old }()
+	decoy = HashPassword("correct horse battery")
+	if CheckPassword("", "correct horse battery") {
+		t.Error("a user without a password can log in")
+	}
+}
+
 // The answer for an unknown user must not come sooner.
 func TestUnknownUserTakesAsLong(t *testing.T) {
 	hash := HashPassword("correct horse battery")

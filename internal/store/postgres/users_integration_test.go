@@ -92,6 +92,9 @@ func TestUsersAndSessions(t *testing.T) {
 	if c := find(); !c.HasTOTP || string(c.TOTPSecret) != "secret" || c.NewTOTPSecret != nil || !c.Ready() {
 		t.Errorf("after the first code: %+v", c)
 	}
+	if again, err := users.UseStep(ctx, alice.ID, 100); again || err != nil {
+		t.Errorf("the first code works again: %v, %v", again, err)
+	}
 	var used atomic.Int32
 	var wg sync.WaitGroup
 	for range 5 {
@@ -116,8 +119,12 @@ func TestUsersAndSessions(t *testing.T) {
 	}
 	age("last_used_at", postgres.SessionIdle-time.Minute)
 	valid("almost idle for too long", one, true)
+	var fresh bool
+	if err := db.QueryRowContext(ctx, `SELECT bool_and(last_used_at > now() - interval '1 minute') FROM sessions`).Scan(&fresh); err != nil || !fresh {
+		t.Errorf("a request doesn't keep the session alive: %v", err)
+	}
 	age("created_at", postgres.SessionLength-time.Minute)
-	valid("the request before kept it alive", one, true)
+	valid("almost too old", one, true)
 	age("last_used_at", postgres.SessionIdle+time.Minute)
 	valid("idle for too long", one, false)
 	age("last_used_at", 0)
@@ -135,12 +142,14 @@ func TestUsersAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	valid("a disabled user", one, false)
+	before := one
 	one = start()
 	valid("a session of a disabled user", one, false)
 	if err := users.SetDisabled(ctx, "alice", false); err != nil {
 		t.Fatal(err)
 	}
 	valid("enabled again", one, true)
+	valid("a session from before the user was disabled", before, false)
 	if err := users.Reset(ctx, "alice", "h4"); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +188,12 @@ func TestAuditLog(t *testing.T) {
 	add("192.0.2.2", postgres.ActionLogin, "alice", postgres.ResultWrongCode)
 	add("192.0.2.1", postgres.ActionLogin, "alice", "") // still running
 	add("192.0.2.1", "search", "alice", "failed: x")
+	add("192.0.2.1", postgres.ActionLogin, "alice", "refused: too many failed logins")
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO audit_log (at, actor, address, action, target, result)
+		VALUES (now() - interval '61 seconds', 'alice', '192.0.2.1', 'login', 'alice', 'failed: wrong password')`); err != nil {
+		t.Fatal(err)
+	}
 	add("2001:db8::1", postgres.ActionLogin, "bob", "failed: wrong password")
 	add("2001:db8::ffff:1", postgres.ActionLogin, "bob", "failed: wrong password")
 
@@ -198,9 +213,13 @@ func TestAuditLog(t *testing.T) {
 	if err != nil || len(entries) != 3 || entries[0].Target != "bob" || entries[0].Detail != "zero \ufffd \ufffd" || entries[0].Address.String() != "2001:db8::ffff:1" {
 		t.Fatalf("entries %+v, %v", entries, err)
 	}
-	entries, err = audit.Entries(ctx, entries[2].ID, "alice", postgres.ActionLogin, 100)
-	if err != nil || len(entries) != 5 || entries[4].ID != first || entries[4].Address.String() != "192.0.2.1" || entries[0].Result != postgres.AuditStarted {
+	entries, err = audit.Entries(ctx, entries[1].ID, "alice", postgres.ActionLogin, 100)
+	if err != nil || len(entries) != 7 || entries[6].ID != first || entries[6].Address.String() != "192.0.2.1" || entries[2].Result != postgres.AuditStarted {
 		t.Errorf("entries %+v, %v", entries, err)
+	}
+
+	if older, err := audit.Entries(ctx, first, "", "", 100); err != nil || len(older) != 0 {
+		t.Errorf("before the first entry: %+v, %v", older, err)
 	}
 
 	// The past stays as it is.

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
+
 	"sentrix/internal/schema"
 )
 
@@ -47,6 +49,16 @@ func TestNetworkBounds(t *testing.T) {
 		first, last, err := network(Condition{Op: InNetwork, Field: ip, Value: network_})
 		if got := first + " " + last; err != nil || got != want {
 			t.Errorf("%s: %s, %v; want %s", network_, got, err, want)
+		}
+	}
+}
+
+// ClickHouse can quote the query in an error, and that has the password's hash.
+func TestErrorsDontShowTheHash(t *testing.T) {
+	for _, code := range []int32{62, codeAccessDenied} {
+		err := withoutQuery(&clickhouse.Exception{Code: code, Message: "in the query CREATE USER x IDENTIFIED WITH sha256_hash BY 'abc123'"})
+		if strings.Contains(err.Error(), "abc123") {
+			t.Errorf("error %d: %v", code, err)
 		}
 	}
 }

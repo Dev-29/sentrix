@@ -640,7 +640,11 @@ func TestChanges(t *testing.T) {
 		Notes       []noteAnswer `json:"notes"`
 	}
 	ana.want(200, "GET", "/api/alerts/"+number, nil).read(t, &shown)
-	if shown.Status != "closed" || shown.CloseReason != "benign" || len(shown.Notes) != 3 || shown.Notes[0].Author != "ana" || shown.Notes[1].Text != "looks <b>odd</b>" || shown.Notes[2].Text != "closed as benign: a test" {
+	authors := ""
+	for _, n := range shown.Notes {
+		authors += n.Author + " "
+	}
+	if shown.Status != "closed" || shown.CloseReason != "benign" || authors != "ana ana ana " || shown.Notes[1].Text != "looks <b>odd</b>" || shown.Notes[2].Text != "closed as benign: a test" {
 		t.Errorf("the alert: %+v", shown)
 	}
 
@@ -960,7 +964,7 @@ func TestAlertPages(t *testing.T) {
 				ids = append(ids, a.ID)
 				seen[a.ID] = true
 			}
-			if next = list.Next; next == "" {
+			if next = list.Next; next == "" || len(ids) > 1000 {
 				break
 			}
 		}
@@ -1004,7 +1008,7 @@ func TestSearch(t *testing.T) {
 		if !page.SearchedTo.IsZero() {
 			t.Error("the search didn't finish")
 		}
-		if r.After = page.Next; page.Next == "" {
+		if r.After = page.Next; page.Next == "" || len(ids) > 1000 {
 			break
 		}
 	}
@@ -1029,7 +1033,7 @@ func TestSearch(t *testing.T) {
 			var page result
 			viewer.want(200, "POST", "/api/search", r).read(t, &page)
 			n += len(page.Events)
-			if r.After = page.Next; page.Next == "" {
+			if r.After = page.Next; page.Next == "" || n > c.want {
 				break
 			}
 		}

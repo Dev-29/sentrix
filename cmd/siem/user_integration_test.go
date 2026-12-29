@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"log/slog"
 	"os"
 	"os/user"
@@ -134,4 +135,13 @@ func TestCommandsAreAudited(t *testing.T) {
 		t.Fatalf("exit code %d", code)
 	}
 	audited("agent.token", "", "5m0s", "done")
+
+	// What can't be recorded doesn't happen.
+	if _, err := db.ExecContext(t.Context(), `ALTER TABLE audit_log RENAME TO gone`); err != nil {
+		t.Fatal(err)
+	}
+	run(1, "admin", "user", "create", "zoe", "--role", "admin")
+	if _, err := users.Find(t.Context(), "zoe"); !errors.Is(err, postgres.ErrNoUser) {
+		t.Errorf("a user was created without a trace: %v", err)
+	}
 }
