@@ -1019,6 +1019,47 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// A search over 30 days that hits a limit returns what it has found and where it
+// stopped, or says what to do.
+func TestMonthBeyondTheLimits(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.user("viewer", postgres.RoleViewer)
+	viewer := s.session("viewer")
+	now := time.Now().UTC().Truncate(time.Second)
+	s.must(s.events.Insert(t.Context(), []schema.Event{testEvent("recent", now.Add(-time.Minute), nil)}))
+	db := clickhouse.OpenDB(s.cfg.ClickHouse)
+	defer db.Close()
+	for _, query := range []string{
+		`INSERT INTO events (event_id, timestamp, host_name) SELECT toString(number), now64(3) - INTERVAL 2 DAY + INTERVAL number MILLISECOND, 'h' FROM numbers(200000)`,
+		`ALTER USER ` + s.cfg.ClickHouse.APIUser + ` SETTINGS readonly = 1, max_rows_to_read = 50000`,
+	} {
+		_, err := db.ExecContext(t.Context(), query)
+		s.must(err)
+	}
+	month := searchRequest{From: now.Add(-30 * 24 * time.Hour), To: now}
+	var page struct {
+		Events     []eventAnswer `json:"events"`
+		Next       string        `json:"next"`
+		SearchedTo time.Time     `json:"searched_to"`
+	}
+	viewer.want(200, "POST", "/api/search", month).read(t, &page)
+	if len(page.Events) != 1 || page.Next == "" || page.SearchedTo.Before(now.Add(-49*time.Hour)) || page.SearchedTo.After(now.Add(-24*time.Hour)) {
+		t.Errorf("%d events, searched to %v", len(page.Events), page.SearchedTo)
+	}
+	month.After = page.Next
+	for _, path := range []string{"/api/search", "/api/search/csv"} {
+		if a := viewer.want(422, "POST", path, month); !strings.Contains(a.body, "this search has to read too much: choose a shorter time range, or add a filter") {
+			t.Errorf("%s: %s", path, a.body)
+		}
+	}
+	// The export keeps what it has, and says that it isn't everything.
+	month.After = ""
+	if a := viewer.want(200, "POST", "/api/search/csv", month); strings.Count(a.body, "\n") != 2 || a.header.Get("Export-Complete") != "false" {
+		t.Errorf("export: %.300q, complete: %s", a.body, a.header.Get("Export-Complete"))
+	}
+}
+
 func TestExportStopsAtItsLimit(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
