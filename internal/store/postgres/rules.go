@@ -115,15 +115,30 @@ func (d *Detections) SetRuleEnabled(ctx context.Context, id string, enabled bool
 
 // Rules returns all rules, ordered by title.
 func (d *Detections) Rules(ctx context.Context) ([]Rule, error) {
-	return readAll(ctx, d.db, `
-		SELECT rule_id, format, title, level, source, enabled, checkpoint, last_run_at, last_error
-		FROM rules JOIN rule_state USING (rule_id) ORDER BY title, rule_id`,
-		func(rows *sql.Rows, r *Rule) error {
-			var lastRun sql.Null[time.Time]
-			err := rows.Scan(&r.ID, &r.Format, &r.Title, &r.Level, &r.Source, &r.Enabled, &r.Checkpoint, &lastRun, &r.LastError)
-			r.LastRunAt = lastRun.V
-			return err
-		})
+	return readAll(ctx, d.db, selectRules+`ORDER BY title, rule_id`, scanRule)
+}
+
+// Rule returns one rule, or ErrNoRule.
+func (d *Detections) Rule(ctx context.Context, id string) (Rule, error) {
+	found, err := readAll(ctx, d.db, selectRules+`WHERE rule_id::text = $1`, scanRule, storable(id))
+	if err != nil {
+		return Rule{}, err
+	}
+	if len(found) == 0 {
+		return Rule{}, ErrNoRule
+	}
+	return found[0], nil
+}
+
+const selectRules = `
+	SELECT rule_id, format, title, level, source, enabled, checkpoint, last_run_at, last_error
+	FROM rules JOIN rule_state USING (rule_id) `
+
+func scanRule(rows *sql.Rows, r *Rule) error {
+	var lastRun sql.Null[time.Time]
+	err := rows.Scan(&r.ID, &r.Format, &r.Title, &r.Level, &r.Source, &r.Enabled, &r.Checkpoint, &lastRun, &r.LastError)
+	r.LastRunAt = lastRun.V
+	return err
 }
 
 // RecordRuleError notes why a run of the rule failed. Its checkpoint stays.

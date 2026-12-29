@@ -34,3 +34,24 @@ func (a *Agents) RecordHeartbeat(ctx context.Context, agentID string, h envelope
 	}
 	return nil
 }
+
+// Agent is what is known about one agent. Times are zero if there are none.
+type Agent struct {
+	ID, HostName, Version       string
+	BufferBytes, BufferMaxBytes int64
+	CreatedAt, LastSeenAt       time.Time
+	LastEventAt, RevokedAt      time.Time
+}
+
+// All returns all agents, ordered by host name.
+func (a *Agents) All(ctx context.Context) ([]Agent, error) {
+	return readAll(ctx, a.db, `
+		SELECT agent_id, host_name, version, buffer_bytes, buffer_max_bytes, created_at, last_seen_at, last_event_at, revoked_at
+		FROM agents ORDER BY host_name, agent_id`,
+		func(rows *sql.Rows, x *Agent) error {
+			var seen, event, revoked sql.Null[time.Time]
+			err := rows.Scan(&x.ID, &x.HostName, &x.Version, &x.BufferBytes, &x.BufferMaxBytes, &x.CreatedAt, &seen, &event, &revoked)
+			x.LastSeenAt, x.LastEventAt, x.RevokedAt = seen.V, event.V, revoked.V
+			return err
+		})
+}

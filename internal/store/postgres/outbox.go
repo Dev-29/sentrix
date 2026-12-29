@@ -66,6 +66,19 @@ func (d *Detections) SendNext(ctx context.Context, channel string, send func(Not
 	return true, nil
 }
 
+// Waiting returns how many notifications haven't been sent, how many of them have
+// failed before, and since when the oldest one waits.
+func (d *Detections) Waiting(ctx context.Context) (waiting, failing int, since time.Time, err error) {
+	var oldest sql.Null[time.Time]
+	err = d.db.QueryRowContext(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE attempts > 0), min(created_at) FROM notification_outbox WHERE sent_at IS NULL`).
+		Scan(&waiting, &failing, &oldest)
+	if err != nil {
+		return 0, 0, time.Time{}, fmt.Errorf("read outbox: %w", err)
+	}
+	return waiting, failing, oldest.V, nil
+}
+
 // Deliveries returns the state of an alert's notifications.
 func (d *Detections) Deliveries(ctx context.Context, alertID int64) ([]Delivery, error) {
 	return readAll(ctx, d.db, `

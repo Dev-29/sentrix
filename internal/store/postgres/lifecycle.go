@@ -31,7 +31,7 @@ func (d *Detections) Investigate(ctx context.Context, id int64, author string) e
 // can be empty.
 func (d *Detections) Close(ctx context.Context, id int64, reason, author, comment string) error {
 	if !slices.Contains(CloseReasons, reason) {
-		return fmt.Errorf("the reason must be one of %s", strings.Join(CloseReasons, ", "))
+		return invalid("the reason must be one of %s", strings.Join(CloseReasons, ", "))
 	}
 	text := "closed as " + strings.ReplaceAll(reason, "_", " ")
 	if comment != "" {
@@ -56,7 +56,7 @@ func (d *Detections) changeStatus(ctx context.Context, id int64, from, to Status
 		return fmt.Errorf("change alert: %w", err)
 	}
 	if status != from {
-		return fmt.Errorf("the alert is %s; only one that is %s can become %s", status, from, to)
+		return invalid("the alert is %s; only one that is %s can become %s", status, from, to)
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE alerts SET status = $2, close_reason = nullif($3, ''), updated_at = now() WHERE alert_id = $1`, id, to, reason); err != nil {
@@ -85,7 +85,7 @@ type execer interface {
 
 func addNote(ctx context.Context, db execer, id int64, author, text string) error {
 	if strings.TrimSpace(author) == "" || strings.TrimSpace(text) == "" || len(author) > maxName || len(text) > maxNote {
-		return fmt.Errorf("a note needs an author of at most %d bytes and a text of at most %d", maxName, maxNote)
+		return invalid("a note needs an author of at most %d bytes and a text of at most %d", maxName, maxNote)
 	}
 	if _, err := db.ExecContext(ctx, `
 		INSERT INTO alert_notes (alert_id, author, text) VALUES ($1, $2, $3)`, id, storable(author), storable(text)); err != nil {

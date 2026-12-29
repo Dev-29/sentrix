@@ -284,6 +284,27 @@ func (d *Detections) Alerts(ctx context.Context, limit int, statuses ...Status) 
 	return readAll(ctx, d.db, selectAlerts+`WHERE status = ANY($2) ORDER BY alert_id DESC LIMIT $1`, scanAlert, limit, statuses)
 }
 
+// AlertQuery selects alerts. Empty fields select nothing in particular.
+type AlertQuery struct {
+	Statuses []Status
+	Level    string
+	RuleID   string
+	ByRisk   bool  // highest risk score first, instead of newest first
+	After    Alert // continue after this one: only ID and RiskScore count
+	Limit    int
+}
+
+// FindAlerts returns the alerts that a query selects.
+func (d *Detections) FindAlerts(ctx context.Context, q AlertQuery) ([]Alert, error) {
+	order, after := `alert_id DESC`, `alert_id < $4 AND $5::int IS NOT NULL` // each parameter needs a use
+	if q.ByRisk {
+		order, after = `risk_score DESC, alert_id DESC`, `(risk_score, alert_id) < ($5, $4)`
+	}
+	return readAll(ctx, d.db, selectAlerts+`
+		WHERE status = ANY($1) AND ($2 = '' OR level = $2) AND ($3 = '' OR rule_id::text = $3) AND ($4 = 0 OR `+after+`)
+		ORDER BY `+order+` LIMIT $6`, scanAlert, q.Statuses, q.Level, q.RuleID, q.After.ID, q.After.RiskScore, q.Limit)
+}
+
 // Alert returns one alert, or ErrNoAlert.
 func (d *Detections) Alert(ctx context.Context, id int64) (Alert, error) {
 	return oneAlert(ctx, d.db, id)

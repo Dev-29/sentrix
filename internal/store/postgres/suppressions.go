@@ -38,11 +38,11 @@ var ErrNoSuppression = errors.New("no active suppression has this ID")
 func (d *Detections) AddSuppression(ctx context.Context, s Suppression) (id int64, err error) {
 	for _, text := range []string{s.Owner, s.Reason} {
 		if strings.TrimSpace(text) == "" || len(text) > maxNote {
-			return 0, errors.New("a suppression needs an owner and a reason")
+			return 0, invalid("a suppression needs an owner and a reason")
 		}
 	}
 	if d := time.Until(s.ExpiresAt); d <= 0 || d > MaxSuppressionTime {
-		return 0, fmt.Errorf("a suppression must end within %d days", int(MaxSuppressionTime.Hours()/24))
+		return 0, invalid("a suppression must end within %d days", int(MaxSuppressionTime.Hours()/24))
 	}
 	tx, err := d.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -65,7 +65,7 @@ func (d *Detections) AddSuppression(ctx context.Context, s Suppression) (id int6
 		return 0, fmt.Errorf("add suppression: %w", err)
 	}
 	if active >= maxSuppressions {
-		return 0, fmt.Errorf("the rule already has %d active suppressions; change the rule instead", active)
+		return 0, invalid("the rule already has %d active suppressions; change the rule instead", active)
 	}
 	if err := tx.QueryRowContext(ctx, `
 		INSERT INTO suppressions (rule_id, condition, owner, reason, expires_at) VALUES ($1, $2, $3, $4, $5) RETURNING suppression_id`,
