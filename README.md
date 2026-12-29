@@ -1,10 +1,10 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 4.** An agent
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 5.** An agent
 enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
-over mTLS to the server, which parses and enriches the lines and stores everything searchably. There are
-no detection rules or UI yet.
+over mTLS to the server, which parses and enriches the lines, stores everything searchably and raises
+alerts with detection rules. There are no notifications and no UI yet: you read alerts on the command line.
 
 ## Quick start
 
@@ -53,6 +53,30 @@ set -a; source deploy/.env; set +a
 bin/siem admin search --last 15m --field source.ip=203.0.113.9
 ```
 
+### See an alert
+
+Import the starter rules. The server uses them within a minute, for events that arrive from then on:
+
+```sh
+bin/siem admin rule import rules
+```
+
+Then write an attack to the log: 20 failed logins and a successful one.
+
+```sh
+for i in $(seq 20); do
+  echo "$(date -u '+%b %e %T') web01 sshd[811]: Failed password for root from 203.0.113.9 port 52144 ssh2"
+done >> /tmp/test-auth.log
+echo "$(date -u '+%b %e %T') web01 sshd[811]: Accepted password for root from 203.0.113.9 port 52144 ssh2" >> /tmp/test-auth.log
+```
+
+The alert appears within about a minute. Use its number to see the events behind it:
+
+```sh
+bin/siem admin alert list
+bin/siem admin alert show 1
+```
+
 `make down` stops the services and keeps their data. Run `make help` for the other targets.
 
 The services listen on `127.0.0.1` only: NATS on 14222, ClickHouse on 19000, PostgreSQL on 15432.
@@ -97,8 +121,9 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `enrichment.geoip_country_file` | `SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE` | none |
 | `enrichment.geoip_asn_file` | `SIEM_ENRICHMENT_GEOIP_ASN_FILE` | none |
 
-Each command asks only for the settings it needs. The gateway uses PostgreSQL for agents and the processor
-for enrichment lists, but events keep flowing while PostgreSQL is down. The metrics listeners have no authentication, so
+Each command asks only for the settings it needs. The gateway uses PostgreSQL for agents, the processor
+for enrichment lists and the detector for rules and alerts. Events keep flowing while PostgreSQL is down, and the
+detector catches up afterwards. The metrics listeners have no authentication, so
 keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
 
 Check an agent file with `siem-agent check-config --config agent.json`.
@@ -187,6 +212,35 @@ The server uses a new import or a changed file within a minute, for events that 
 damaged or PostgreSQL is down, it keeps the data it has. If it has none, events are stored without it.
 `enrichment_failures_total` counts both the failed loads and those events.
 
+## Detection
+
+The detector is a part of the server, next to the gateway and the processor. `siem serve --roles detector` runs it alone.
+Once a minute it runs every enabled rule on the events that have arrived, late ones included, and stores alerts in PostgreSQL.
+
+| Starter rule | Level |
+|---|---|
+| Successful login from an address on a threat list | critical |
+| SSH brute force followed by successful login | high |
+| Repeated failed su followed by success | high |
+| Logging stopped or logs deleted with sudo | high |
+| Web server delivered a sensitive file | high |
+| SSH brute force | medium |
+| Refused sudo command | medium |
+| Account or access changed with sudo | medium |
+| SQL injection attempt | medium |
+| Web scan | low |
+
+```sh
+bin/siem admin rule list            # IDs, state, last run and errors
+bin/siem admin rule disable <id>    # and enable
+bin/siem admin rule test rules/native/ssh_brute_force.yml --events test/testdata/rules/ssh_brute_force.match.ndjson
+```
+
+[docs/RULES.md](docs/RULES.md) explains how to write your own rules and which part of Sigma is supported.
+
+Watch these metrics: `rule_failures_total`, `rule_run_seconds`, `rule_matches_dropped_total` and `alerts_total`. A rule that
+fails misses nothing: it is tried again a minute later from the same place.
+
 ## Install the agent on a Linux host
 
 The agent runs under systemd as the user `siem-agent`, not as root. That user is in the group `adm`, which may
@@ -258,5 +312,9 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
 - There is no command yet that lists agents, replaces the CA or creates a gateway certificate for a real
   host name.
 - Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
+- Alerts have no status yet, can't be suppressed and aren't sent anywhere.
+- Events are deleted after 30 days, those behind an alert too. The alert stays and says how many are missing.
+- Rules can be turned off but not deleted.
+- Most rules from the public Sigma collection need changes first: see [docs/RULES.md](docs/RULES.md).
 - Threat indicators can only be IP addresses and networks. Events that were stored before an import aren't
   checked again.

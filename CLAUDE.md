@@ -51,5 +51,7 @@ make chaos             # 5 runs with random faults, 3 at once, about 3 minutes (
   own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, both with `test/stack`.
 - Parser samples and golden files are in `test/testdata/parsers`. After a wanted change, run
   `go test ./internal/processor/parsers -run TestGolden -update` and read the whole diff.
+- Every rule in `rules/` has two samples in `test/testdata/rules`: `<rule>.match.ndjson` is all evidence of
+  one alert, `<rule>.other.ndjson` causes none. The rule format is in `docs/RULES.md`.
 - Wait on conditions with a deadline, never on fixed sleeps. Every bug fix starts with a failing test.
 - Never use log values as metric labels, and never write raw log content to the SIEM's own logs.

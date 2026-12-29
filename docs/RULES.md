@@ -1,0 +1,165 @@
+# Writing detection rules
+
+A rule is a YAML file in one of two formats:
+
+- **Native rules** count events (`threshold`) or look for events that follow others (`sequence`).
+- **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
+
+A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
+that would change what the rule means. The ten rules in [rules/](../rules) are good starting points.
+
+## From file to alert
+
+```sh
+bin/siem admin rule test my_rule.yml --events sample.ndjson   # try it
+bin/siem admin rule import my_rule.yml                        # store it, or a whole folder
+bin/siem admin rule list                                      # IDs, state, last run and errors
+```
+
+- An import adds new rules and updates those with the same `id`. If one file has a mistake, nothing is imported.
+- A new rule looks at events that arrive from then on. An updated rule goes on where it was.
+- `siem admin rule disable <id>` turns a rule off. Once it is on again, it doesn't look at events from the time it was off.
+
+The detector runs each rule once a minute on the events that have arrived since the last run, so an alert usually comes within
+a minute after its last event has arrived. It compares the times in the logs, not the times of arrival. Events that arrive late,
+for example because an agent was offline, are therefore matched with the earlier ones around them.
+
+**One alert per attack.** Matches of the same rule and the same group are one alert if their times overlap. An attack that goes
+on adds events to its alert. An alert keeps up to 1,000 events per step and says if there were more.
+
+## Native rules
+
+```yaml
+id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21
+title: SSH brute force followed by successful login
+description: Many failures from one address, then a login.
+level: high
+type: sequence
+group_by: [source.ip, host.name]
+window: 5m
+steps:
+  - name: failures
+    where: { event.category: authentication, event.outcome: failure }
+    min_count: 20
+  - name: success
+    where: { event.category: authentication, event.outcome: success }
+    min_count: 1
+tags: [attack.t1110]
+```
+
+| Key | Meaning |
+|---|---|
+| `id` | a UUID that stays the same when you change the rule; `uuidgen` makes one |
+| `title` | one line, up to 256 bytes |
+| `level` | `informational`, `low`, `medium`, `high` or `critical` |
+| `description`, `tags` | optional |
+| `type` | `threshold` or `sequence` |
+| `group_by` | 1 to 5 fields. Events are counted separately for each combination of values. An event without one of them is skipped. |
+| `window` | from `1s` to `24h`; all events of a match lie within it |
+| `where`, `min_count` | for a threshold: which events count, and how many it takes |
+| `steps` | for a sequence: two steps, each with `name`, `where` and `min_count` |
+
+In a sequence, the first step's events must come before the event of the last step or have the same time, because many logs
+record only seconds. The last step's `min_count` must be 1.
+
+An event that stands for several, such as `message repeated 5 times`, counts as that many.
+
+### Conditions in `where`
+
+```yaml
+where:
+  event.category: web                            # all lines must fit
+  source.ip|cidr: [10.0.0.0/8, 192.168.0.0/16]   # one value of a list must fit
+  attributes.url.path|startswith: /admin
+```
+
+A list of such blocks means that one of them must fit. These modifiers work in both formats:
+
+| Modifier | Fits if the field |
+|---|---|
+| none | equals the value |
+| `contains`, `startswith`, `endswith` | has the text anywhere, at the start or at the end |
+| `cidr` | is an address in the network (`source.ip` and `destination.ip`) |
+
+- Text is compared without regard to upper and lower case.
+- A `*` at the start or end of a value means the same as `endswith` or `startswith`, and at both ends `contains`. Elsewhere
+  `*` and `?` are refused. Write `\*`, `\?` or `\\` for the character itself.
+- Numbers and `true` or `false` can only be compared for equality.
+- `null` and empty values are refused, because the SIEM doesn't tell a missing value from an empty one.
+
+## Fields
+
+| Fields | |
+|---|---|
+| Event | `event.category`, `event.action`, `event.outcome`, `event.count`, `event.id`, `raw`, `truncated`, `timestamp_suspect` |
+| Origin | `host.name`, `agent.id`, `source_type`, `parse_status`, `asset.criticality` |
+| Who and where | `user.name`, `source.ip`, `source.port`, `source.geo.country`, `source.asn`, `destination.ip`, `destination.port`, `threat.match` |
+| Process | `process.name`, `process.pid`, `process.executable`, `process.command_line`, `process.parent.name` |
+
+Everything else that a parser finds is an attribute. Write `attributes.` before its name, such as `attributes.url.path`:
+
+| From | Attributes |
+|---|---|
+| `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
+| `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
+| `json` | every name in the line that isn't a field above |
+| Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
+
+`siem admin search` shows the values that your own events have. A misspelt field is an error, but a misspelt attribute isn't,
+because any name is possible: test the rule.
+
+## Sigma rules
+
+A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `id` are optional in Sigma, but not here.
+
+**Rules from the public Sigma collection need changes before they work:** their fields have other names, such as
+`cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know.
+
+| `logsource` | Events |
+|---|---|
+| `product: linux`, `service: auth` | all of `linux.auth` |
+| `product: linux`, `service: sshd` or `sudo` | those of that program |
+| `category: webserver`, with or without `product: nginx` | `nginx.access` |
+
+| Part | Supported | Refused |
+|---|---|---|
+| Selections | fields with a value or a list, lists of such blocks | keywords without a field, `null` and empty values |
+| Modifiers | `contains`, `startswith`, `endswith`, `cidr`, one per field | `all`, `re`, `cased`, `gt`, `lt`, `exists`, `base64`, `windash` and all others |
+| `condition` | `and`, `or`, `not`, brackets, `1 of name_*`, `all of name_*`, `1 of them`, `all of them` | `2 of`, `\| count()` and other aggregations, a list of conditions |
+| Other | the usual descriptive keys | `timeframe`, correlation rules, filters, `taxonomy` |
+
+A selection that the condition doesn't use is refused too, unless its name starts with `_`.
+
+Matching events with the same `host.name` and `source.ip` are one alert if they are at most 5 minutes apart.
+
+## Testing a rule
+
+`siem admin rule test` runs a rule on sample events with the same queries as the detector. It needs a running ClickHouse and
+stores nothing. The sample has one event per line, either as an original log line with its `source_type`:
+
+```json
+{"source_type": "linux.auth", "host.name": "web01", "collected_at": "2026-12-29T10:00:05Z", "raw": "Dec 29 10:00:00 web01 sshd[811]: Failed password for root from 203.0.113.9 port 52144 ssh2"}
+```
+
+or with the fields themselves:
+
+```json
+{"@timestamp": "2026-12-29T10:00:00Z", "host.name": "web01", "source.ip": "203.0.113.9", "event.category": "authentication", "event.outcome": "failure"}
+```
+
+Both can be combined, for example to set `threat.match`. `collected_at` supplies the year of classic `auth.log` dates, and
+`timezone` their zone, which is UTC if it is missing. The output has one line per alert:
+
+```
+match high "SSH brute force followed by successful login" source.ip=203.0.113.9 host.name=web01 first=... last=... events=21
+21 events, 1 alerts
+```
+
+Rules in this repository have two samples in `test/testdata/rules`: `<rule>.match.ndjson`, whose lines are all part of exactly one
+alert, and `<rule>.other.ndjson`, with similar events that must not cause one. `make test-integration` checks both.
+
+## Limits
+
+A rule file can have 64 KB and 500 comparisons. One query may take 30 seconds. One search of a rule leads to at most 1,000 alerts;
+`rule_matches_dropped_total` counts the rest. A rule that fails is tried again a minute later without missing events, and
+`siem admin rule list` shows the error.

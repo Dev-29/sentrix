@@ -14,3 +14,8 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Support domains and file hashes as threat indicators, and let indicators expire.
 - Check stored events against newly imported indicators.
 - Add commands that list the imported assets and feeds.
+- Support `contains|all`, `*` inside values and Sigma's standard field names, so that more public Sigma rules work unchanged.
+- Count distinct values in a rule, such as the user names one address tries (password spraying).
+- Add a command that deletes a rule, and one that prints a stored rule.
+- Keep a copy of an alert's events, so that they outlive the 30 days in ClickHouse.
+- Warn when a rule names an attribute that no stored event has.

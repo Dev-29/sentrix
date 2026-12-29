@@ -135,3 +135,39 @@ SSD. These are short single runs, not the 10-minute load test, which is still to
 
 End to end with all of this on, two runs of 300,000 events reached 24,258 and 23,547 events per second on the laptop
 described above, the same as before.
+
+## Phase 5
+
+- **SQL finds the events, Go decides.** ClickHouse returns the events around the new ones, without duplicates, and one
+  function in Go finds the matches of every kind of rule. It is tested with 20,000 random cases against a plain
+  implementation of the definition.
+- **Matches of one rule and one group whose times overlap are one alert.** This also makes repeated runs harmless. The
+  spec's rule about one hour belongs to the alert lifecycle in Phase 6.
+- **A sequence has exactly two steps, and the last one needs one event.** Events with the same time count as before it,
+  because `auth.log` often has only seconds. More steps would need another algorithm, and no rule in the spec has them.
+- **Native rules skip events that lack a `group_by` field.** Otherwise all events without an address would be one group.
+  Sigma rules don't choose their group, so there an empty value is allowed.
+- **Sigma matches are grouped by host and source address, at most 5 minutes apart.** Sigma doesn't say what one alert is.
+- **Text is compared without case in both formats,** as Sigma requires. The queries use byte functions instead of `LIKE`:
+  its `%` doesn't match invalid UTF-8, so one bad byte would hide an attack.
+- **Rules use the SIEM's field names, and Sigma's `null` and empty values are refused.** Unknown fields, log sources,
+  keys and modifiers are errors.
+- **Rules are imported into PostgreSQL by a command,** all or none. The server doesn't read the `rules` folder, so there is one place
+  that says which rules run. A new rule starts with events that arrive from then on.
+- **A rule that is turned on again skips the time it was off.** Whoever turned it off didn't want those alerts.
+- **`siem admin rule test` needs a running ClickHouse.** It sends the sample along with the detector's own queries and stores nothing.
+  A second implementation of the conditions in Go could differ from the real one.
+- **Limits:** 1,000 events per step in an alert, which then says that there were more, and 1,000 alerts per search of a rule,
+  with a metric for the rest. After an outage a rule catches up in steps of 10 minutes and saves each one.
+- **The starter rule for plain brute force needs 50 failures,** so that the reference attack with 20 gives exactly one alert with all
+  ten rules turned on.
+- **New library:** `go.yaml.in/yaml/v4` reads the rules. It is the maintained successor of `gopkg.in/yaml.v3`.
+
+Measured on the laptop described above, with 36 million events, which is 2 hours at 5,000 per second. The number of
+CPU cores wasn't limited:
+
+| What | Time |
+|---|---|
+| One round of all ten starter rules, two runs | 2.1 s and 1.3 s |
+| The slowest rule in a round, SSH brute force | 1.9 s and 1.1 s |
+| Catching up on all 2 hours after an outage | 59 s |
