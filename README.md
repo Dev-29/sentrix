@@ -1,14 +1,16 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 6.** An agent
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 7.** An agent
 enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
-alerts with detection rules and sends them to Slack or a webhook. There is no UI yet: you handle alerts on the command line.
+alerts with detection rules and sends them to Slack or a webhook. You search and handle alerts in the browser or on the command line.
 
 ## Quick start
 
-You need Go 1.27 or later, Docker with Compose, GNU Make, OpenSSL and, for `make test`, a C compiler.
+You need Go 1.27 or later, Node.js 24 with npm, Docker with Compose, GNU Make, OpenSSL and, for `make test`, a C compiler.
+Node.js only builds the web interface, which then is a part of the `siem` binary. `make e2e` also needs Chromium: an installed one, or one from
+`npx playwright install chromium` in the directory `web`.
 
 ```sh
 make dev-secrets   # writes random local credentials to deploy/.env
@@ -18,14 +20,23 @@ make dev-certs     # creates a local CA and gateway certificate in deploy/certs
 make serve         # runs the server in the foreground
 ```
 
-In a second terminal, create a token for the agent:
+In a second terminal, create the first user. The command prints a password that works until the first login:
 
 ```sh
 set -a; source deploy/.env; set +a
+bin/siem admin user create alice --role admin
+```
+
+Open <https://127.0.0.1:8445>. The browser warns you, because it doesn't know the local CA that `make dev-certs` made. Log in,
+choose your own password and scan the QR code with an authenticator app, which admins must use.
+
+Then create a token for the agent, on the page "Agents" or with:
+
+```sh
 bin/siem admin token create --ttl 15m
 ```
 
-Then enrol the agent with it. Use the fingerprint that was printed, and paste the token when you are
+Enrol the agent with it. Use the fingerprint that was printed, and paste the token when you are
 asked for it. Set `timezone` to the zone the log's timestamps are written in:
 
 ```sh
@@ -46,7 +57,7 @@ echo "$(date -u '+%b %e %T') web01 sshd[811]: Failed password for root from 203.
 bin/siem-agent run --config /tmp/agent.json
 ```
 
-Then search for it from a third terminal. An event takes about 3 seconds to arrive.
+Then search for it on the page "Search", or from a third terminal. An event takes about 3 seconds to arrive.
 
 ```sh
 set -a; source deploy/.env; set +a
@@ -70,7 +81,7 @@ done >> /tmp/test-auth.log
 echo "$(date -u '+%b %e %T') web01 sshd[811]: Accepted password for root from 203.0.113.9 port 52144 ssh2" >> /tmp/test-auth.log
 ```
 
-The alert appears within about a minute. Use its number to see the events behind it:
+The alert appears within about a minute, on the page "Alerts" and here. Use its number to see the events behind it:
 
 ```sh
 bin/siem admin alert list
@@ -111,6 +122,8 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `clickhouse.database` | `SIEM_CLICKHOUSE_DATABASE` | |
 | `clickhouse.user` | `SIEM_CLICKHOUSE_USER` | |
 | `clickhouse.password` | `SIEM_CLICKHOUSE_PASSWORD` | |
+| `clickhouse.api_user` | `SIEM_CLICKHOUSE_API_USER` | |
+| `clickhouse.api_password` | `SIEM_CLICKHOUSE_API_PASSWORD` | |
 | `nats.url` | `SIEM_NATS_URL` | |
 | `nats.user` | `SIEM_NATS_USER` | |
 | `nats.password` | `SIEM_NATS_PASSWORD` | |
@@ -120,6 +133,9 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `gateway.key_file` | `SIEM_GATEWAY_KEY_FILE` | |
 | `gateway.client_ca_file` | `SIEM_GATEWAY_CLIENT_CA_FILE` | |
 | `gateway.client_ca_key_file` | `SIEM_GATEWAY_CLIENT_CA_KEY_FILE` | |
+| `api.addr` | `SIEM_API_ADDR` | `127.0.0.1:8445` |
+| `api.cert_file` | `SIEM_API_CERT_FILE` | |
+| `api.key_file` | `SIEM_API_KEY_FILE` | |
 | `enrichment.geoip_country_file` | `SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE` | none |
 | `enrichment.geoip_asn_file` | `SIEM_ENRICHMENT_GEOIP_ASN_FILE` | none |
 | `notify.slack_url` | `SIEM_NOTIFY_SLACK_URL` | none |
@@ -127,12 +143,69 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `notify.webhook_secret` | `SIEM_NOTIFY_WEBHOOK_SECRET` | |
 | `notify.allowed_networks` | `SIEM_NOTIFY_ALLOWED_NETWORKS` | none |
 
-Each command asks only for the settings it needs. The gateway uses PostgreSQL for agents, the processor
-for enrichment lists and the detector for rules and alerts. All three need NATS. Events keep flowing while PostgreSQL is down, and the
+Each command asks only for the settings it needs. `siem serve` runs the gateway, the processor, the detector and the API, or those
+that you name with `--roles`. The gateway uses PostgreSQL for agents, the processor
+for enrichment lists, the detector for rules and alerts and the API for users. All of them need NATS. Events keep flowing while PostgreSQL is down, and the
 detector catches up afterwards. The metrics listeners have no authentication, so
 keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
 
 Check an agent file with `siem-agent check-config --config agent.json`.
+
+## Web interface
+
+`api.addr` serves the web interface and its API, always over HTTPS. The certificate is `api.cert_file`. Locally that is the gateway's.
+To reach the interface from other computers, set `api.addr` to an address in your own network and use a certificate that their browsers trust.
+
+| Page | Shows |
+|---|---|
+| Alerts | the queue, sorted by risk score or time |
+| Alert | what matched, the evidence as a timeline, the history, and buttons to investigate and close it |
+| Search | events by time range and up to 20 filters, and an export as CSV |
+| Rules | the state and text of each rule, its last run and errors, and the suppressions |
+| Agents | state, last report, last event, buffer and version of each agent; admins create tokens and revoke agents |
+| Health | agents that stopped, waiting events and notifications, failing rules, and how much each log source sends |
+| Users, Audit log | for admins |
+
+Every value in the details of an event is a link to all events with it in the last 30 days, and so are the address, user and host of an alert. All times are in UTC. Text from logs is
+shown as it is, never as HTML. Characters that you couldn't see or that change the direction of the text are shown as codes, such as `\u{202e}`.
+
+### Users and roles
+
+| | viewer | analyst | admin |
+|---|---|---|---|
+| Read alerts, rules, agents and health, search and export | ✓ | ✓ | ✓ |
+| Investigate, close and comment alerts, add and end suppressions | | ✓ | ✓ |
+| Change rules, agents and users, read the audit log | | | ✓ |
+
+- **A new user** gets a random password, shown once, and has to choose one with at least 15 characters at the first login. Admins must also set up
+  codes from an authenticator app before they can do anything else. For others that is optional, on the page "Account".
+- **Lost password or phone.** An admin resets the user, which removes both and ends all sessions. You can't change yourself, so ask another
+  admin or use `bin/siem admin user reset alice`.
+- **People who leave.** Disable them. Users are never deleted, because alerts and the audit log mention them.
+- **Sessions** end after 12 hours, or after an hour without use. A new role or a disabled user counts from the next request.
+- **Failed logins.** After 100 failures for one user, 10 wrong codes or 20 failures from one address within 15 minutes, further attempts are refused until the
+  15 minutes have passed.
+
+`siem admin user` has the commands `create`, `list`, `role`, `reset`, `disable` and `enable`.
+
+### Search limits
+
+A search goes back in time, newest events first, and stops after 20 seconds. That is enough for all 30 days that events are kept, unless there are very many. You then see
+what it has found and how far it came, and can go on from there. If even the first step reads too much, a message says how to narrow the search.
+
+The API reads events as a ClickHouse user of its own, which `siem migrate` creates from `clickhouse.api_user` and `clickhouse.api_password`. It can only
+read, and a query is limited to 25 seconds, 2 GB of memory and a billion rows. `clickhouse.user` needs the right to create users for that.
+
+"must be" compares exactly and is the fastest. "contain", "start with" and "end with" ignore case. An export has at most 10,000 events or 50 MB. In
+the file, text that a spreadsheet could take for a formula starts with a tab.
+
+### Audit log
+
+It records logins, searches, exports and every change to alerts, rules, suppressions, users and agents: who, when, from which address and with what result. The
+entry is written before the action, and if that fails the action is refused. Changes on the command line are recorded as `cli:` and the name of the
+operating system's user. `siem` has no way to change or delete an entry, and the database refuses it too.
+
+`siem admin search` isn't recorded, because whoever can run it can also read the databases. Protect `deploy/.env` accordingly.
 
 ## Agent identity
 
@@ -259,7 +332,8 @@ bin/siem admin alert note 1 --text "the login came from the backup server"
 bin/siem admin alert close 1 --reason benign --note "expected every night"
 ```
 
-Each step is recorded with the time and your user name, or the name you give with `--by`. `alert show` prints this history. A closed
+In the web interface, the same steps are buttons on the page of the alert. Each step is recorded with the time and your user name. On the command line
+that is the name of the operating system's user, or the one you give with `--by`. `alert show` prints this history. A closed
 alert can't be opened again, and a new one has to be investigated before you can close it.
 
 **One alert per attack.** If the same rule finds more events of the same group, such as the same address and host, and they are at most
@@ -404,13 +478,16 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
   is no command to inspect or remove them yet.
 - Throughput has only been measured in short runs: about 23,000 events per second on a laptop. The
   10-minute load test is still to come. The figures are in [docs/DECISIONS.md](docs/DECISIONS.md).
-- There is no command yet that lists agents, replaces the CA or creates a gateway certificate for a real
-  host name.
+- There is no command yet that replaces the CA or creates a certificate for a real host name.
 - Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
 - Notifications have been tested with a stand-in for Slack, not with Slack itself.
 - Every new alert is one message. There is no summary yet if a hundred come at once, and no message when a health problem is over.
 - While PostgreSQL is down, no alerts can be stored, so none are sent either. The detector catches up afterwards.
-- Names in the history of an alert are what people typed. There are no user accounts yet.
+- Names given with `--by` on the command line prove nothing. The audit log also has the name of the operating system's user.
+- Behind a reverse proxy, all users seem to come from the proxy's address: in the audit log and for the limit of failed logins.
+- The secrets for the codes of authenticator apps are readable in PostgreSQL, so protect its backups like passwords.
+- The audit log is kept forever. The databases' superuser can still change it.
+- The interface is tested with Chromium only.
 - Events are deleted after 30 days, those behind an alert too. The alert stays and says how many are missing.
 - Rules can be turned off but not deleted.
 - Most rules from the public Sigma collection need changes first: see [docs/RULES.md](docs/RULES.md).

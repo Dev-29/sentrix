@@ -205,3 +205,51 @@ CPU cores wasn't limited:
 The view makes storing a batch of 5,000 events 5 to 8 ms slower, which is about 8% (medians of 400 pairs, measured twice). End to end that isn't
 visible: four runs of 300,000 events reached 10,700 to 11,100 per second, and four runs of the version before Phase 6 reached 9,700 to 11,500. Another
 program used most of the CPU at that time, so these figures can only be compared with each other and not with those of the earlier phases.
+
+## Phase 7
+
+- **The API is part of `siem serve`,** as the role `api`, so `serve` now needs a certificate for it and the ClickHouse user for searches. It only speaks HTTPS and
+  listens on `127.0.0.1:8445` by default. There is no HSTS header, because on `localhost` it would also apply to other programs.
+- **The web interface is embedded in the binary.** Building it needs Node.js, running it doesn't. Without a build of the interface the Go code still compiles, and the
+  server says how to build it.
+- **One table lists every route with its lowest role and its name in the audit log** (`internal/api/routes.go`). The multiplexer, the role check, the audit log and the
+  test all use it. The test repeats the expected roles, so that a wrong entry in the table fails.
+- **CSRF protection is `http.CrossOriginProtection`** from the standard library, together with `SameSite=Strict`. It compares the `Sec-Fetch-Site` and `Origin` headers, so no
+  token is needed.
+- **The audit entry is written before the action,** and the result afterwards, even if the browser has left. If the entry can't be written, the action is refused. Searches and
+  exports are recorded, other reads aren't. A trigger refuses to change or delete entries.
+- **The name typed at a failed login isn't stored if there is no such user,** because it could be a mistyped password.
+- **Limits for failed logins,** counted in the audit log over 15 minutes: 20 per address (/64 for IPv6), 100 per user, 10 wrong codes per user. The limit per user is high,
+  because a low one would let anyone lock out an analyst.
+- **Passwords need 15 characters and nothing else,** as NIST SP 800-63B-4 recommends for passwords that can be the only factor. Argon2id runs with 64 MiB, 3 passes and 4 lanes (RFC 9106).
+- **Others never choose a user's password.** A new or reset user gets a random one, shown once, that must be changed. Admins can do nothing else before they have set up codes.
+- **An admin can't change their own user,** so that the last admin can't lock themselves out by mistake. The command line can.
+- **Users can't be deleted, only disabled,** because alerts and the audit log mention them.
+- **TOTP secrets are readable in PostgreSQL.** The server needs them to check codes, and a key next to the database would protect little. The threat model in Phase 9 will cover this.
+- **Sessions last 12 hours, or 1 hour without use.** The role is read with every request. Only a visible page refreshes itself, so a forgotten tab in the background logs out.
+- **Analysts may add and end suppressions.** The spec gives rules to admins and alerts to analysts, and doesn't mention suppressions. They are a part of handling alerts, each needs a reason
+  and an end, and the audit log has them.
+- **A search runs in steps from the newest events backwards:** one hour, then four times as much each time. It ends when a page is full or after 20 seconds, and then
+  returns what it has with the place to continue. If even the first step is too much, it fails with a message that says how to narrow it. The database has its own limits of 25 seconds, 2 GB and
+  a billion rows, which the API's user can't change.
+- **The server opens at most 20 connections to PostgreSQL,** which accepts 100. Without a limit, 150 logins at the same time took them all, also from the gateway
+  and the detector. Now requests wait for their turn.
+- **`is` is case-sensitive, the other text comparisons aren't.** Only an exact comparison can use the indexes.
+- **Relative time ranges end one day in the future,** so that events of hosts whose clocks are ahead don't disappear.
+- **CSV exports stop at 10,000 events or 50 MB** and say so. Cells that a spreadsheet could take for a formula start with a tab, as OWASP recommends.
+- **The address in the audit log is the one that connected.** `X-Forwarded-For` is ignored, because anyone can send it. Behind a proxy all users therefore look the same.
+- **The interface has no state library and no router library.** React's text nodes are the only way in which log content reaches the page, a linter forbids the other one, and the Content Security Policy
+  (`default-src 'none'`, with Trusted Types) would stop it too. Invisible and direction-changing characters are shown as codes.
+
+Searches of 30 days through the API, with 50 million events (4.5 GB on disk) on the development laptop, where other programs were using 2 to 4 of 12 cores:
+
+| Search | Time |
+|---|---|
+| no filter | 0.15 to 0.2 s |
+| one user of 5,000 | 0.3 to 0.5 s |
+| an address with 20 events | 1.3 s, then 0.33 s |
+| an address that never came | 0.09 s |
+| an attribute that no event has | 1.1 s |
+| a network that no event is from | 1.3 s |
+| a text that no event has, which reads everything | 2.7 s |
+| export of 10,000 events | 1.8 s |

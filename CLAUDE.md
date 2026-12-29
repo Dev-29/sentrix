@@ -34,14 +34,14 @@ make up                # start NATS, ClickHouse and PostgreSQL, wait until healt
 make migrate           # apply migrations
 make serve             # run the server in the foreground
 make down              # stop services, keep data
-make build             # static binaries in bin/
+make build             # web interface, then static binaries in bin/
 make build-all         # Linux and Windows builds in dist/
 make test              # unit tests with the race detector
 make test-integration  # tests against the running services (needs make up)
 make fuzz              # fuzz every parser for 60 seconds, all at once (FUZZ_TIME=10s for less)
-make lint              # golangci-lint
-make vuln              # govulncheck
-make e2e               # real binaries on their own throwaway stack
+make lint              # golangci-lint, TypeScript and oxlint
+make vuln              # govulncheck and npm audit
+make e2e               # real binaries on their own throwaway stack, and the interface in Chromium
 make chaos             # 5 runs with random faults, 3 at once, about 3 minutes (CHAOS_RUNS=1 for one)
 ```
 
@@ -53,5 +53,7 @@ make chaos             # 5 runs with random faults, 3 at once, about 3 minutes (
   `go test ./internal/processor/parsers -run TestGolden -update` and read the whole diff.
 - Every rule in `rules/` has two samples in `test/testdata/rules`: `<rule>.match.ndjson` is all evidence of
   one alert, `<rule>.other.ndjson` causes none. The rule format is in `docs/RULES.md`.
+- API routes, their roles and audit names are only in `internal/api/routes.go`. Repeat a new one in `TestEveryRouteWithEveryRole`.
+- In `web/`, show log content with the `Text` component, never as HTML. Browser tests are in `web/test`; `SHOTS=<dir>` keeps pictures.
 - Wait on conditions with a deadline, never on fixed sleeps. Every bug fix starts with a failing test.
 - Never use log values as metric labels, and never write raw log content to the SIEM's own logs.
