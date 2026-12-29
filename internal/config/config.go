@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ type Server struct {
 	ClickHouse  ClickHouse `json:"clickhouse"`
 	NATS        NATS       `json:"nats"`
 	Gateway     Gateway    `json:"gateway"`
+	Syslog      Syslog     `json:"syslog"`
 	API         API        `json:"api"`
 	Enrichment  Enrichment `json:"enrichment"`
 	Notify      Notify     `json:"notify"`
@@ -62,6 +64,77 @@ type Gateway struct {
 	KeyFile         string `json:"key_file"`
 	ClientCAFile    string `json:"client_ca_file"`
 	ClientCAKeyFile string `json:"client_ca_key_file"`
+}
+
+// Syslog configures the listeners for devices that can't run the agent. One without
+// an address is off, and so is the one for TLS without a certificate. The sources
+// can only be set in the file.
+type Syslog struct {
+	UDPAddr  string         `json:"udp_addr"`
+	TCPAddr  string         `json:"tcp_addr"`
+	TLSAddr  string         `json:"tls_addr"`
+	CertFile string         `json:"cert_file"`
+	KeyFile  string         `json:"key_file"`
+	Sources  []SyslogSource `json:"sources"`
+}
+
+// SyslogSource says what the devices in a network send. If networks overlap, the
+// smallest one counts.
+type SyslogSource struct {
+	Network    string `json:"network"` // or a single address
+	SourceType string `json:"source_type"`
+	Timezone   string `json:"timezone"`
+	// HostName is the name of the only device in the network. Without it, the
+	// address is the name.
+	HostName string `json:"host_name"`
+}
+
+// Prefix returns the network.
+func (s SyslogSource) Prefix() (netip.Prefix, error) {
+	if ip, err := netip.ParseAddr(s.Network); err == nil {
+		return ip.Prefix(ip.BitLen())
+	}
+	p, err := netip.ParsePrefix(s.Network)
+	if err == nil && p != p.Masked() {
+		err = fmt.Errorf("the network of %s is %s", p, p.Masked())
+	}
+	return p, err
+}
+
+func (c *Syslog) check() error {
+	var errs []error
+	fail := func(i int, format string, args ...any) {
+		errs = append(errs, fmt.Errorf("syslog.sources[%d]."+format, append([]any{i}, args...)...))
+	}
+	seen := map[netip.Prefix]bool{}
+	for i, s := range c.Sources {
+		p, err := s.Prefix()
+		switch {
+		case err != nil:
+			fail(i, "network must be an address or a network such as 10.1.2.0/24: %w", err)
+		case p.Addr().Is4In6():
+			fail(i, "network must be written as an IPv4 network")
+		case seen[p]:
+			fail(i, "network is listed twice")
+		}
+		seen[p] = true
+		if !validSourceType(s.SourceType) {
+			fail(i, "source_type must look like linux.auth")
+		}
+		if !validTimezone(s.Timezone) {
+			fail(i, "timezone must be an IANA name such as Asia/Dubai or UTC")
+		}
+		if len(s.HostName) > 255 || s.HostName != "" && err == nil && !p.IsSingleIP() {
+			fail(i, "host_name is for a single address and has up to 255 bytes")
+		}
+	}
+	if len(c.Sources) > 0 && c.UDPAddr == "" && c.TCPAddr == "" && (c.TLSAddr == "" || c.CertFile == "") {
+		errs = append(errs, errors.New("syslog has sources but no listener: set udp_addr, tcp_addr or, for TLS, cert_file and key_file"))
+	}
+	if (c.CertFile == "") != (c.KeyFile == "") {
+		errs = append(errs, errors.New("syslog.cert_file and syslog.key_file belong together"))
+	}
+	return errors.Join(errs...)
 }
 
 // API configures the listener that browsers connect to.
@@ -126,6 +199,11 @@ func (c *Server) settings() []setting {
 		{"gateway.key_file", "SIEM_GATEWAY_KEY_FILE", &c.Gateway.KeyFile},
 		{"gateway.client_ca_file", "SIEM_GATEWAY_CLIENT_CA_FILE", &c.Gateway.ClientCAFile},
 		{"gateway.client_ca_key_file", "SIEM_GATEWAY_CLIENT_CA_KEY_FILE", &c.Gateway.ClientCAKeyFile},
+		{"syslog.udp_addr", "SIEM_SYSLOG_UDP_ADDR", &c.Syslog.UDPAddr},
+		{"syslog.tcp_addr", "SIEM_SYSLOG_TCP_ADDR", &c.Syslog.TCPAddr},
+		{"syslog.tls_addr", "SIEM_SYSLOG_TLS_ADDR", &c.Syslog.TLSAddr},
+		{"syslog.cert_file", "SIEM_SYSLOG_CERT_FILE", &c.Syslog.CertFile},
+		{"syslog.key_file", "SIEM_SYSLOG_KEY_FILE", &c.Syslog.KeyFile},
 		{"api.addr", "SIEM_API_ADDR", &c.API.Addr},
 		{"api.cert_file", "SIEM_API_CERT_FILE", &c.API.CertFile},
 		{"api.key_file", "SIEM_API_KEY_FILE", &c.API.KeyFile},
@@ -146,6 +224,7 @@ func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, err
 		LogLevel:    "info",
 		MetricsAddr: "127.0.0.1:9464",
 		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
+		Syslog:      Syslog{TLSAddr: "127.0.0.1:6514"},
 		API:         API{Addr: "127.0.0.1:8445"},
 	}
 	if path != "" {
@@ -158,7 +237,7 @@ func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, err
 			*s.value = v
 		}
 	}
-	return cfg, checkLevel(cfg.LogLevel)
+	return cfg, errors.Join(checkLevel(cfg.LogLevel), cfg.Syslog.check())
 }
 
 // Require returns an error naming every listed setting that is empty.
@@ -203,6 +282,13 @@ type Input struct {
 
 var sourceType = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
 
+func validSourceType(s string) bool { return len(s) <= 64 && sourceType.MatchString(s) }
+
+func validTimezone(s string) bool {
+	_, err := time.LoadLocation(s)
+	return err == nil && s != "" && s != "Local"
+}
+
 // LoadAgent builds the agent configuration from the file at path. The host name
 // defaults to the machine's own.
 func LoadAgent(path string) (Agent, error) {
@@ -246,10 +332,10 @@ func (c *Agent) check() error {
 			errs = append(errs, fmt.Errorf("inputs[%d].path is listed twice", i))
 		}
 		seen[in.Path] = true
-		if len(in.SourceType) > 64 || !sourceType.MatchString(in.SourceType) {
+		if !validSourceType(in.SourceType) {
 			errs = append(errs, fmt.Errorf("inputs[%d].source_type must look like linux.auth", i))
 		}
-		if _, err := time.LoadLocation(in.Timezone); err != nil || in.Timezone == "" || in.Timezone == "Local" {
+		if !validTimezone(in.Timezone) {
 			errs = append(errs, fmt.Errorf("inputs[%d].timezone must be an IANA name such as Asia/Dubai or UTC", i))
 		}
 	}

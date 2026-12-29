@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -38,9 +39,10 @@ func TestLoadServerEnvironmentOverridesFile(t *testing.T) {
 		Postgres:    Postgres{DSN: "postgres://env"},
 		ClickHouse:  ClickHouse{Addr: "file:9000", Database: "db", User: "u", Password: "file-secret"},
 		Gateway:     Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444"},
+		Syslog:      Syslog{TLSAddr: "127.0.0.1:6514"},
 		API:         API{Addr: "127.0.0.1:8445"},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
 	}
 	if err := cfg.Require(NeedsPostgres, NeedsClickHouse); err != nil {
@@ -68,6 +70,62 @@ func TestRequireNamesEveryMissingSetting(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "SIEM_GATEWAY_ADDR") {
 		t.Errorf("gateway.addr has a default and must not be reported: %v", err)
+	}
+}
+
+func TestLoadSyslog(t *testing.T) {
+	cfg, err := LoadServer(writeFile(t, `{"syslog": {
+		"udp_addr": "0.0.0.0:514",
+		"sources": [
+			{"network": "192.0.2.0/24", "source_type": "syslog", "timezone": "UTC"},
+			{"network": "192.0.2.7", "source_type": "linux.auth", "timezone": "Asia/Dubai", "host_name": "fw01"},
+			{"network": "2001:db8::/32", "source_type": "json", "timezone": "Europe/Berlin"}
+		]
+	}}`), env(map[string]string{"SIEM_SYSLOG_TCP_ADDR": "127.0.0.1:1514", "SIEM_SYSLOG_CERT_FILE": "/c.pem", "SIEM_SYSLOG_KEY_FILE": "/k.pem"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.Syslog
+	if s.UDPAddr != "0.0.0.0:514" || s.TCPAddr != "127.0.0.1:1514" || s.TLSAddr != "127.0.0.1:6514" || s.CertFile != "/c.pem" || s.KeyFile != "/k.pem" {
+		t.Errorf("unexpected config: %+v", s)
+	}
+	want := []string{"192.0.2.0/24", "192.0.2.7/32", "2001:db8::/32"}
+	for i, source := range s.Sources {
+		if p, err := source.Prefix(); err != nil || p.String() != want[i] {
+			t.Errorf("network %d is %s, %v; want %s", i, p, err, want[i])
+		}
+	}
+	if len(s.Sources) != len(want) || s.Sources[1].HostName != "fw01" {
+		t.Errorf("sources: %+v", s.Sources)
+	}
+}
+
+func TestLoadSyslogRejects(t *testing.T) {
+	const one = `{"network": "192.0.2.0/24", "source_type": "syslog", "timezone": "UTC"}`
+	with := func(old, replacement string) string { return strings.Replace(one, old, replacement, 1) }
+	for name, tc := range map[string]struct{ settings, want string }{
+		"no listener":            {`"sources": [` + one + `]`, "no listener"},
+		"TLS without its port":   {`"tls_addr": "", "cert_file": "c", "key_file": "k", "sources": [` + one + `]`, "no listener"},
+		"certificate alone":      {`"cert_file": "c"`, "belong together"},
+		"no network":             {`"udp_addr": ":514", "sources": [` + with("192.0.2.0/24", "") + `]`, "sources[0].network"},
+		"name as a network":      {`"udp_addr": ":514", "sources": [` + with("192.0.2.0/24", "fw01") + `]`, "sources[0].network"},
+		"address with a length":  {`"udp_addr": ":514", "sources": [` + with("192.0.2.0/24", "192.0.2.7/24") + `]`, "is 192.0.2.0/24"},
+		"IPv4 written as IPv6":   {`"udp_addr": ":514", "sources": [` + with("192.0.2.0/24", "::ffff:192.0.2.7") + `]`, "IPv4"},
+		"same network twice":     {`"udp_addr": ":514", "sources": [` + one + `,` + one + `]`, "sources[1].network is listed twice"},
+		"bad source type":        {`"udp_addr": ":514", "sources": [` + with(`"syslog"`, `"Sys Log"`) + `]`, "source_type"},
+		"no timezone":            {`"udp_addr": ":514", "sources": [` + with("UTC", "") + `]`, "timezone"},
+		"the server's timezone":  {`"udp_addr": ":514", "sources": [` + with("UTC", "Local") + `]`, "timezone"},
+		"one name for a network": {`"udp_addr": ":514", "sources": [` + with(`"UTC"`, `"UTC", "host_name": "fw"`) + `]`, "host_name"},
+		"a very long name": {`"udp_addr": ":514", "sources": [` + strings.Replace(with(`"UTC"`, `"UTC", "host_name": "`+strings.Repeat("a", 256)+`"`),
+			"192.0.2.0/24", "192.0.2.7", 1) + `]`, "host_name"},
+		"unknown key": {`"port": 514`, "port"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := LoadServer(writeFile(t, `{"syslog": {`+tc.settings+`}}`), env(nil))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want an error with %q", err, tc.want)
+			}
+		})
 	}
 }
 
