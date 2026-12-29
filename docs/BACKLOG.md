@@ -33,3 +33,8 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Encrypt the TOTP secrets with a key outside the database, or support passkeys instead.
 - Save searches, and add charts to the search page.
 - Test the web interface with Firefox and WebKit.
+- Trust the host names in messages from configured syslog relays.
+- Ask syslog senders for a client certificate, as RFC 5425 describes.
+- Give each syslog sender its own share of the memory, so that a noisy one can't cause drops for others.
+- Raise a health alert when syslog messages are dropped.
+- Parse the messages of common firewalls and switches, such as Cisco ASA and IOS with their own time formats.

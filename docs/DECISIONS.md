@@ -253,3 +253,30 @@ Searches of 30 days through the API, with 50 million events (4.5 GB on disk) on 
 | a network that no event is from | 1.3 s |
 | a text that no event has, which reads everything | 2.7 s |
 | export of 10,000 events | 1.8 s |
+
+## Phase 8: syslog
+
+- **Syslog is a role of its own,** `syslog`, and one of the default roles. Without `syslog.sources` it does nothing and says so. If it is the only role, that is an error.
+- **Events from syslog have the agent ID `syslog`.** They have no agent, and real ones have a UUID that the server chooses. The checks for silent sources and for lines that can't be
+  parsed work for them without a change.
+- **`host.name` is the configured name or the sender's address,** never the name in the message, because anyone who may send could then pose as another host. The claimed name is kept
+  in `log.syslog.hostname`. Behind a relay, all hosts therefore have the relay's name for now.
+- **The sender's address travels next to the envelope, not in it,** and becomes `log.source.address`. A message or an agent can't set that attribute.
+- **The event ID is random.** The spec asks for IDs that are the same for the same bytes in the same file, but a network message has no place that would tell a repetition from a second
+  message with the same text. The ID is made once at reception, so repeated attempts to queue it are still recognised.
+- **Memory holds what isn't in NATS yet,** at most 32 MB for each transport, so that none can block another. TCP and TLS senders wait when theirs is full, UDP drops and counts. Writing to disk first
+  would survive a crash, but neither UDP nor TCP senders would know what had arrived, so messages would be lost anyway.
+- **Plain UDP and TCP are off by default,** because anyone on the way can read and change them. TLS needs version 1.2, not 1.3 as for agents, because many devices don't have it yet.
+- **TLS senders need no certificate of their own.** The spec asks only for allowed networks, and TCP makes sure that the address is real.
+- **The first message decides how a connection separates its messages,** by length or by newline. Deciding again for every message would let a line that starts with a number swallow the ones after
+  it. A NUL also ends a message, because Python's logging module sends one instead of a newline.
+- **Limits:** 256 KB per message as for agents, the rest is cut and flagged. 1,000 connections, 100 per sender, 10 seconds for a TLS handshake.
+  In the worst case, all connections hold an unfinished message, which takes about 270 MB.
+- **The parser for a source gets the message without the syslog header.** If it doesn't understand the message, the event is stored as `partial` with what the header says, not as `failed`.
+- **Warnings about senders are logged once a minute for each reason,** because the sender decides how often they happen. The metrics count all of them, without addresses.
+- **rsyslog over TLS loses a message at each restart of the server.** Tested with rsyslog 8.2504 and 8 restarts each: with its OpenSSL and its GnuTLS driver, the first message after
+  the server closed the connection was lost and the next one sent twice. The drivers don't notice the end of the connection, even if the server announces it as TLS wants. Over plain TCP
+  nothing was lost. The README still recommends TLS, because reading and changing logs on the way is worse, and the agent before both.
+
+Measured on the development laptop, from the network into the queue, with messages of 100 bytes: 44,000 per second over one TCP connection. Over UDP, 5 seconds each at 5,000 to 40,000 per
+second arrived completely. At 80,000 per second a third was dropped, all of it counted. Behind the queue, the processor is the limit, as before.

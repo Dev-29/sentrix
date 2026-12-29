@@ -1,10 +1,10 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 7.** An agent
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, syslog.** An agent
 enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
-alerts with detection rules and sends them to Slack or a webhook. You search and handle alerts in the browser or on the command line.
+alerts with detection rules and sends them to Slack or a webhook. Other devices can send syslog. You search and handle alerts in the browser or on the command line.
 
 ## Quick start
 
@@ -133,6 +133,12 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `gateway.key_file` | `SIEM_GATEWAY_KEY_FILE` | |
 | `gateway.client_ca_file` | `SIEM_GATEWAY_CLIENT_CA_FILE` | |
 | `gateway.client_ca_key_file` | `SIEM_GATEWAY_CLIENT_CA_KEY_FILE` | |
+| `syslog.udp_addr` | `SIEM_SYSLOG_UDP_ADDR` | none |
+| `syslog.tcp_addr` | `SIEM_SYSLOG_TCP_ADDR` | none |
+| `syslog.tls_addr` | `SIEM_SYSLOG_TLS_ADDR` | `127.0.0.1:6514` |
+| `syslog.cert_file` | `SIEM_SYSLOG_CERT_FILE` | |
+| `syslog.key_file` | `SIEM_SYSLOG_KEY_FILE` | |
+| `syslog.sources` | only in the file, see [Receive syslog](#receive-syslog) | none |
 | `api.addr` | `SIEM_API_ADDR` | `127.0.0.1:8445` |
 | `api.cert_file` | `SIEM_API_CERT_FILE` | |
 | `api.key_file` | `SIEM_API_KEY_FILE` | |
@@ -143,7 +149,7 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `notify.webhook_secret` | `SIEM_NOTIFY_WEBHOOK_SECRET` | |
 | `notify.allowed_networks` | `SIEM_NOTIFY_ALLOWED_NETWORKS` | none |
 
-Each command asks only for the settings it needs. `siem serve` runs the gateway, the processor, the detector and the API, or those
+Each command asks only for the settings it needs. `siem serve` runs the gateway, the syslog receiver, the processor, the detector and the API, or those
 that you name with `--roles`. The gateway uses PostgreSQL for agents, the processor
 for enrichment lists, the detector for rules and alerts and the API for users. All of them need NATS. Events keep flowing while PostgreSQL is down, and the
 detector catches up afterwards. The metrics listeners have no authentication, so
@@ -236,6 +242,7 @@ The `source_type` of an agent's input chooses the parser:
 | `linux.auth` | `auth.log` or `secure` with classic or ISO dates: sshd, sudo, su, and PAM lines of any program |
 | `nginx.access` | nginx's `combined` format, the common format, and `combined` followed by `"$http_x_forwarded_for"` |
 | `json` | one JSON object per line |
+| `syslog` | the header of any syslog message, from the network or from a file such as `/var/log/syslog`: time, program, process ID, facility, severity and the structured data of RFC 5424 |
 
 Each event has a `parse_status`. The metric `processor_events_total` counts them:
 
@@ -256,6 +263,64 @@ Good to know when you search or write rules:
 - **JSON.** Names of the SIEM's own schema, such as `user.name` or `{"source": {"ip": ...}}`, fill those fields.
   The time comes from `@timestamp`, `timestamp`, `time` or `ts`. Everything else becomes an attribute, up to
   200 per event. A line can't set what the SIEM decides, such as `agent.id` or `threat.match`.
+
+## Receive syslog
+
+Firewalls, switches and other devices that can't run the agent can send syslog. Say in a configuration file who may send what:
+
+```json
+{
+  "syslog": {
+    "udp_addr": "192.0.2.10:514",
+    "tls_addr": "192.0.2.10:6514",
+    "sources": [
+      {"network": "10.1.2.1", "source_type": "syslog", "timezone": "Asia/Dubai", "host_name": "fw01"},
+      {"network": "10.1.3.0/24", "source_type": "linux.auth", "timezone": "UTC"}
+    ]
+  }
+}
+```
+
+Start the server with `siem serve --config siem.json`, or locally with `make serve CONFIG=siem.json`.
+
+- **`network`** is an address or a network. Anything from elsewhere is dropped, and if networks overlap, the smallest one counts. The address is the
+  one that really sent the packet, so behind a relay or NAT that is the relay's.
+- **`source_type`** is one of the [log formats](#log-formats). The parser gets the message without the syslog header, so `json` or `nginx.access` works
+  too. `syslog` reads only the header.
+- **`timezone`** is used for times without a zone, which most devices send.
+- **`host_name`** becomes `host.name` and is only for a single address. Without it, that is the sender's address. The name that the message
+  claims is in the attribute `log.syslog.hostname`, and the address in `log.source.address`.
+
+UDP and plain TCP are off until you set `udp_addr` or `tcp_addr`. TLS is on once there is a certificate in `cert_file`. RFC 3164 and RFC 5424 are
+both understood, and over TCP both ways to separate messages: a length before each one, or a newline after it.
+
+Prefer TLS, then TCP. A Linux host should run the agent if it can. If not, this sends its logins with rsyslog. It needs the package
+`rsyslog-openssl`, and the CA's certificate as `/etc/ssl/siem-ca.pem`:
+
+```
+# /etc/rsyslog.d/90-siem.conf
+auth,authpriv.* action(type="omfwd" protocol="tcp" target="siem.example" port="6514"
+  TCP_Framing="octet-counted" template="RSYSLOG_SyslogProtocol23Format"
+  StreamDriver="ossl" StreamDriverMode="1" StreamDriver.CAFile="/etc/ssl/siem-ca.pem"
+  StreamDriverAuthMode="x509/name" StreamDriverPermittedPeers="siem.example"
+  queue.type="LinkedList" queue.filename="siem" queue.saveOnShutdown="on" action.resumeRetryCount="-1")
+```
+
+### What syslog can't promise
+
+- **There are no acknowledgements.** The server keeps messages in memory until the queue has them, usually for a fraction of a second. If it is killed, or if
+  the queue is down when it stops, they are lost. An agent loses nothing in these cases.
+- **UDP drops.** If the queue is down or too slow, 32 MB are kept in memory and the rest is dropped. TCP and TLS senders have to wait instead.
+  The kernel drops too if a burst is larger than its buffer. The server asks for 8 MB, but gets no more than `net.core.rmem_max`, so set
+  `sysctl net.core.rmem_max=8388608`. `syslog_dropped_total` counts both on Linux.
+- **UDP senders can be forged.** Anyone in your network can send a packet with the address of the firewall. Over TCP and TLS that isn't possible, but TLS
+  senders don't need a certificate either.
+- **A restart of the server can lose or repeat messages.** When the connection ends, a sender can't know what has arrived. rsyslog 8.2504 lost one message
+  at each restart over TLS and sent another one twice, but lost nothing over plain TCP. A repeated message is stored as a new event.
+
+A port below 1024 needs root or the capability `CAP_NET_BIND_SERVICE`. If the devices let you choose, use a higher one.
+
+Watch `syslog_events_total`, `syslog_dropped_total`, `syslog_truncated_total`, `syslog_connections_refused_total` and `syslog_buffer_bytes`.
 
 ## Enrichment
 
@@ -456,8 +521,8 @@ must listen on an address they can reach.
 
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
-one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. At the same time it stops ClickHouse
-or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. A third test kills an agent
+one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. At the same time it kills NATS and ClickHouse while a device sends
+syslog over TCP, and stops ClickHouse or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. Another test kills an agent
 while Slack is down, and checks that the health alert comes within 2 minutes and is sent later. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
 `CHAOS_SEED` and `CHAOS_LINES` change that.
 
@@ -480,6 +545,8 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
   10-minute load test is still to come. The figures are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - There is no command yet that replaces the CA or creates a certificate for a real host name.
 - Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
+- Syslog has been tested with rsyslog, `logger` and Python, not with real firewalls or switches. Many of them send variants of their own, which are stored as `partial`
+  with the time of arrival.
 - Notifications have been tested with a stand-in for Slack, not with Slack itself.
 - Every new alert is one message. There is no summary yet if a hundred come at once, and no message when a health problem is over.
 - While PostgreSQL is down, no alerts can be stored, so none are sent either. The detector catches up afterwards.
