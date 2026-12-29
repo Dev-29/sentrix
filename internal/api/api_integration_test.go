@@ -22,6 +22,9 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
 	"sentrix/internal/auth"
 	"sentrix/internal/config"
 	"sentrix/internal/envelope"
@@ -481,17 +484,30 @@ func TestTooManyFailedLogins(t *testing.T) {
 	if after := s.audit(1)[0].ID; after != before {
 		t.Error("the refused login is in the audit log")
 	}
+	// Other tests count too, so there can be more.
+	for _, c := range []struct {
+		metric prometheus.Collector
+		want   float64
+	}{
+		{loginsTotal.WithLabelValues("ok"), 2}, {loginsTotal.WithLabelValues("failed"), maxAddressFailures}, {loginsTotal.WithLabelValues("refused"), 3},
+		{requestsTotal.WithLabelValues("POST /api/login", "429"), 3},
+	} {
+		if got := testutil.ToFloat64(c.metric); got < c.want {
+			t.Errorf("a metric is %v, want at least %v", got, c.want)
+		}
+	}
 	// The limits also apply to someone with an open session who guesses the password.
 	if got := s.session("other").do("POST", "/api/account/password", map[string]string{"current": testPassword, "new": "another long password"}).status; got != 429 {
 		t.Errorf("change the password: %d, want 429", got)
 	}
 }
 
-// Many attempts at the same time don't get past the limit.
+// Many attempts at the same time don't get past the limit, and don't use up the
+// connections of the database.
 func TestFailedLoginsAtTheSameTime(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
-	const attempts = 60
+	const attempts = 150 // more than the connections that PostgreSQL accepts
 	results := make(chan int, attempts)
 	for range attempts {
 		go func() {
@@ -685,6 +701,9 @@ func TestChanges(t *testing.T) {
 		t.Errorf("token: %+v", enrolment)
 	}
 	s.must(s.o.Agents.Enrol(ctx, enrolment.Token, otherID))
+	for _, minutes := range []int{-1, 0, 24*60 + 1} {
+		boss.want(400, "POST", "/api/agents/tokens", map[string]int{"minutes": minutes})
+	}
 	agents := func() string {
 		t.Helper()
 		var list struct {
@@ -791,6 +810,42 @@ func TestChanges(t *testing.T) {
 	if len(page.Entries) == 0 || page.Entries[0].Actor != "boss" {
 		t.Errorf("second page: %+v", page)
 	}
+}
+
+// The audit log has a result also if the browser leaves while something happens.
+func TestResultAfterTheBrowserLeft(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.user("ana", postgres.RoleAnalyst)
+	s.rule(testRule, "Test")
+	a := s.alert(testEvent("e1", time.Now(), nil))
+	tx, err := s.db.BeginTx(t.Context(), nil)
+	s.must(err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(t.Context(), `SELECT 1 FROM alerts WHERE alert_id = $1 FOR UPDATE`, a.ID)
+	s.must(err)
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/alerts/%d/investigate", s.server.URL, a.ID), nil)
+	s.must(err)
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: s.session("ana").token})
+	left := make(chan error, 1)
+	go func() {
+		resp, err := s.server.Client().Do(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+		left <- err
+	}()
+	testenv.Eventually(t, 10*time.Second, "the request waits for the alert", func() bool {
+		entries := s.audit(1)
+		return len(entries) == 1 && entries[0].Action == "alert.investigate" && entries[0].Result == postgres.AuditStarted
+	})
+	leave()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Errorf("the request ended with %v", err)
+	}
+	testenv.Eventually(t, 10*time.Second, "the audit log has the result", func() bool { return strings.HasPrefix(s.audit(1)[0].Result, "failed") })
 }
 
 // If something can't be recorded, it doesn't happen.
@@ -982,7 +1037,9 @@ func TestSearch(t *testing.T) {
 			t.Errorf("%+v: %d events, want %d", c.filter, n, c.want)
 		}
 	}
-	for _, body := range []string{`{"from":"x"}`, `[]`, `{"unknown":1}`, ``, `{} {}`} {
+	const hour = `"from":"2026-01-01T00:00:00Z","to":"2026-01-01T01:00:00Z"`
+	viewer.want(200, "POST", "/api/search", "{"+hour+"}")
+	for _, body := range []string{`{"from":"x"}`, `[]`, "{" + hour + `,"unknown":1}`, ``, "{" + hour + `} {}`} {
 		viewer.want(400, "POST", "/api/search", body)
 	}
 	viewer.want(413, "POST", "/api/search", `{"after":"`+strings.Repeat("x", maxBody)+`"}`)
@@ -1085,6 +1142,9 @@ func TestHealthPage(t *testing.T) {
 	s.alert(testEvent("e1", time.Now(), nil)) // which clears the error
 	s.rule("22222222-2222-4222-8222-222222222222", "Broken")
 	s.must(s.o.Alerts.RecordRuleError(t.Context(), "22222222-2222-4222-8222-222222222222", "it broke"))
+	s.rule("33333333-3333-4333-8333-333333333333", "Broken, but turned off")
+	s.must(s.o.Alerts.RecordRuleError(t.Context(), "33333333-3333-4333-8333-333333333333", "it broke"))
+	s.must(s.o.Alerts.SetRuleEnabled(t.Context(), "33333333-3333-4333-8333-333333333333", false))
 	now := time.Now().UTC()
 	s.must(s.events.Insert(t.Context(), []schema.Event{testEvent("1", now, nil), testEvent("2", now, func(e *schema.Event) { e.ParseStatus = schema.ParseFailed })}))
 	type state struct {
