@@ -41,6 +41,12 @@ Commands:
   admin suppression add     Hold back alerts of a rule about events that fit a condition
   admin suppression list    List the suppressions and how many alerts they held back
   admin suppression end <n> End a suppression now
+  admin user create <name>  Add someone who can log in, and print the first password
+  admin user list           List the users
+  admin user role <name>    Change what a user may do
+  admin user reset <name>   Print a new password and remove the one-time codes
+  admin user disable <name>  End all sessions and refuse new ones
+  admin user enable <name>  Allow a disabled user to log in again
   version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
@@ -114,6 +120,18 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.listSuppressions(ctx, args)
 	case "admin suppression end":
 		return c.endSuppression(ctx, args)
+	case "admin user create":
+		return c.createUser(ctx, args)
+	case "admin user list":
+		return c.listUsers(ctx, args)
+	case "admin user role":
+		return c.setRole(ctx, args)
+	case "admin user reset":
+		return c.resetUser(ctx, args)
+	case "admin user disable":
+		return c.disableUser(ctx, args, true)
+	case "admin user enable":
+		return c.disableUser(ctx, args, false)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0

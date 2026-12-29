@@ -2,8 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"database/sql"
 	"fmt"
+	"log/slog"
 	"math"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +17,7 @@ import (
 
 	"sentrix/internal/alert/health"
 	"sentrix/internal/alert/notify"
+	"sentrix/internal/api"
 	"sentrix/internal/config"
 	"sentrix/internal/detect"
 	"sentrix/internal/gateway"
@@ -24,18 +29,20 @@ import (
 	"sentrix/internal/queue"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
+	"sentrix/web"
 )
 
 const (
 	roleGateway   = "gateway"
 	roleProcessor = "processor"
 	roleDetector  = "detector"
+	roleAPI       = "api"
 )
 
 // serve runs the chosen roles in this process until ctx is done or one fails.
 func (c cli) serve(ctx context.Context, args []string) int {
 	cmd := c.newCommand("serve")
-	roleList := cmd.flags.String("roles", "gateway,processor,detector", "comma-separated roles to run")
+	roleList := cmd.flags.String("roles", "gateway,processor,detector,api", "comma-separated roles to run")
 	backfill := cmd.flags.Bool("backfill", false, "accept event times up to 29 days old, to load historical logs")
 	if !cmd.parse(args) {
 		return 2
@@ -46,13 +53,16 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		return 2
 	}
 	runsGateway, runsProcessor := slices.Contains(roles, roleGateway), slices.Contains(roles, roleProcessor)
-	runsDetector := slices.Contains(roles, roleDetector)
+	runsDetector, runsAPI := slices.Contains(roles, roleDetector), slices.Contains(roles, roleAPI)
 	needs := [][]string{config.NeedsPostgres, config.NeedsNATS}
 	if runsGateway {
 		needs = append(needs, config.NeedsGateway)
 	}
 	if runsProcessor || runsDetector {
 		needs = append(needs, config.NeedsClickHouse)
+	}
+	if runsAPI {
+		needs = append(needs, config.NeedsAPI)
 	}
 	cfg, log, err := cmd.load(needs...)
 	if err != nil {
@@ -133,7 +143,16 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		group.Go(func() error { h.Run(ctx); return nil })
 		group.Go(func() error { sender.Run(ctx, alerts); return nil })
 	}
-	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr, "metrics_addr", cfg.MetricsAddr)
+	if runsAPI {
+		server, closeAPI, err := newAPI(cfg, db, q, log)
+		if err != nil {
+			return cmd.fail(err)
+		}
+		defer closeAPI()
+		group.Go(func() error { return httpserver.Run(ctx, server) })
+	}
+	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr,
+		"api_addr", cfg.API.Addr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {
 		log.Error("server failed", "error", err)
 		return 1
@@ -142,13 +161,34 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	return 0
 }
 
+// newAPI returns the server for browsers. It reads events as a user that can do
+// nothing else.
+func newAPI(cfg config.Server, db *sql.DB, q *queue.Queue, log *slog.Logger) (server *http.Server, closeEvents func(), err error) {
+	cert, err := tls.LoadX509KeyPair(cfg.API.CertFile, cfg.API.KeyFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the certificate for browsers: %w", err)
+	}
+	ca, err := pki.ReadCertificate(cfg.Gateway.ClientCAFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	events, err := clickhouse.OpenReader(cfg.ClickHouse)
+	if err != nil {
+		return nil, nil, err
+	}
+	return api.NewServer(cfg.API.Addr, cert, api.Options{
+		Users: postgres.NewUsers(db), Audit: postgres.NewAudit(db), Alerts: postgres.NewDetections(db), Agents: postgres.NewAgents(db),
+		Events: events, Pending: q.Pending, Fingerprint: pki.Fingerprint(ca), Interface: web.Files(), Log: log,
+	}), func() { _ = events.Close() }, nil
+}
+
 func parseRoles(list string) ([]string, error) {
 	var roles []string
 	for r := range strings.SplitSeq(list, ",") {
 		switch r {
-		case roleGateway, roleProcessor, roleDetector:
+		case roleGateway, roleProcessor, roleDetector, roleAPI:
 			roles = append(roles, r)
-		case "syslog", "api":
+		case "syslog":
 			return nil, fmt.Errorf("role %q isn't built yet", r)
 		default:
 			return nil, fmt.Errorf("unknown role %q", r)

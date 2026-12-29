@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,9 +30,10 @@ func (c cli) addSuppression(ctx context.Context, args []string) int {
 	if _, err := detect.ParseSuppression(*condition); err != nil {
 		return cmd.fail(fmt.Errorf("--condition: %w", err))
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error {
+	detail := fmt.Sprintf("%d days; %s; %s; %s", *days, *owner, *reason, *condition)
+	return cmd.change(ctx, "suppression.add", strings.ToLower(*rule), detail, func(db *sql.DB) error {
 		expires := time.Now().Add(time.Duration(min(*days, 100_000)) * 24 * time.Hour)
-		id, err := d.AddSuppression(ctx, postgres.Suppression{
+		id, err := postgres.NewDetections(db).AddSuppression(ctx, postgres.Suppression{
 			RuleID: strings.ToLower(*rule), Condition: *condition, Owner: *owner, Reason: *reason, ExpiresAt: expires,
 		})
 		if err != nil {
@@ -74,5 +77,7 @@ func (c cli) endSuppression(ctx context.Context, args []string) int {
 	if !ok {
 		return 2
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error { return d.EndSuppression(ctx, id) })
+	return cmd.change(ctx, "suppression.end", strconv.FormatInt(id, 10), "", func(db *sql.DB) error {
+		return postgres.NewDetections(db).EndSuppression(ctx, id)
+	})
 }

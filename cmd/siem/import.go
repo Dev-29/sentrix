@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"sentrix/internal/config"
 	"sentrix/internal/store/postgres"
 )
 
@@ -32,14 +32,14 @@ var feedName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 // importAssets replaces the list of rated hosts.
 func (c cli) importAssets(ctx context.Context, args []string) int {
 	cmd := c.newCommand("admin assets import")
-	return importList(ctx, cmd, args, "assets", readAssets, (*postgres.Lists).ReplaceAssets)
+	return importList(ctx, cmd, args, "assets", new(string), readAssets, (*postgres.Lists).ReplaceAssets)
 }
 
 // importThreats replaces the indicators of one feed.
 func (c cli) importThreats(ctx context.Context, args []string) int {
 	cmd := c.newCommand("admin threats import")
 	feed := cmd.flags.String("feed", "", "name of the feed (required); its earlier indicators are replaced")
-	return importList(ctx, cmd, args, "indicators", func(r io.Reader) ([]postgres.Indicator, error) {
+	return importList(ctx, cmd, args, "indicators", feed, func(r io.Reader) ([]postgres.Indicator, error) {
 		if !feedName.MatchString(*feed) {
 			return nil, errors.New("--feed must have 1 to 64 letters, digits, dots, dashes or underscores")
 		}
@@ -49,7 +49,7 @@ func (c cli) importThreats(ctx context.Context, args []string) int {
 	})
 }
 
-func importList[T any](ctx context.Context, cmd command, args []string, what string,
+func importList[T any](ctx context.Context, cmd command, args []string, what string, target *string,
 	read func(io.Reader) ([]T, error), store func(*postgres.Lists, context.Context, []T) (int64, error),
 ) int {
 	allowEmpty := cmd.flags.Bool("allow-empty", false, "accept a file without entries, which removes the earlier ones")
@@ -72,21 +72,14 @@ func importList[T any](ctx context.Context, cmd command, args []string, what str
 	if len(all) == 0 && !*allowEmpty {
 		return cmd.fail(errors.New("the file has no entries; use --allow-empty to remove the earlier ones"))
 	}
-	cfg, _, err := cmd.load(config.NeedsPostgres)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	db, err := postgres.OpenDB(cfg.Postgres.DSN)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	defer db.Close() //nolint:errcheck // nothing to flush
-	removed, err := store(postgres.NewLists(db), ctx, all)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	_, _ = fmt.Fprintf(cmd.cli.stdout, "imported %d %s in place of %d; the server uses them within a minute\n", len(all), what, removed)
-	return 0
+	return cmd.change(ctx, what+".import", *target, fmt.Sprintf("%d %s", len(all), what), func(db *sql.DB) error {
+		removed, err := store(postgres.NewLists(db), ctx, all)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(cmd.cli.stdout, "imported %d %s in place of %d; the server uses them within a minute\n", len(all), what, removed)
+		return nil
+	})
 }
 
 func readAssets(r io.Reader) ([]postgres.Asset, error) {

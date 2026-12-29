@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -33,18 +34,15 @@ func (c cli) createToken(ctx context.Context, args []string) int {
 	if err != nil {
 		return cmd.fail(err)
 	}
-	db, err := postgres.OpenDB(cfg.Postgres.DSN)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	defer db.Close() //nolint:errcheck // nothing to flush
-	token, expires, err := postgres.NewAgents(db).CreateToken(ctx, *ttl)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	_, _ = fmt.Fprintf(c.stdout, "Token:          %s\nCA fingerprint: %s\n", token, pki.Fingerprint(ca))
-	_, _ = fmt.Fprintf(c.stderr, "The token enrols one agent, until %s.\n", expires.UTC().Format(time.RFC3339))
-	return 0
+	return cmd.change(ctx, "agent.token", "", ttl.String(), func(db *sql.DB) error {
+		token, expires, err := postgres.NewAgents(db).CreateToken(ctx, *ttl)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(c.stdout, "Token:          %s\nCA fingerprint: %s\n", token, pki.Fingerprint(ca))
+		_, _ = fmt.Fprintf(c.stderr, "The token enrols one agent, until %s.\n", expires.UTC().Format(time.RFC3339))
+		return nil
+	})
 }
 
 // revokeAgent blocks an agent for good.
@@ -58,19 +56,12 @@ func (c cli) revokeAgent(ctx context.Context, args []string) int {
 		cmd.fail(errors.New("give one agent ID: siem admin agent revoke <id>"))
 		return 2
 	}
-	cfg, _, err := cmd.load(config.NeedsPostgres)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	db, err := postgres.OpenDB(cfg.Postgres.DSN)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	defer db.Close() //nolint:errcheck // nothing to flush
-	since, err := postgres.NewAgents(db).Revoke(ctx, id)
-	if err != nil {
-		return cmd.fail(err)
-	}
-	_, _ = fmt.Fprintf(c.stdout, "agent %s is revoked since %s; the gateway blocks it within 30 seconds\n", id, since.UTC().Format(time.RFC3339))
-	return 0
+	return cmd.change(ctx, "agent.revoke", id, "", func(db *sql.DB) error {
+		since, err := postgres.NewAgents(db).Revoke(ctx, id)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(c.stdout, "agent %s is revoked since %s; the gateway blocks it within 30 seconds\n", id, since.UTC().Format(time.RFC3339))
+		return nil
+	})
 }

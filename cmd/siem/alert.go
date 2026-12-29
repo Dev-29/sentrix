@@ -2,9 +2,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
-	"os/user"
 	"slices"
 	"strconv"
 	"strings"
@@ -158,7 +158,7 @@ func (c cli) investigateAlert(ctx context.Context, args []string) int {
 	if !ok {
 		return 2
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error { return d.Investigate(ctx, id, *by) })
+	return cmd.changeAlert(ctx, "alert.investigate", id, *by, "", func(d *postgres.Detections) error { return d.Investigate(ctx, id, *by) })
 }
 
 func (c cli) closeAlert(ctx context.Context, args []string) int {
@@ -174,7 +174,7 @@ func (c cli) closeAlert(ctx context.Context, args []string) int {
 		cmd.fail(fmt.Errorf("--reason must be one of %s", strings.Join(postgres.CloseReasons, ", ")))
 		return 2
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error { return d.Close(ctx, id, *reason, *by, *note) })
+	return cmd.changeAlert(ctx, "alert.close", id, *by, *reason, func(d *postgres.Detections) error { return d.Close(ctx, id, *reason, *by, *note) })
 }
 
 func (c cli) noteAlert(ctx context.Context, args []string) int {
@@ -189,16 +189,17 @@ func (c cli) noteAlert(ctx context.Context, args []string) int {
 		cmd.fail(errors.New("--text is required"))
 		return 2
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error { return d.AddNote(ctx, id, *by, *text) })
+	return cmd.changeAlert(ctx, "alert.note", id, *by, "", func(d *postgres.Detections) error { return d.AddNote(ctx, id, *by, *text) })
 }
 
-// byFlag asks who does this. There are no user accounts yet.
-func (c command) byFlag() *string {
-	name := ""
-	if u, err := user.Current(); err == nil {
-		name = u.Username
+// byFlag asks for the name that the notes of the alert show.
+func (c command) byFlag() *string { return c.flags.String("by", osUser(), "your name") }
+
+func (c command) changeAlert(ctx context.Context, action string, id int64, by, detail string, do func(*postgres.Detections) error) int {
+	if by != osUser() {
+		detail = strings.TrimSpace("as " + by + " " + detail)
 	}
-	return c.flags.String("by", name, "your name")
+	return c.change(ctx, action, strconv.FormatInt(id, 10), detail, func(db *sql.DB) error { return do(postgres.NewDetections(db)) })
 }
 
 // parseNumber reads the flags and a number.

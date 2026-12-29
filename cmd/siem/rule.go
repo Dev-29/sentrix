@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -29,8 +30,12 @@ func (c cli) importRules(ctx context.Context, args []string) int {
 	if err != nil {
 		return cmd.fail(fmt.Errorf("nothing was imported:\n%w", err))
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error {
-		added, err := d.ImportRules(ctx, rules)
+	titles := make([]string, len(rules))
+	for i, r := range rules {
+		titles[i] = r.Title
+	}
+	return cmd.change(ctx, "rule.save", "", fmt.Sprintf("%d rules: %s", len(rules), strings.Join(titles, ", ")), func(db *sql.DB) error {
+		added, err := postgres.NewDetections(db).ImportRules(ctx, rules)
 		if err != nil {
 			return err
 		}
@@ -118,20 +123,21 @@ func (c cli) listRules(ctx context.Context, args []string) int {
 
 // setRule turns one rule on or off.
 func (c cli) setRule(ctx context.Context, args []string, enabled bool) int {
-	name, done := "admin rule disable", "disabled"
+	action := "disable"
 	if enabled {
-		name, done = "admin rule enable", "enabled"
+		action = "enable"
 	}
-	cmd := c.newCommand(name)
+	cmd := c.newCommand("admin rule " + action)
 	id, ok := cmd.parseOne(args, "the ID of a rule")
 	if !ok {
 		return 2
 	}
-	return cmd.withDetections(func(d *postgres.Detections) error {
-		if err := d.SetRuleEnabled(ctx, strings.ToLower(id), enabled); err != nil {
+	id = strings.ToLower(id)
+	return cmd.change(ctx, "rule."+action, id, "", func(db *sql.DB) error {
+		if err := postgres.NewDetections(db).SetRuleEnabled(ctx, id, enabled); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(c.stdout, "%s; the detector follows within a minute\n", done)
+		_, _ = fmt.Fprintf(c.stdout, "%sd; the detector follows within a minute\n", action)
 		return nil
 	})
 }
@@ -208,6 +214,10 @@ func (c command) parseOne(args []string, what string) (string, bool) {
 
 // withDetections runs f with the stored rules and alerts.
 func (c command) withDetections(f func(*postgres.Detections) error) int {
+	return c.withDB(func(db *sql.DB) error { return f(postgres.NewDetections(db)) })
+}
+
+func (c command) withDB(f func(*sql.DB) error) int {
 	cfg, _, err := c.load(config.NeedsPostgres)
 	if err != nil {
 		return c.fail(err)
@@ -217,7 +227,7 @@ func (c command) withDetections(f func(*postgres.Detections) error) int {
 		return c.fail(err)
 	}
 	defer db.Close() //nolint:errcheck // nothing to flush
-	if err := f(postgres.NewDetections(db)); err != nil {
+	if err := f(db); err != nil {
 		return c.fail(err)
 	}
 	return 0

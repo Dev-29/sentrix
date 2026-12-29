@@ -20,9 +20,9 @@ import (
 const (
 	every        = 15 * time.Second
 	checkTimeout = 10 * time.Second
-	// agentSilence is how long an agent may be quiet. It reports every 30 seconds, so
+	// AgentSilence is how long an agent may be quiet. It reports every 30 seconds, so
 	// this is two missed heartbeats and some time to spare.
-	agentSilence = 75 * time.Second
+	AgentSilence = 75 * time.Second
 
 	lagEvents = 10_000 // more than the processor has in hand when it keeps up
 	lagTime   = 5 * time.Minute
@@ -46,7 +46,7 @@ type Monitor struct {
 
 // New returns a monitor. pending returns the number of events in the queue.
 func New(alerts *postgres.Detections, agents *postgres.Agents, events *clickhouse.Events, pending func(context.Context) (uint64, error), log *slog.Logger) *Monitor {
-	return &Monitor{alerts: alerts, agents: agents, events: events, pending: pending, log: log, every: every, settle: agentSilence}
+	return &Monitor{alerts: alerts, agents: agents, events: events, pending: pending, log: log, every: every, settle: AgentSilence}
 }
 
 type check struct {
@@ -121,7 +121,7 @@ func (m *Monitor) run(ctx context.Context, c check, worksSince time.Time) error 
 }
 
 func (m *Monitor) stoppedAgents(ctx context.Context, _ time.Time) (found []postgres.Finding, err error) {
-	stopped, err := m.agents.StoppedAgents(ctx, agentSilence)
+	stopped, err := m.agents.StoppedAgents(ctx, AgentSilence)
 	for _, a := range stopped {
 		found = append(found, postgres.Finding{
 			Group:  []postgres.GroupValue{{Field: "agent.id", Value: a.ID}, {Field: "host.name", Value: a.HostName}},
@@ -138,7 +138,7 @@ func (m *Monitor) silentSources(ctx context.Context, now time.Time) (found []pos
 		return nil, err
 	}
 	// If the agent is gone, there is an alert about that already, or it was revoked.
-	unwatched, err := m.agents.UnwatchedAgents(ctx, agentSilence)
+	unwatched, err := m.agents.UnwatchedAgents(ctx, AgentSilence)
 	for _, s := range silent {
 		if !unwatched[s.AgentID] {
 			found = append(found, postgres.Finding{Group: group(s.Source), Since: s.LastAt, Detail: "the last event came at " + stamp(s.LastAt)})
