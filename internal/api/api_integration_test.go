@@ -5,7 +5,10 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
 	"database/sql"
+	"encoding/binary"
 	"encoding/csv"
 	"encoding/json/v2"
 	"errors"
@@ -18,6 +21,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -356,30 +360,34 @@ func TestLogin(t *testing.T) {
 		Password string `json:"password"`
 		Code     string `json:"code"`
 	}
-	// A code can be used once, so the test takes them from different steps.
-	code := func(offset int) string { return codeAfter(t, secret, offset) }
-	first := code(0)
+	// A code can be used once, so the test takes them from different steps. It is only
+	// valid for half a minute, so it is made right before its first use.
+	none := func() string { return "" }
+	first := sync.OnceValue(func() string { return codeAfter(t, secret, 0) })
+	next := func() string { return codeAfter(t, secret, 1) }
 	for _, c := range []struct {
 		what   string
 		in     login
+		code   func() string
 		ok     bool
 		result string
 		actor  string
 	}{
-		{"viewer", login{Name: "viewer", Password: testPassword}, true, "done", "viewer"},
-		{"name in capitals", login{Name: "Viewer", Password: testPassword}, true, "done", "viewer"},
-		{"wrong password", login{Name: "viewer", Password: testPassword + " "}, false, "failed: wrong password", "viewer"},
-		{"no password", login{Name: "viewer"}, false, "failed: wrong password", "viewer"},
-		{"disabled", login{Name: "gone", Password: testPassword}, false, "failed: the user is disabled", "gone"},
-		{"password as name", login{Name: testPassword, Password: ""}, false, "failed: no such user", ""},
-		{"nothing", login{}, false, "failed: no such user", ""},
-		{"no code", login{Name: "admin", Password: testPassword}, false, postgres.ResultWrongCode, "admin"},
-		{"wrong code", login{Name: "admin", Password: testPassword, Code: "abcdef"}, false, postgres.ResultWrongCode, "admin"},
-		{"right code, wrong password", login{Name: "admin", Password: "x", Code: first}, false, "failed: wrong password", "admin"},
-		{"right code", login{Name: "admin", Password: testPassword, Code: first}, true, "done", "admin"},
-		{"the same code again", login{Name: "admin", Password: testPassword, Code: first}, false, postgres.ResultWrongCode, "admin"},
-		{"the next code", login{Name: "admin", Password: testPassword, Code: code(1)}, true, "done", "admin"},
+		{"viewer", login{Name: "viewer", Password: testPassword}, none, true, "done", "viewer"},
+		{"name in capitals", login{Name: "Viewer", Password: testPassword}, none, true, "done", "viewer"},
+		{"wrong password", login{Name: "viewer", Password: testPassword + " "}, none, false, "failed: wrong password", "viewer"},
+		{"no password", login{Name: "viewer"}, none, false, "failed: wrong password", "viewer"},
+		{"disabled", login{Name: "gone", Password: testPassword}, none, false, "failed: the user is disabled", "gone"},
+		{"password as name", login{Name: testPassword, Password: ""}, none, false, "failed: no such user", ""},
+		{"nothing", login{}, none, false, "failed: no such user", ""},
+		{"no code", login{Name: "admin", Password: testPassword}, none, false, postgres.ResultWrongCode, "admin"},
+		{"wrong code", login{Name: "admin", Password: testPassword}, func() string { return "abcdef" }, false, postgres.ResultWrongCode, "admin"},
+		{"right code, wrong password", login{Name: "admin", Password: "x"}, first, false, "failed: wrong password", "admin"},
+		{"right code", login{Name: "admin", Password: testPassword}, first, true, "done", "admin"},
+		{"the same code again", login{Name: "admin", Password: testPassword}, first, false, postgres.ResultWrongCode, "admin"},
+		{"the next code", login{Name: "admin", Password: testPassword}, next, true, "done", "admin"},
 	} {
+		c.in.Code = c.code()
 		a := nobody.do("POST", "/api/login", c.in)
 		if entry := s.audit(1)[0]; entry.Action != "login" || entry.Result != c.result || entry.Actor != c.actor || !entry.Address.IsLoopback() ||
 			strings.Contains(entry.Target+entry.Detail+entry.Actor, testPassword) {
@@ -420,19 +428,16 @@ func TestLogin(t *testing.T) {
 }
 
 // codeAfter returns the code of a later time step, which counts already if it is the
-// next one.
+// next one. It calculates the code as RFC 6238 says, apart from the server's own code.
 func codeAfter(t *testing.T, secret []byte, steps int) string {
 	t.Helper()
-	now := time.Now().Add(time.Duration(steps) * 30 * time.Second)
-	for code := range 1_000_000 {
-		text := fmt.Sprintf("%06d", code)
-		// Only the step in the middle, not its neighbours.
-		if step, ok := auth.CheckCode(secret, text, now); ok && step == now.Unix()/30 {
-			return text
-		}
+	mac := hmac.New(sha1.New, secret)
+	if err := binary.Write(mac, binary.BigEndian, time.Now().Unix()/30+int64(steps)); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("no code is right")
-	return ""
+	sum := mac.Sum(nil)
+	at := sum[len(sum)-1] & 0xf
+	return fmt.Sprintf("%06d", binary.BigEndian.Uint32(sum[at:at+4])&0x7fffffff%1_000_000)
 }
 
 func TestTooManyFailedLogins(t *testing.T) {
