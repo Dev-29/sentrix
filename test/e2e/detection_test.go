@@ -28,6 +28,7 @@ func TestReferenceScenario(t *testing.T) {
 		}
 		return out
 	}
+	receiver := s.Receiver(t)
 	t.Logf("siem admin rule import ../../rules\n%s", siem("admin", "rule", "import", "../../rules"))
 	s.Serve(t) // gateway and processor
 	log := filepath.Join(s.Dir, "auth.log")
@@ -94,7 +95,10 @@ func TestReferenceScenario(t *testing.T) {
 	if strings.Count(shown, "[failures] ") != 20 || strings.Count(shown, "[success] ") != 1 || !strings.Contains(shown, "21 events") {
 		t.Error("want 20 failures and 1 success as evidence")
 	}
-	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 10 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
+	if slack, webhook := len(receiver.Slack()), len(receiver.Webhook()); slack != 1 || webhook != 1 {
+		t.Errorf("%d messages to Slack and %d to the webhook, want one each", slack, webhook)
+	}
+	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 14 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
 		t.Errorf("rules:\n%s", out)
 	}
 }

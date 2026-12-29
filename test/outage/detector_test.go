@@ -1,7 +1,8 @@
 //go:build chaos
 
-// Package outage takes a database away from the detector. The tests mostly wait for
-// its next run, so they have their own package, which runs next to the chaos tests.
+// Package outage takes a database, Slack or an agent away from the detector. The
+// tests mostly wait for its next run, so they have their own package, which runs
+// next to the chaos tests.
 package outage
 
 import (
@@ -19,6 +20,7 @@ import (
 // While a database is away the detector can't run its rules. It goes on by itself
 // afterwards, and an attack that ended in the meantime still becomes one alert.
 func TestDetectorAfterOutage(t *testing.T) {
+	t.Parallel()
 	for _, service := range []string{"clickhouse", "postgres"} {
 		t.Run(service, func(t *testing.T) {
 			t.Parallel()
