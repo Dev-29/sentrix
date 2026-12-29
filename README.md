@@ -1,10 +1,10 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 5.** An agent
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 6.** An agent
 enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
-over mTLS to the server, which parses and enriches the lines, stores everything searchably and raises
-alerts with detection rules. There are no notifications and no UI yet: you read alerts on the command line.
+over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
+alerts with detection rules and sends them to Slack or a webhook. There is no UI yet: you handle alerts on the command line.
 
 ## Quick start
 
@@ -77,6 +77,8 @@ bin/siem admin alert list
 bin/siem admin alert show 1
 ```
 
+[Alerts](#alerts) explains how to work on it, and [Notifications](#notifications) how to have it sent to Slack.
+
 `make down` stops the services and keeps their data. Run `make help` for the other targets.
 
 The services listen on `127.0.0.1` only: NATS on 14222, ClickHouse on 19000, PostgreSQL on 15432.
@@ -120,9 +122,13 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `gateway.client_ca_key_file` | `SIEM_GATEWAY_CLIENT_CA_KEY_FILE` | |
 | `enrichment.geoip_country_file` | `SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE` | none |
 | `enrichment.geoip_asn_file` | `SIEM_ENRICHMENT_GEOIP_ASN_FILE` | none |
+| `notify.slack_url` | `SIEM_NOTIFY_SLACK_URL` | none |
+| `notify.webhook_url` | `SIEM_NOTIFY_WEBHOOK_URL` | none |
+| `notify.webhook_secret` | `SIEM_NOTIFY_WEBHOOK_SECRET` | |
+| `notify.allowed_networks` | `SIEM_NOTIFY_ALLOWED_NETWORKS` | none |
 
 Each command asks only for the settings it needs. The gateway uses PostgreSQL for agents, the processor
-for enrichment lists and the detector for rules and alerts. Events keep flowing while PostgreSQL is down, and the
+for enrichment lists and the detector for rules and alerts. All three need NATS. Events keep flowing while PostgreSQL is down, and the
 detector catches up afterwards. The metrics listeners have no authentication, so
 keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
 
@@ -241,6 +247,93 @@ bin/siem admin rule test rules/native/ssh_brute_force.yml --events test/testdata
 Watch these metrics: `rule_failures_total`, `rule_run_seconds`, `rule_matches_dropped_total` and `alerts_total`. A rule that
 fails misses nothing: it is tried again a minute later from the same place.
 
+## Alerts
+
+An alert is `new` until someone starts to investigate it, and ends as `closed` with one of the reasons `true_positive`,
+`false_positive` and `benign`:
+
+```sh
+bin/siem admin alert list --status open
+bin/siem admin alert investigate 1
+bin/siem admin alert note 1 --text "the login came from the backup server"
+bin/siem admin alert close 1 --reason benign --note "expected every night"
+```
+
+Each step is recorded with the time and your user name, or the name you give with `--by`. `alert show` prints this history. A closed
+alert can't be opened again, and a new one has to be investigated before you can close it.
+
+**One alert per attack.** If the same rule finds more events of the same group, such as the same address and host, and they are at most
+an hour away from an open alert, they are added to it without another notification. If the alert is closed, new events make
+a new one. Events that the rule has already seen never do.
+
+**Risk score.** It says which alert to look at first, from 0 to 100:
+
+| Points for | |
+|---|---|
+| the level of the rule | informational 10, low 25, medium 45, high 65, critical 80 |
+| the most critical host | medium 5, high 10, critical 20 |
+| an address on a threat list | 15 |
+
+### Suppressions
+
+A suppression holds back the alerts of one rule about events that you expect:
+
+```sh
+bin/siem admin suppression add --rule 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21 --condition 'source.ip: 10.0.0.5' \
+  --owner alice --reason "monthly password audit" --days 30
+bin/siem admin suppression list
+bin/siem admin suppression end 1
+```
+
+- The condition has the form of `where` in [docs/RULES.md](docs/RULES.md#conditions-in-where). It must fit **every** event of an alert. If an
+  attack mixes other events in, you get the alert.
+- What was held back is recorded as an alert with the status `suppressed`, which `siem admin alert list --status suppressed` shows.
+  It isn't sent anywhere. `alerts_suppressed_total` counts them.
+- It ends after `--days`, at most 365. Then someone has to decide again.
+
+### Health alerts
+
+The SIEM also watches itself, with four built-in rules that check every 15 seconds:
+
+| Rule | Level | Raised when |
+|---|---|---|
+| Agent stopped reporting | high | an agent that isn't revoked has sent no heartbeat for 75 seconds |
+| Log source went silent | medium | a source has sent nothing for over an hour and for over twice its longest pause in the last 7 days |
+| Many lines of a source cannot be parsed | medium | over 5% of a source's events in the last hour failed to parse, and at least 10 |
+| Events are not stored as fast as they arrive | high | at least 10,000 events have been waiting for 5 minutes and they aren't getting fewer |
+
+- Trouble that goes on stays one alert, even after you close it. `alert list` shows when it was last seen.
+- A source is judged once it has sent logs for a day. If its agent has stopped, only that is reported.
+- After a start, the first two checks wait 75 seconds, so that the agents can report first.
+- You can turn them off with `siem admin rule disable <id>`, but not suppress or replace them.
+
+If the whole server is down, nobody raises an alert. Watch `metrics_addr` from outside for that.
+
+## Notifications
+
+Each new alert is sent once to every channel you configure. For the local setup, add the settings to `deploy/.env` and restart
+`make serve`:
+
+```sh
+SIEM_NOTIFY_SLACK_URL=https://hooks.slack.com/services/...
+SIEM_NOTIFY_WEBHOOK_URL=https://alerts.example/siem
+SIEM_NOTIFY_WEBHOOK_SECRET=...   # openssl rand -base64 32
+```
+
+- **Slack** needs an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks). Anyone who knows
+  its URL can post to the channel, so keep it secret. The SIEM never logs it. Text from logs is escaped, so it can't mention anyone or fake a link.
+- **The webhook** gets a JSON body with the alert, signed as described by [Standard Webhooks](https://www.standardwebhooks.com), which has
+  libraries for many languages. The headers are `webhook-id`, `webhook-timestamp` and `webhook-signature`. Check the signature and
+  refuse old timestamps.
+- **Nothing is lost.** Notifications wait in PostgreSQL. A failed one is tried again after 5 seconds, then after twice as long each time, up to
+  5 minutes, until it is accepted. `siem admin alert show` shows failed attempts and the last error.
+- **A message can arrive twice** if the server stops just after sending it. The `webhook-id` is then the same.
+- **Targets must use HTTPS and a public address.** This is checked for every connection, after the name has been resolved. For a receiver
+  in your own network, list the network, such as `SIEM_NOTIFY_ALLOWED_NETWORKS=10.1.2.0/24`. If its certificate comes from your own CA, set
+  `SSL_CERT_FILE` to a file with that CA. Redirects aren't followed, and a proxy isn't used.
+
+`notifications_total` counts sent and failed attempts. Alert on `failed` outside of the SIEM.
+
 ## Install the agent on a Linux host
 
 The agent runs under systemd as the user `siem-agent`, not as root. That user is in the group `adm`, which may
@@ -290,7 +383,8 @@ must listen on an address they can reach.
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
 one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. At the same time it stops ClickHouse
-or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
+or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. A third test kills an agent
+while Slack is down, and checks that the health alert comes within 2 minutes and is sent later. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
 `CHAOS_SEED` and `CHAOS_LINES` change that.
 
 Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
@@ -313,7 +407,10 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
 - There is no command yet that lists agents, replaces the CA or creates a gateway certificate for a real
   host name.
 - Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
-- Alerts have no status yet, can't be suppressed and aren't sent anywhere.
+- Notifications have been tested with a stand-in for Slack, not with Slack itself.
+- Every new alert is one message. There is no summary yet if a hundred come at once, and no message when a health problem is over.
+- While PostgreSQL is down, no alerts can be stored, so none are sent either. The detector catches up afterwards.
+- Names in the history of an alert are what people typed. There are no user accounts yet.
 - Events are deleted after 30 days, those behind an alert too. The alert stays and says how many are missing.
 - Rules can be turned off but not deleted.
 - Most rules from the public Sigma collection need changes first: see [docs/RULES.md](docs/RULES.md).

@@ -171,3 +171,37 @@ CPU cores wasn't limited:
 | One round of all ten starter rules, two runs | 2.1 s and 1.3 s |
 | The slowest rule in a round, SSH brute force | 1.9 s and 1.1 s |
 | Catching up on all 2 hours after an outage | 59 s |
+
+## Phase 6
+
+- **The hour for joining an alert is measured in the time of the events,** not of the clock on the wall. Late events then join the alert they belong
+  to, also when the detector catches up after an outage. If two open alerts are near enough, the nearest one gets them.
+- **The lifecycle has no way back.** An alert goes from new to investigating to closed, and can't be reopened or skip a step. New events after
+  the closing make a new alert, which nobody can overlook. Each step is a row in `alert_notes`.
+- **Names come from `--by`, or from the user who runs the command,** until Phase 7 brings user accounts. They prove nothing.
+- **What a suppression holds back is stored as an alert with the status `suppressed`.** That is the record the spec asks for, with all events.
+  A suppression counts only if every event of the match fits: otherwise an attacker could hide behind one harmless event.
+- **Limits for suppressions:** 365 days, 50 active ones per rule and 50 comparisons each, because they make the rule's query longer. One that can't
+  be read any more is ignored and logged, which gives too many alerts instead of too few.
+- **The risk score is a sum:** 10, 25, 45, 65 or 80 for the level, up to 20 for the most critical host and 15 for a threat match, at most 100. An alert keeps
+  the level it was created with, and its score can only rise.
+- **Notifications are repeated until they are accepted,** without a limit, because giving up would lose them. They are sent at least once: after a crash between
+  sending and recording, the message comes again with the same `webhook-id`. An answer that refuses only this message (400, 413, 422) lets the others pass; any
+  other failure pauses the channel.
+- **Redirects aren't followed at all.** The spec asks for a check on redirects. A receiver that moves has to be configured anew, and a signed body never
+  goes to a place that nobody configured.
+- **Only HTTPS, and no proxy.** An alert says a lot about a network. A proxy would resolve the name itself, so the address couldn't be checked.
+- **Webhooks are signed as Standard Webhooks describes** (HMAC-SHA256 over ID, time and body), so receivers can use an existing library.
+- **Slack messages are one escaped text block,** marked `verbatim` so that Slack doesn't look for names and links itself. Invisible characters are replaced, and
+  each value is cut to 300 characters.
+- **Health checks are built-in rules.** Their alerts have the same lifecycle and notifications as others, and each check can be turned off. They can't be
+  suppressed, because they look at no events that a condition could describe.
+- **An agent counts as stopped after 75 seconds,** two missed heartbeats and some time to spare. Trouble that goes on stays one alert, even if that is closed.
+- **A materialized view counts the events of each source** in steps of five minutes, in `source_activity`. The checks would otherwise search all events every 15
+  seconds. The parse failure alert also needs at least 10 failed lines, so that one bad line in a small log isn't an alert.
+- **There is one Slack channel and one webhook,** set in the configuration and not in the database, because their URLs are secrets.
+- **The detector now needs NATS too,** to see how many events wait in the queue.
+
+The view makes storing a batch of 5,000 events 5 to 8 ms slower, which is about 8% (medians of 400 pairs, measured twice). End to end that isn't
+visible: four runs of 300,000 events reached 10,700 to 11,100 per second, and four runs of the version before Phase 6 reached 9,700 to 11,500. Another
+program used most of the CPU at that time, so these figures can only be compared with each other and not with those of the earlier phases.

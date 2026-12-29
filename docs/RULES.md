@@ -24,8 +24,11 @@ The detector runs each rule once a minute on the events that have arrived since 
 a minute after its last event has arrived. It compares the times in the logs, not the times of arrival. Events that arrive late,
 for example because an agent was offline, are therefore matched with the earlier ones around them.
 
-**One alert per attack.** Matches of the same rule and the same group are one alert if their times overlap. An attack that goes
-on adds events to its alert. An alert keeps up to 1,000 events per step and says if there were more.
+**One alert per attack.** Matches of the same rule and the same group are one alert if they are at most an hour apart and the alert is
+still open. An alert keeps up to 1,000 events per step and says if there were more.
+
+If a rule is right but some of its alerts aren't needed, for example those about your own scanner, don't change the rule: add a
+[suppression](../README.md#suppressions).
 
 ## Native rules
 
@@ -65,6 +68,8 @@ record only seconds. The last step's `min_count` must be 1.
 An event that stands for several, such as `message repeated 5 times`, counts as that many.
 
 ### Conditions in `where`
+
+The condition of a suppression has the same form, with up to 50 comparisons.
 
 ```yaml
 where:
@@ -130,7 +135,7 @@ A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `i
 
 A selection that the condition doesn't use is refused too, unless its name starts with `_`.
 
-Matching events with the same `host.name` and `source.ip` are one alert if they are at most 5 minutes apart.
+Matching events with the same `host.name` and `source.ip` are one match if they are at most 5 minutes apart.
 
 ## Testing a rule
 

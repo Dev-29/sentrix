@@ -19,3 +19,10 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Add a command that deletes a rule, and one that prints a stored rule.
 - Keep a copy of an alert's events, so that they outlive the 30 days in ClickHouse.
 - Warn when a rule names an attribute that no stored event has.
+- Choose the lowest level that a channel gets, and send to several webhooks.
+- Send one summary instead of many messages when a lot of alerts come at once, for example if the network fails and all agents go quiet.
+- Send a message when a health problem is over.
+- Add `siem admin notify test`, which sends a test message to each channel.
+- Send notifications by e-mail.
+- Close or investigate several alerts with one command.
+- Reopen a closed alert.
