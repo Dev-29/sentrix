@@ -44,6 +44,7 @@ type Stack struct {
 	repo, project              string
 	gatewayAddr, enrolmentAddr string
 	env                        map[string]string
+	serverArgs                 []string
 }
 
 // Start brings up the services, applies the migrations and enrols an agent.
@@ -58,8 +59,8 @@ func Start(t *testing.T) *Stack {
 		Dir:           t.TempDir(),
 		repo:          repo,
 		project:       "siem-e2e-" + strings.ToLower(rand.Text()[:8]),
-		gatewayAddr:   freeAddr(t),
-		enrolmentAddr: freeAddr(t),
+		gatewayAddr:   FreeAddr(t),
+		enrolmentAddr: FreeAddr(t),
 		env:           map[string]string{},
 	}
 	s.GatewayURL, s.StateDir = "https://"+s.gatewayAddr, filepath.Join(s.Dir, "agent-state")
@@ -78,7 +79,7 @@ func Start(t *testing.T) *Stack {
 		}
 	}
 	s.env["SIEM_GATEWAY_ADDR"], s.env["SIEM_GATEWAY_ENROLMENT_ADDR"] = s.gatewayAddr, s.enrolmentAddr
-	s.env["SIEM_API_ADDR"] = freeAddr(t)
+	s.env["SIEM_API_ADDR"] = FreeAddr(t)
 	s.APIURL = "https://" + s.env["SIEM_API_ADDR"]
 	s.PostgreSQL = s.env["SIEM_POSTGRES_DSN"]
 	s.ClickHouse = config.ClickHouse{
@@ -109,6 +110,16 @@ func Start(t *testing.T) *Stack {
 
 // Setenv sets an environment variable for the siem processes that start later.
 func (s *Stack) Setenv(name, value string) { s.env[name] = value }
+
+// Configure gives the servers that start later a configuration file.
+func (s *Stack) Configure(t *testing.T, content string) {
+	t.Helper()
+	path := filepath.Join(s.Dir, "siem.json")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.serverArgs = []string{"--config", path}
+}
 
 // EnrolmentURL is where new agents enrol.
 func (s *Stack) EnrolmentURL() string { return "https://" + s.enrolmentAddr }
@@ -244,8 +255,8 @@ func (s *Stack) serve(t *testing.T, roles string) *Process {
 // Role starts a server with the given roles and doesn't wait for it.
 func (s *Stack) Role(t *testing.T, roles string) *Process {
 	t.Helper()
-	metrics := freeAddr(t)
-	return s.start(t, metrics, []string{"SIEM_METRICS_ADDR=" + metrics}, "siem", "serve", "--roles="+roles)
+	metrics := FreeAddr(t)
+	return s.start(t, metrics, []string{"SIEM_METRICS_ADDR=" + metrics}, "siem", append([]string{"serve", "--roles=" + roles}, s.serverArgs...)...)
 }
 
 // Agent starts the enrolled agent, which follows one file. change can adjust its
@@ -262,7 +273,7 @@ func (s *Stack) Agent(t *testing.T, logFile, timezone string, change ...func(*co
 func (s *Stack) agentConfig(t *testing.T, logFile, timezone, stateDir string) config.Agent {
 	t.Helper()
 	return config.Agent{
-		LogLevel: "info", MetricsAddr: freeAddr(t), ServerURL: s.GatewayURL, HostName: "web01", StateDir: stateDir, BufferMaxMB: 500,
+		LogLevel: "info", MetricsAddr: FreeAddr(t), ServerURL: s.GatewayURL, HostName: "web01", StateDir: stateDir, BufferMaxMB: 500,
 		Inputs: []config.Input{{Path: logFile, SourceType: "linux.auth", Timezone: timezone}},
 	}
 }
@@ -311,8 +322,8 @@ func (p *Process) PID() int { return p.cmd.Process.Pid }
 // Exited returns a channel that is closed when the process has ended.
 func (p *Process) Exited() <-chan struct{} { return p.exited }
 
-// Metric returns the value of a metric without labels, or false if the process
-// doesn't answer.
+// Metric returns the value of a metric, or false if the process doesn't answer. If
+// the metric has labels, name includes them, such as x_total{reason="full"}.
 func (p *Process) Metric(ctx context.Context, name string) (float64, bool) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -380,9 +391,9 @@ func (l *lockedBuffer) String() string {
 
 var portsTried atomic.Int64
 
-// freeAddr returns an address to listen on later. The port is below those that the
+// FreeAddr returns an address to listen on later. The port is below those that the
 // system gives to outgoing connections, so nothing takes it by chance until then.
-func freeAddr(t *testing.T) string {
+func FreeAddr(t *testing.T) string {
 	t.Helper()
 	for range 100 {
 		// Tests in other processes start elsewhere.
@@ -398,7 +409,7 @@ func freeAddr(t *testing.T) string {
 
 func freePort(t *testing.T) string {
 	t.Helper()
-	_, port, err := net.SplitHostPort(freeAddr(t))
+	_, port, err := net.SplitHostPort(FreeAddr(t))
 	if err != nil {
 		t.Fatal(fmt.Errorf("free port: %w", err))
 	}
