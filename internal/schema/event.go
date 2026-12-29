@@ -7,9 +7,14 @@ import (
 
 // Values of Event.ParseStatus.
 const (
-	ParseOK     = "ok"
-	ParseFailed = "failed"
+	ParseOK      = "ok"
+	ParsePartial = "partial" // only part of the line was understood
+	ParseFailed  = "failed"
 )
+
+// ThreatPrefix starts the names of the attributes that describe a threat match.
+// Only the SIEM sets them.
+const ThreatPrefix = "threat."
 
 // Event is one row of the events table.
 type Event struct {

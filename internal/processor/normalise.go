@@ -16,7 +16,9 @@ const (
 // normalise combines what the parser found with what is known about the event.
 // A line that didn't parse keeps its raw text and gets the collection time.
 func normalise(rec envelope.Received, ev schema.Event, parseErr error, now time.Time, maxAge time.Duration) schema.Event {
-	ev.ParseStatus = schema.ParseOK
+	if ev.ParseStatus == "" {
+		ev.ParseStatus = schema.ParseOK
+	}
 	if parseErr != nil {
 		ev = schema.Event{ParseStatus: schema.ParseFailed}
 	}

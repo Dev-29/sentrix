@@ -1,0 +1,93 @@
+2026-12-29T06:13:31.913821+00:00 web01 sshd[698]: Server listening on 0.0.0.0 port 22.
+2026-12-29T06:13:31.913853+00:00 web01 sshd[698]: Server listening on :: port 22.
+2026-12-29T06:13:32.944086+00:00 web01 sshd-session[702]: Connection from 203.0.113.9 port 48080 on 192.0.2.10 port 22 rdomain ""
+2026-12-29T06:13:33.070148+00:00 web01 sshd-session[702]: Accepted password for alice from 203.0.113.9 port 48080 ssh2
+2026-12-29T06:13:33.072251+00:00 web01 sshd-session[702]: pam_unix(sshd:session): session opened for user alice(uid=1000) by alice(uid=0)
+2026-12-29T06:13:33.080465+00:00 web01 sshd-session[702]: pam_env(sshd:session): Unable to open env file: /etc/default/locale
+2026-12-29T06:13:33.081166+00:00 web01 sshd-session[702]: User child is on pid 710
+2026-12-29T06:13:33.083325+00:00 web01 sshd-session[710]: Starting session: command for alice from 203.0.113.9 port 48080 id 0
+2026-12-29T06:13:33.086642+00:00 web01 sshd-session[710]: Received disconnect from 203.0.113.9 port 48080:11: disconnected by user
+2026-12-29T06:13:33.086846+00:00 web01 sshd-session[710]: Disconnected from user alice 203.0.113.9 port 48080
+2026-12-29T06:13:33.087492+00:00 web01 sshd-session[702]: pam_unix(sshd:session): session closed for user alice
+2026-12-29T06:13:33.103043+00:00 web01 sshd-session[714]: Connection from 2001:db8::7 port 55312 on 2001:db8::10 port 22 rdomain ""
+2026-12-29T06:13:33.197153+00:00 web01 sshd-session[714]: Accepted password for alice from 2001:db8::7 port 55312 ssh2
+2026-12-29T06:13:33.204052+00:00 web01 sshd-session[722]: Starting session: command for alice from 2001:db8::7 port 55312 id 0
+2026-12-29T06:13:33.207511+00:00 web01 sshd-session[722]: Received disconnect from 2001:db8::7 port 55312:11: disconnected by user
+2026-12-29T06:13:33.207822+00:00 web01 sshd-session[722]: Disconnected from user alice 2001:db8::7 port 55312
+2026-12-29T06:13:33.291952+00:00 web01 sshd-session[726]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9  user=alice
+2026-12-29T06:13:35.687484+00:00 web01 sshd-session[726]: Failed password for alice from 203.0.113.9 port 48094 ssh2
+2026-12-29T06:13:37.005281+00:00 web01 sshd-session[726]: Connection closed by authenticating user alice 203.0.113.9 port 48094 [preauth]
+2026-12-29T06:13:37.006909+00:00 web01 sshd[698]: srclimit_penalise: ipv4: new 203.0.113.9/32 deferred penalty of 5 seconds for penalty: failed authentication
+2026-12-29T06:13:37.098631+00:00 web01 sshd-session[731]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9  user=root
+2026-12-29T06:13:38.974799+00:00 web01 sshd-session[731]: Failed password for root from 203.0.113.9 port 43300 ssh2
+2026-12-29T06:13:39.380676+00:00 web01 sshd-session[731]: Connection closed by authenticating user root 203.0.113.9 port 43300 [preauth]
+2026-12-29T06:13:39.452575+00:00 web01 sshd-session[736]: Invalid user admin from 203.0.113.9 port 43308
+2026-12-29T06:13:39.455823+00:00 web01 sshd-session[736]: pam_unix(sshd:auth): check pass; user unknown
+2026-12-29T06:13:39.455863+00:00 web01 sshd-session[736]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9 
+2026-12-29T06:13:41.378096+00:00 web01 sshd-session[736]: Failed password for invalid user admin from 203.0.113.9 port 43308 ssh2
+2026-12-29T06:13:43.095421+00:00 web01 sshd-session[736]: Connection closed by invalid user admin 203.0.113.9 port 43308 [preauth]
+2026-12-29T06:13:43.184952+00:00 web01 sshd-session[740]: User bob from 203.0.113.9 not allowed because listed in DenyUsers
+2026-12-29T06:13:43.212413+00:00 web01 sshd-session[740]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9  user=bob
+2026-12-29T06:13:45.295372+00:00 web01 sshd-session[740]: Failed password for invalid user bob from 203.0.113.9 port 43312 ssh2
+2026-12-29T06:13:45.510622+00:00 web01 sshd-session[740]: Connection closed by invalid user bob 203.0.113.9 port 43312 [preauth]
+2026-12-29T06:13:45.588009+00:00 web01 sshd-session[745]: Invalid user x from 198.51.100.1 port 22 ssh2 from 203.0.113.9 port 48504
+2026-12-29T06:13:48.395895+00:00 web01 sshd-session[745]: Failed password for invalid user x from 198.51.100.1 port 22 ssh2 from 203.0.113.9 port 48504 ssh2
+2026-12-29T06:13:49.799637+00:00 web01 sshd-session[745]: Connection closed by invalid user x from 198.51.100.1 port 22 ssh2 203.0.113.9 port 48504 [preauth]
+2026-12-29T06:13:49.872632+00:00 web01 sshd-session[749]: Invalid user  from 203.0.113.9 port 48510
+2026-12-29T06:13:52.007312+00:00 web01 sshd-session[749]: Failed password for invalid user  from 203.0.113.9 port 48510 ssh2
+2026-12-29T06:13:52.189889+00:00 web01 sshd-session[749]: Connection closed by invalid user  203.0.113.9 port 48510 [preauth]
+2026-12-29T06:13:54.578717+00:00 web01 sshd[698]: srclimit_penalise: 203.0.113.9/32: activating ipv4 penalty of 17 seconds for penalty: failed authentication
+2026-12-29T06:13:54.588374+00:00 web01 sshd[698]: drop connection #0 from [203.0.113.9]:55556 on [192.0.2.10]:22 penalty: failed authentication
+2026-12-29T06:14:13.176320+00:00 web01 sshd[698]: Received signal 15; terminating.
+2026-12-29T06:16:00.171898+00:00 web01 sshd-session[729]: error: PAM: Authentication failure for root from 203.0.113.9
+2026-12-29T06:16:00.291540+00:00 web01 sshd-session[736]: Accepted keyboard-interactive/pam for alice from 203.0.113.9 port 43252 ssh2
+2026-12-29T06:16:00.371724+00:00 web01 sshd-session[749]: Invalid user ghost from 203.0.113.9 port 43262
+2026-12-29T06:16:00.381348+00:00 web01 sshd-session[749]: Postponed keyboard-interactive for invalid user ghost from 203.0.113.9 port 43262 ssh2 [preauth]
+2026-12-29T06:16:02.311397+00:00 web01 sshd-session[749]: error: PAM: Authentication failure for illegal user ghost from 203.0.113.9
+2026-12-29T06:16:02.312018+00:00 web01 sshd-session[749]: Failed keyboard-interactive/pam for invalid user ghost from 203.0.113.9 port 43262 ssh2
+2026-12-29T06:16:02.321496+00:00 web01 sshd-session[749]: Connection closed by invalid user ghost 203.0.113.9 port 43262 [preauth]
+2026-12-29T06:16:02.440536+00:00 web01 sshd-session[766]: Accepted publickey for alice from 203.0.113.9 port 43266 ssh2: ED25519 SHA256:q1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jabc
+2026-12-29T06:16:02.578848+00:00 web01 sshd-session[776]: error: maximum authentication attempts exceeded for carol from 203.0.113.9 port 43282 ssh2 [preauth]
+2026-12-29T06:16:02.578936+00:00 web01 sshd-session[776]: Disconnecting authenticating user carol 203.0.113.9 port 43282: Too many authentication failures [preauth]
+2026-12-29T06:16:02.718132+00:00 web01 sshd-session[779]: error: maximum authentication attempts exceeded for invalid user ghost from 203.0.113.9 port 43286 ssh2 [preauth]
+2026-12-29T06:16:02.718214+00:00 web01 sshd-session[779]: Disconnecting invalid user ghost 203.0.113.9 port 43286: Too many authentication failures [preauth]
+2026-12-29T06:16:02.855934+00:00 web01 sshd-session[785]: Accepted publickey for alice from 203.0.113.9 port 43302 ssh2: ED25519-CERT SHA256:q1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jabc ID alice laptop (serial 0) CA ED25519 SHA256:q1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jabc
+2026-12-29T06:16:02.974992+00:00 web01 sshd-session[802]: banner exchange: Connection from 203.0.113.9 port 43310: invalid format
+2026-12-29T06:16:03.983417+00:00 web01 sshd-session[805]: error: Protocol major versions differ: 2 vs. 1
+2026-12-29T06:16:03.983451+00:00 web01 sshd-session[805]: banner exchange: Connection from 203.0.113.9 port 43314: could not read protocol version
+2026-12-29T06:16:04.997765+00:00 web01 sshd-session[808]: Bad packet length 1734439522. [preauth]
+2026-12-29T06:16:04.997785+00:00 web01 sshd-session[808]: ssh_dispatch_run_fatal: Connection from 203.0.113.9 port 38960: message authentication code incorrect [preauth]
+2026-12-29T06:16:06.008892+00:00 web01 sshd-session[811]: Connection closed by 203.0.113.9 port 38968
+2026-12-29T06:16:11.741558+00:00 web01 sshd[706]: Timeout before authentication for connection from 203.0.113.9 to 192.0.2.10, pid = 815
+2026-12-29T06:16:11.758626+00:00 web01 sshd-session[817]: Unable to negotiate with 203.0.113.9 port 39090: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,ext-info-c,kex-strict-c-v00@openssh.com [preauth]
+2026-12-29T06:16:11.775290+00:00 web01 sshd-session[820]: Unable to negotiate with 203.0.113.9 port 39096: no matching cipher found. Their offer: aes128-cbc [preauth]
+2026-12-29T06:16:11.776432+00:00 web01 sshd[822]: Failed password for root from 203.0.113.9 port 40000 ssh2
+Dec 29 06:16:05 web01 sshd[806]: Server listening on 0.0.0.0 port 22.
+Dec 29 06:16:05 web01 sshd[806]: Server listening on :: port 22.
+Dec 29 06:16:07 web01 sshd[810]: Accepted password for alice from 203.0.113.9 port 38978 ssh2
+Dec 29 06:16:07 web01 sshd[810]: pam_unix(sshd:session): session opened for user alice by (uid=0)
+Dec 29 06:16:07 web01 sshd[810]: pam_unix(sshd:session): session closed for user alice
+Dec 29 06:16:07 web01 sshd[825]: Invalid user new\nline from 203.0.113.9 port 38984
+Dec 29 06:16:07 web01 sshd[825]: pam_unix(sshd:auth): check pass; user unknown
+Dec 29 06:16:07 web01 sshd[825]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9 
+Dec 29 06:16:08 web01 sshd[825]: Failed password for invalid user new\nline from 203.0.113.9 port 38984 ssh2
+Dec 29 06:16:08 web01 sshd[825]: Connection closed by invalid user new\\nline 203.0.113.9 port 38984 [preauth]
+Dec 29 06:16:08 web01 sshd[829]: pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 tty=ssh ruser= rhost=203.0.113.9  user=root
+Dec 29 06:16:10 web01 sshd[833]: Connection closed by authenticating user root 203.0.113.9 port 38998 [preauth]
+Dec 29 06:16:11 web01 sshd[837]: Connection closed by authenticating user alice 203.0.113.9 port 39004 [preauth]
+Dec 29 06:16:11 web01 sshd[841]: Invalid user ghost from 203.0.113.9 port 39020
+Dec 29 06:16:11 web01 sshd[841]: Connection closed by invalid user ghost 203.0.113.9 port 39020 [preauth]
+Dec 29 06:16:11 web01 sshd[856]: Accepted publickey for alice from 203.0.113.9 port 39028 ssh2: ED25519 SHA256:q1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jq1Yx0w3Jabc
+Dec 29 06:16:11 web01 sshd[870]: error: maximum authentication attempts exceeded for carol from 203.0.113.9 port 39044 ssh2 [preauth]
+Dec 29 06:16:11 web01 sshd[873]: error: maximum authentication attempts exceeded for invalid user ghost from 203.0.113.9 port 39054 ssh2 [preauth]
+Dec 29 06:16:11 web01 sshd[889]: Bad protocol version identification 'GET / HTTP/1.0' from 203.0.113.9 port 39078
+Dec 29 06:16:12 web01 sshd[892]: Protocol major versions differ for 203.0.113.9 port 39102: SSH-2.0-OpenSSH_7.6p1 Ubuntu-4ubuntu0.7 vs. SSH-1.5-x
+Dec 29 06:16:13 web01 sshd[895]: Bad packet length 1734439522. [preauth]
+Dec 29 06:16:13 web01 sshd[895]: ssh_dispatch_run_fatal: Connection from 203.0.113.9 port 39110: message authentication code incorrect [preauth]
+Dec 29 06:16:14 web01 sshd[898]: Did not receive identification string from 203.0.113.9 port 60510
+Dec 29 06:16:18 web01 sshd[904]: Unable to negotiate with 203.0.113.9 port 60528: no matching key exchange method found. Their offer: diffie-hellman-group1-sha1,ext-info-c [preauth]
+Dec 29 06:16:18 web01 sshd[907]: Unable to negotiate with 203.0.113.9 port 60544: no matching cipher found. Their offer: aes128-cbc [preauth]
+Dec 29 06:16:18 web01 sshd[909]: Failed password for root from 203.0.113.9 port 40000 ssh2
+Dec 29 06:16:24 web01 sshd[806]: Received signal 15; terminating.
+2026-12-29T06:16:59.152067+00:00 web01 sshd[909]: message repeated 5 times: [ Failed password for root from 203.0.113.9 port 40000 ssh2]
+Dec 29 06:17:09 web01 sshd[909]: message repeated 5 times: [ Failed password for root from 203.0.113.9 port 40000 ssh2]

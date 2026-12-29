@@ -59,6 +59,16 @@ $(PLATFORMS:%=build-%): build-%:
 test: ## Run unit tests with the race detector
 	go test -race ./...
 
+FUZZ_TIME ?= 60s
+
+.PHONY: fuzz
+fuzz: ## Fuzz every parser at the same time, for 60 seconds each (FUZZ_TIME)
+	@cd internal/processor/parsers; pids=(); \
+	for target in $$(sed -n 's/^func \(Fuzz[A-Za-z]*\).*/\1/p' fuzz_test.go); do \
+	  go test -run '^$$' -fuzz "^$$target$$" -fuzztime $(FUZZ_TIME) -parallel 2 . 2>&1 | sed "s/^/$$target: /" & pids+=($$!); \
+	done; \
+	failed=0; for pid in $${pids[@]}; do wait $$pid || failed=1; done; exit $$failed
+
 .PHONY: test-integration
 test-integration: $(ENV_FILE) ## Run all tests, including those against the running services
 	@$(LOAD_ENV) go test -race -count=1 -tags integration ./...

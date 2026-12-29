@@ -1,0 +1,289 @@
+2026-12-29T06:14:00.839746+00:00 web01 sudo:    alice : PWD=/tmp ; USER=root ; COMMAND=/usr/bin/id -u
+  @timestamp = 2026-12-29T06:14:00.839746Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id -u"
+  attributes[process.working_directory] = "/tmp"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:00.839896+00:00 web01 sudo: pam_unix(sudo:session): session opened for user root(uid=0) by (uid=1000)
+  @timestamp = 2026-12-29T06:14:00.839896Z
+  event.category = "session"
+  event.action = "session_start"
+  event.outcome = "success"
+  user.name = "root"
+  process.name = "sudo"
+  attributes[pam.by_uid] = "1000"
+
+2026-12-29T06:14:00.841069+00:00 web01 sudo: pam_unix(sudo:session): session closed for user root
+  @timestamp = 2026-12-29T06:14:00.841069Z
+  event.category = "session"
+  event.action = "session_end"
+  event.outcome = "success"
+  user.name = "root"
+  process.name = "sudo"
+
+2026-12-29T06:14:00.891134+00:00 web01 sudo:    alice : PWD=/tmp ; USER=bob ; COMMAND=/usr/bin/env 'FOO=a b' true
+  @timestamp = 2026-12-29T06:14:00.891134Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/env"
+  process.command_line = "/usr/bin/env 'FOO=a b' true"
+  attributes[process.working_directory] = "/tmp"
+  attributes[user.target.name] = "bob"
+
+2026-12-29T06:14:00.891290+00:00 web01 sudo: pam_unix(sudo:session): session opened for user bob(uid=1001) by (uid=1000)
+  @timestamp = 2026-12-29T06:14:00.89129Z
+  event.category = "session"
+  event.action = "session_start"
+  event.outcome = "success"
+  user.name = "bob"
+  process.name = "sudo"
+  attributes[pam.by_uid] = "1000"
+
+2026-12-29T06:14:00.892965+00:00 web01 sudo: pam_unix(sudo:session): session closed for user bob
+  @timestamp = 2026-12-29T06:14:00.892965Z
+  event.category = "session"
+  event.action = "session_end"
+  event.outcome = "success"
+  user.name = "bob"
+  process.name = "sudo"
+
+2026-12-29T06:14:00.945384+00:00 web01 sudo: pam_unix(sudo:auth): authentication failure; logname= uid=1000 euid=0 tty= ruser=alice rhost=  user=alice
+  @timestamp = 2026-12-29T06:14:00.945384Z
+  event.category = "authentication"
+  event.action = "pam_auth"
+  event.outcome = "unknown"
+  user.name = "alice"
+  process.name = "sudo"
+  attributes[pam.by] = "alice"
+
+2026-12-29T06:14:06.675387+00:00 web01 sudo:    alice : 3 incorrect password attempts ; PWD=/ ; USER=root ; COMMAND=/bin/cat /etc/shadow
+  @timestamp = 2026-12-29T06:14:06.675387Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "failure"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/bin/cat"
+  process.command_line = "/bin/cat /etc/shadow"
+  attributes[event.reason] = "3 incorrect password attempts"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:06.690247+00:00 web01 sudo:    alice : a password is required ; PWD=/ ; USER=root ; COMMAND=/bin/ls
+  @timestamp = 2026-12-29T06:14:06.690247Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "failure"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/bin/ls"
+  process.command_line = "/bin/ls"
+  attributes[event.reason] = "a password is required"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:06.743665+00:00 web01 sudo:      bob : user NOT in sudoers ; PWD=/ ; USER=root ; COMMAND=/bin/cat /etc/shadow
+  @timestamp = 2026-12-29T06:14:06.743665Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "failure"
+  user.name = "bob"
+  process.name = "sudo"
+  process.executable = "/bin/cat"
+  process.command_line = "/bin/cat /etc/shadow"
+  attributes[event.reason] = "user NOT in sudoers"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:06.806431+00:00 web01 sudo:    carol : command not allowed ; PWD=/ ; USER=root ; COMMAND=/bin/cat /etc/shadow
+  @timestamp = 2026-12-29T06:14:06.806431Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "failure"
+  user.name = "carol"
+  process.name = "sudo"
+  process.executable = "/bin/cat"
+  process.command_line = "/bin/cat /etc/shadow"
+  attributes[event.reason] = "command not allowed"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:06.866316+00:00 web01 sudo:    carol : PWD=/ ; USER=bob ; COMMAND=/usr/bin/id
+  @timestamp = 2026-12-29T06:14:06.866316Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "carol"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "bob"
+
+2026-12-29T06:14:06.866568+00:00 web01 sudo: pam_unix(sudo:session): session opened for user bob(uid=1001) by (uid=1002)
+  @timestamp = 2026-12-29T06:14:06.866568Z
+  event.category = "session"
+  event.action = "session_start"
+  event.outcome = "success"
+  user.name = "bob"
+  process.name = "sudo"
+  attributes[pam.by_uid] = "1002"
+
+2026-12-29T06:14:06.938239+00:00 web01 sudo:    alice : PWD=/tmp/x ; USER=bob ; COMMAND=/bin/ls ; USER=root ; COMMAND=/bin/true
+  @timestamp = 2026-12-29T06:14:06.938239Z
+  parse_status = "partial"
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.command_line = "/bin/ls ; USER=root ; COMMAND=/bin/true"
+
+2026-12-29T06:14:06.998597+00:00 web01 sudo:    alice : PWD=/tmp ; USER=root ; COMMAND=/bin/echo 'a ; USER=bob ; COMMAND=/bin/ls'
+  @timestamp = 2026-12-29T06:14:06.998597Z
+  parse_status = "partial"
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.command_line = "/bin/echo 'a ; USER=bob ; COMMAND=/bin/ls'"
+
+2026-12-29T06:14:07.066497+00:00 web01 sudo:    alice : PWD=/tmp ; USER=root ; ENV=FOO=bar ; COMMAND=/bin/true
+  @timestamp = 2026-12-29T06:14:07.066497Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/bin/true"
+  process.command_line = "/bin/true"
+  attributes[process.working_directory] = "/tmp"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:07.133013+00:00 web01 sudo:    alice : PWD=/tmp ; USER=alice ; GROUP=adm ; COMMAND=/bin/true
+  @timestamp = 2026-12-29T06:14:07.133013Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/bin/true"
+  process.command_line = "/bin/true"
+  attributes[process.working_directory] = "/tmp"
+  attributes[user.target.group.name] = "adm"
+  attributes[user.target.name] = "alice"
+
+2026-12-29T06:14:07.133311+00:00 web01 sudo: pam_unix(sudo:session): session opened for user alice(uid=1000) by (uid=1000)
+  @timestamp = 2026-12-29T06:14:07.133311Z
+  event.category = "session"
+  event.action = "session_start"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  attributes[pam.by_uid] = "1000"
+
+2026-12-29T06:14:07.134086+00:00 web01 sudo: pam_unix(sudo:session): session closed for user alice
+  @timestamp = 2026-12-29T06:14:07.134086Z
+  event.category = "session"
+  event.action = "session_end"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+
+2026-12-29T06:14:07.195591+00:00 web01 sudo:    alice : PWD=/tmp ; USER=root ; COMMAND=/bin/echo line1#012line2
+  @timestamp = 2026-12-29T06:14:07.195591Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/bin/echo"
+  process.command_line = "/bin/echo line1#012line2"
+  attributes[process.working_directory] = "/tmp"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:14:07.270762+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id
+  @timestamp = 2026-12-29T06:14:07.270762Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.tty] = "pts/0"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+2026-12-29T06:16:11.832143+00:00 web01 sudo:    alice : PWD=/ ; USER=root ; COMMAND=/usr/bin/id
+  @timestamp = 2026-12-29T06:16:11.832143Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+Dec 29 06:16:18 web01 sudo:    alice : TTY=unknown ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id
+  @timestamp = 2026-12-29T06:16:18Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.tty] = "unknown"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+Dec 29 06:16:18 web01 sudo: pam_unix(sudo:session): session opened for user root by (uid=0)
+  @timestamp = 2026-12-29T06:16:18Z
+  event.category = "session"
+  event.action = "session_start"
+  event.outcome = "success"
+  user.name = "root"
+  process.name = "sudo"
+  attributes[pam.by_uid] = "0"
+
+2026-12-29T06:16:59.162083+00:00 web01 sudo: message repeated 2 times: [    alice : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id]
+  @timestamp = 2026-12-29T06:16:59.162083Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  event.count = 2
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.tty] = "pts/0"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+
+Dec 29 06:17:09 web01 sudo: message repeated 2 times: [    alice : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id]
+  @timestamp = 2026-12-29T06:17:09Z
+  event.category = "process"
+  event.action = "sudo_command"
+  event.outcome = "success"
+  event.count = 2
+  user.name = "alice"
+  process.name = "sudo"
+  process.executable = "/usr/bin/id"
+  process.command_line = "/usr/bin/id"
+  attributes[process.tty] = "pts/0"
+  attributes[process.working_directory] = "/"
+  attributes[user.target.name] = "root"
+

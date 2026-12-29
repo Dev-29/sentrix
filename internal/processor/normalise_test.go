@@ -56,3 +56,15 @@ func TestNormaliseKeepsWhatDidNotParse(t *testing.T) {
 		t.Errorf("metadata is wrong: %+v", ev)
 	}
 }
+
+func TestNormaliseKeepsWhatWasPartlyUnderstood(t *testing.T) {
+	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
+	rec := envelope.Received{AgentID: "a1", ReceivedAt: now, Envelope: envelope.Envelope{CollectedAt: now}}
+	ev := normalise(rec, schema.Event{ParseStatus: schema.ParsePartial, ProcessName: "cron", Timestamp: now.Add(-time.Minute)}, nil, now, liveMaxAge)
+	if ev.ParseStatus != schema.ParsePartial || ev.ProcessName != "cron" || !ev.Timestamp.Equal(now.Add(-time.Minute)) {
+		t.Errorf("unexpected event: %+v", ev)
+	}
+	if ev = normalise(rec, schema.Event{}, nil, now, liveMaxAge); ev.ParseStatus != schema.ParseOK {
+		t.Errorf("status = %q, want ok", ev.ParseStatus)
+	}
+}

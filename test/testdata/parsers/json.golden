@@ -1,0 +1,108 @@
+{"time":"2026-12-29T10:14:22.512345678+04:00","level":"INFO","msg":"migrations complete","applied":0}
+  @timestamp = 2026-12-29T06:14:22.512345678Z
+  attributes[applied] = "0"
+  attributes[level] = "INFO"
+  attributes[msg] = "migrations complete"
+
+{"level":"error","ts":1798524862.123,"caller":"server/main.go:42","msg":"request failed","error":"connection reset by peer","latency":0.0213}
+  @timestamp = 2026-12-29T06:14:22.123Z
+  attributes[caller] = "server/main.go:42"
+  attributes[error] = "connection reset by peer"
+  attributes[latency] = "0.0213"
+  attributes[level] = "error"
+  attributes[msg] = "request failed"
+
+{"level":30,"time":1798524862123,"pid":657,"hostname":"web01","req":{"id":7,"method":"GET","url":"/orders?id=1","headers":{"host":"shop.example","accept":["text/html","*/*"]},"remoteAddress":"203.0.113.9","remotePort":52144},"msg":"request completed"}
+  @timestamp = 2026-12-29T06:14:22.123Z
+  attributes[hostname] = "web01"
+  attributes[level] = "30"
+  attributes[msg] = "request completed"
+  attributes[pid] = "657"
+  attributes[req.headers.accept] = "[\"text/html\",\"*/*\"]"
+  attributes[req.headers.host] = "shop.example"
+  attributes[req.id] = "7"
+  attributes[req.method] = "GET"
+  attributes[req.remoteAddress] = "203.0.113.9"
+  attributes[req.remotePort] = "52144"
+  attributes[req.url] = "/orders?id=1"
+
+{"log":"2026/12/29 06:14:22 listening on :8080\n","stream":"stderr","time":"2026-12-29T06:14:22.987654321Z"}
+  @timestamp = 2026-12-29T06:14:22.987654321Z
+  attributes[log] = "2026/12/29 06:14:22 listening on :8080\n"
+  attributes[stream] = "stderr"
+
+{"@timestamp":"2026-12-29T06:14:22.123Z","log.level":"INFO","message":"login ok","ecs.version":"1.12.0","event":{"category":"authentication","action":"app_login","outcome":"success"},"user":{"name":"alice"},"source":{"ip":"2001:db8::7","port":52144},"destination.ip":"192.0.2.10","destination.port":443}
+  @timestamp = 2026-12-29T06:14:22.123Z
+  event.category = "authentication"
+  event.action = "app_login"
+  event.outcome = "success"
+  user.name = "alice"
+  source.ip = 2001:db8::7
+  source.port = 52144
+  destination.ip = 192.0.2.10
+  destination.port = 443
+  attributes[ecs.version] = "1.12.0"
+  attributes[log.level] = "INFO"
+  attributes[message] = "login ok"
+
+{"@timestamp":"2026-12-29T06:14:23.000Z","event.category":"process","process.name":"backup","process.pid":4711,"process.executable":"/usr/local/bin/backup","process.command_line":"backup --all","process.parent.name":"cron","process.args":["backup","--all"]}
+  @timestamp = 2026-12-29T06:14:23Z
+  event.category = "process"
+  process.name = "backup"
+  process.pid = 4711
+  process.executable = "/usr/local/bin/backup"
+  process.command_line = "backup --all"
+  process.parent.name = "cron"
+  attributes[process.args] = "[\"backup\",\"--all\"]"
+
+{"level":"info","ts":1798524862.4567,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","proto":"HTTP/2.0","method":"GET","host":"shop.example","uri":"/","tls":{"resumed":false,"version":772}},"user_id":"","duration":0.000929675,"size":10900,"status":200,"resp_headers":{"Server":["Caddy"]}}
+  @timestamp = 2026-12-29T06:14:22.4567Z
+  attributes[duration] = "0.000929675"
+  attributes[level] = "info"
+  attributes[logger] = "http.log.access"
+  attributes[msg] = "handled request"
+  attributes[request.host] = "shop.example"
+  attributes[request.method] = "GET"
+  attributes[request.proto] = "HTTP/2.0"
+  attributes[request.remote_ip] = "203.0.113.9"
+  attributes[request.remote_port] = "41342"
+  attributes[request.tls.resumed] = "false"
+  attributes[request.tls.version] = "772"
+  attributes[request.uri] = "/"
+  attributes[resp_headers.Server] = "[\"Caddy\"]"
+  attributes[size] = "10900"
+  attributes[status] = "200"
+  attributes[user_id] = ""
+
+{"timestamp":"2026-12-29 10:14:22,123","levelname":"WARNING","name":"app","message":"local time without a zone","exc_info":null}
+  @timestamp = 2026-12-29T06:14:22.123Z
+  attributes[levelname] = "WARNING"
+  attributes[message] = "local time without a zone"
+  attributes[name] = "app"
+
+{"asctime":"2026-12-29 10:14:22","message":"no time that is recognised"}
+  attributes[asctime] = "2026-12-29 10:14:22"
+  attributes[message] = "no time that is recognised"
+
+{"time":"yesterday","ts":1798524862,"message":"the first usable time wins"}
+  @timestamp = 2026-12-29T06:14:22Z
+  attributes[message] = "the first usable time wins"
+  attributes[time] = "yesterday"
+
+{"time":"yesterday","message":"no usable time"}
+  parse_status = "partial"
+  attributes[message] = "no usable time"
+  attributes[time] = "yesterday"
+
+{"@timestamp":"2026-12-29T06:14:22Z","agent.id":"victim","host.name":"victim","threat":{"match":true,"feed":"forged"},"asset.criticality":"low","source.ip":"not an address","source.port":70000,"message":"fields that are not the sender's to set, and wrong values"}
+  @timestamp = 2026-12-29T06:14:22Z
+  parse_status = "partial"
+  attributes[agent.id] = "victim"
+  attributes[asset.criticality] = "low"
+  attributes[host.name] = "victim"
+  attributes[json.threat.feed] = "forged"
+  attributes[json.threat.match] = "true"
+  attributes[message] = "fields that are not the sender's to set, and wrong values"
+  attributes[source.ip] = "not an address"
+  attributes[source.port] = "70000"
+

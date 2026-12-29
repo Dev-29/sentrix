@@ -1,0 +1,12 @@
+{"time":"2026-12-29T10:14:22.512345678+04:00","level":"INFO","msg":"migrations complete","applied":0}
+{"level":"error","ts":1798524862.123,"caller":"server/main.go:42","msg":"request failed","error":"connection reset by peer","latency":0.0213}
+{"level":30,"time":1798524862123,"pid":657,"hostname":"web01","req":{"id":7,"method":"GET","url":"/orders?id=1","headers":{"host":"shop.example","accept":["text/html","*/*"]},"remoteAddress":"203.0.113.9","remotePort":52144},"msg":"request completed"}
+{"log":"2026/12/29 06:14:22 listening on :8080\n","stream":"stderr","time":"2026-12-29T06:14:22.987654321Z"}
+{"@timestamp":"2026-12-29T06:14:22.123Z","log.level":"INFO","message":"login ok","ecs.version":"1.12.0","event":{"category":"authentication","action":"app_login","outcome":"success"},"user":{"name":"alice"},"source":{"ip":"2001:db8::7","port":52144},"destination.ip":"192.0.2.10","destination.port":443}
+{"@timestamp":"2026-12-29T06:14:23.000Z","event.category":"process","process.name":"backup","process.pid":4711,"process.executable":"/usr/local/bin/backup","process.command_line":"backup --all","process.parent.name":"cron","process.args":["backup","--all"]}
+{"level":"info","ts":1798524862.4567,"logger":"http.log.access","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","proto":"HTTP/2.0","method":"GET","host":"shop.example","uri":"/","tls":{"resumed":false,"version":772}},"user_id":"","duration":0.000929675,"size":10900,"status":200,"resp_headers":{"Server":["Caddy"]}}
+{"timestamp":"2026-12-29 10:14:22,123","levelname":"WARNING","name":"app","message":"local time without a zone","exc_info":null}
+{"asctime":"2026-12-29 10:14:22","message":"no time that is recognised"}
+{"time":"yesterday","ts":1798524862,"message":"the first usable time wins"}
+{"time":"yesterday","message":"no usable time"}
+{"@timestamp":"2026-12-29T06:14:22Z","agent.id":"victim","host.name":"victim","threat":{"match":true,"feed":"forged"},"asset.criticality":"low","source.ip":"not an address","source.port":70000,"message":"fields that are not the sender's to set, and wrong values"}

@@ -30,7 +30,7 @@ const (
 var (
 	eventsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "processor_events_total",
-		Help: "Events taken off the queue for good, by source type and result (ok, failed to parse, or dlq).",
+		Help: "Events taken off the queue for good, by source type and result (ok, partial or failed parsing, or dlq).",
 	}, []string{"source_type", "status"})
 	insertFailures = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "processor_insert_failures_total",

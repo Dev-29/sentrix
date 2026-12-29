@@ -1,0 +1,30 @@
+2026-12-29T06:13:54.634321+00:00 web01 su[766]: (to alice) root on none
+2026-12-29T06:13:54.634624+00:00 web01 su[766]: pam_unix(su:session): session opened for user alice(uid=1000) by (uid=0)
+2026-12-29T06:13:54.646381+00:00 web01 su[766]: pam_unix(su:session): session closed for user alice
+2026-12-29T06:14:06.694267+00:00 web01 su[834]: (to bob) root on none
+2026-12-29T06:14:06.694439+00:00 web01 su[834]: pam_unix(su:session): session opened for user bob(uid=1001) by (uid=0)
+2026-12-29T06:14:06.744170+00:00 web01 su[834]: pam_unix(su:session): session closed for user bob
+2026-12-29T06:14:06.747606+00:00 web01 su[842]: (to carol) root on none
+2026-12-29T06:14:06.747933+00:00 web01 su[842]: pam_unix(su:session): session opened for user carol(uid=1002) by (uid=0)
+2026-12-29T06:14:06.807082+00:00 web01 su[842]: pam_unix(su:session): session closed for user carol
+2026-12-29T06:14:07.208035+00:00 web01 su[907]: (to alice) root on pts/0
+2026-12-29T06:14:07.290679+00:00 web01 su[918]: (to bob) root on pts/0
+2026-12-29T06:14:07.290917+00:00 web01 su[918]: pam_unix(su-l:session): session opened for user bob(uid=1001) by (uid=0)
+2026-12-29T06:14:07.294857+00:00 web01 su[918]: pam_unix(su-l:session): session closed for user bob
+2026-12-29T06:14:07.575858+00:00 web01 su: pam_unix(su:auth): auth could not identify password for [root]
+2026-12-29T06:14:07.575969+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0
+2026-12-29T06:14:12.160145+00:00 web01 su: pam_unix(su-l:auth): auth could not identify password for [bob]
+2026-12-29T06:14:12.160306+00:00 web01 su[948]: FAILED SU (to bob) alice on pts/0
+2026-12-29T06:16:15.144099+00:00 web01 su[848]: (to root) alice on pts/0
+2026-12-29T06:16:15.144416+00:00 web01 su[848]: pam_unix(su:session): session opened for user root(uid=0) by (uid=1000)
+2026-12-29T06:16:15.145889+00:00 web01 su[848]: pam_unix(su:session): session closed for user root
+2026-12-29T06:16:16.186378+00:00 web01 su: pam_unix(su:auth): authentication failure; logname= uid=1000 euid=0 tty=/dev/pts/0 ruser=alice rhost=  user=root
+Dec 29 06:16:18 web01 su[915]: Successful su for alice by root
+Dec 29 06:16:18 web01 su[915]: + ??? root:alice
+Dec 29 06:16:18 web01 su[915]: pam_unix(su:session): session opened for user alice by (uid=0)
+Dec 29 06:16:18 web01 su[924]: pam_authenticate: Authentication failure
+Dec 29 06:16:18 web01 su[924]: FAILED su for root by alice
+Dec 29 06:16:18 web01 su[924]: - /dev/pts/0 alice:root
+Dec 29 06:16:20 web01 su[929]: Successful su for root by alice
+Dec 29 06:16:20 web01 su[929]: + /dev/pts/0 alice:root
+Dec 29 06:16:20 web01 su[929]: pam_unix(su:session): session opened for user root by (uid=1000)
