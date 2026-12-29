@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,6 +35,7 @@ type fixture struct {
 	received  []envelope.Envelope
 	timing    timing
 	gaps      prometheus.Counter
+	log       *slog.Logger
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -43,7 +45,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	return &fixture{t: t, path: filepath.Join(dir, "log", "auth.log"), dir: filepath.Join(dir, "state"), maxBytes: 100 << 20, timing: fast,
-		gaps: prometheus.NewCounter(prometheus.CounterOpts{Name: "gaps"})}
+		gaps: prometheus.NewCounter(prometheus.CounterOpts{Name: "gaps"}), log: slog.New(slog.DiscardHandler)}
 }
 
 func (f *fixture) must(err error) {
@@ -87,7 +89,7 @@ func (f *fixture) start() (stop func()) {
 	f.store = store
 	ctx, cancel := context.WithCancel(f.t.Context())
 	done := make(chan struct{})
-	fl := &follower{agentID: "a1", hostName: "h", store: store, log: slog.New(slog.DiscardHandler), gaps: f.gaps, timing: f.timing,
+	fl := &follower{agentID: "a1", hostName: "h", store: store, log: f.log, gaps: f.gaps, timing: f.timing,
 		input: config.Input{Path: f.path, SourceType: "linux.auth", Timezone: "UTC"}}
 	go func() { fl.run(ctx); close(done) }()
 	stopped := false
@@ -493,9 +495,24 @@ func TestUnreadableRotatedFile(t *testing.T) {
 
 // Invariant 7: with a full buffer nothing more is read, and nothing is lost,
 // even if the file is rotated meanwhile.
+// logWatch notices when a text is logged.
+type logWatch struct {
+	text string
+	seen atomic.Bool
+}
+
+func (w *logWatch) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(w.text)) {
+		w.seen.Store(true)
+	}
+	return len(p), nil
+}
+
 func TestFullBufferStopsReading(t *testing.T) {
 	f := newFixture(t)
 	f.maxBytes = 1 << 20
+	full := &logWatch{text: "the disk buffer is full"}
+	f.log = slog.New(slog.NewTextHandler(full, nil))
 	random := rand.New(rand.NewPCG(1, 2))
 	line := func() string { // doesn't compress well
 		b := make([]byte, 1000)
@@ -513,9 +530,6 @@ func TestFullBufferStopsReading(t *testing.T) {
 		}
 		f.write(text.String())
 	}
-	add(2000)
-	stop := f.start()
-
 	position := func() int64 {
 		marks, _, err := f.store.Bookmarks(f.path)
 		f.must(err)
@@ -525,29 +539,33 @@ func TestFullBufferStopsReading(t *testing.T) {
 		}
 		return offset
 	}
-	full := func() int64 {
-		var last int64
-		steady := time.Now()
-		testenv.Eventually(t, 10*time.Second, "reading stops", func() bool {
-			if now := position(); now != last {
-				last, steady = now, time.Now()
-			}
-			return last > 0 && time.Since(steady) > 5*fast.rescan
-		})
-		return last
+	// fill adds more lines than fit, waits until the agent notices, and checks that
+	// it reads nothing while something else happens.
+	fill := func(meanwhile func()) {
+		t.Helper()
+		full.seen.Store(false)
+		add(2000)
+		testenv.Eventually(t, 10*time.Second, "the buffer is full", full.seen.Load)
+		stopped := position()
+		if size := f.store.Bytes(); size > f.maxBytes || size == 0 {
+			t.Fatalf("buffered %d bytes with a limit of %d", size, f.maxBytes)
+		}
+		meanwhile()
+		if now := position(); now != stopped {
+			t.Errorf("read on from %d to %d with a full buffer", stopped, now)
+		}
 	}
-	stopped := full()
-	if size := f.store.Bytes(); stopped >= 2000*1001 || size > f.maxBytes || size == 0 {
-		t.Fatalf("read %d bytes and buffered %d with a limit of %d", stopped, size, f.maxBytes)
-	}
-	for range 3 {
-		f.rotate()
-		add(5)
-		time.Sleep(2 * fast.rescan)
-	}
-	if now := position(); now != stopped {
-		t.Errorf("read on from %d to %d with a full buffer", stopped, now)
-	}
+
+	stop := f.start()
+	fill(func() { time.Sleep(4 * fast.rescan) }) // nothing may happen, so there is no condition to wait for
+	f.expect(want...)                            // from the same agent, as soon as there is room
+	fill(func() {
+		for range 3 {
+			f.rotate()
+			add(5)
+			time.Sleep(2 * fast.rescan)
+		}
+	})
 	stop()
 	f.start()
 	f.expect(want...)
