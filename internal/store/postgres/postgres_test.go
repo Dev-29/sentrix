@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -18,5 +19,18 @@ func TestOpenDBErrorHidesPassword(t *testing.T) {
 		if strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("error leaks the password: %v", err)
 		}
+	}
+}
+
+// Whoever chooses two names could otherwise hide one alert behind another.
+func TestGroupsDontRunTogether(t *testing.T) {
+	group := func(user, process string) []byte {
+		return groupHash([]GroupValue{{Field: "user.name", Value: user}, {Field: "process.name", Value: process}})
+	}
+	if bytes.Equal(group("a", "bprocess.namec"), group("aprocess.nameb", "c")) {
+		t.Error("two groups have the same hash")
+	}
+	if !bytes.Equal(group("a", "b"), group("a", "b")) {
+		t.Error("a group has two hashes")
 	}
 }

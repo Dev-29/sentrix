@@ -117,8 +117,8 @@ func (l *Lists) Indicators(ctx context.Context) ([]Indicator, error) {
 		})
 }
 
-func readAll[T any](ctx context.Context, db *sql.DB, query string, scan func(*sql.Rows, *T) error) ([]T, error) {
-	rows, err := db.QueryContext(ctx, query)
+func readAll[T any](ctx context.Context, db *sql.DB, query string, scan func(*sql.Rows, *T) error, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read list: %w", err)
 	}

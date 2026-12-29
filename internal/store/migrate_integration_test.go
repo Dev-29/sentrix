@@ -19,7 +19,7 @@ import (
 	"sentrix/internal/testenv"
 )
 
-const allMigrations = 6
+const allMigrations = 7
 
 // snapshot describes the schema and migration history of both databases.
 func snapshot(t *testing.T, cfg config.Server) []string {
