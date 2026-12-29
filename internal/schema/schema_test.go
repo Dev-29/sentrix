@@ -28,6 +28,20 @@ func TestLookupRejectsColumnNamesAndSQL(t *testing.T) {
 	}
 }
 
+func TestLookupAttributes(t *testing.T) {
+	f, ok := Lookup("attributes.url.path")
+	if key, isAttribute := f.Attribute(); !ok || !isAttribute || key != "url.path" || f.Column != "attributes" || f.Type != "String" {
+		t.Errorf("got %+v, %v", f, ok)
+	}
+	if f, ok := Lookup("attributes."); ok {
+		t.Errorf("an attribute without a key: %+v", f)
+	}
+	f, _ = Lookup("attributes")
+	if key, ok := f.Attribute(); ok {
+		t.Errorf("the column itself has the key %q", key)
+	}
+}
+
 func TestParseValue(t *testing.T) {
 	for _, tc := range []struct{ field, in, want string }{
 		{"source.ip", "203.0.113.9", "::ffff:203.0.113.9"},

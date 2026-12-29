@@ -4,7 +4,12 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
+	"strings"
 )
+
+// AttributePrefix starts the names of fields that have no column of their own,
+// such as attributes.url.path. What follows is the key of the attribute.
+const AttributePrefix = "attributes."
 
 // Field maps the dotted name used by the API and rules to a ClickHouse column.
 type Field struct {
@@ -13,8 +18,8 @@ type Field struct {
 	Type   string // ClickHouse type of a value compared with the column
 }
 
-// Fields is the allowlist of field names, in column order. A name that isn't
-// here never reaches a query.
+// Fields is the allowlist of field names, in column order. Apart from the keys of
+// attributes, a name that isn't here never reaches a query.
 var Fields = []Field{
 	{"event.id", "event_id", "String"},
 	{"@timestamp", "timestamp", "DateTime64(3)"},
@@ -62,7 +67,16 @@ func Lookup(name string) (Field, bool) {
 			return f, true
 		}
 	}
+	if len(name) > len(AttributePrefix) && strings.HasPrefix(name, AttributePrefix) {
+		return Field{name, "attributes", "String"}, true
+	}
 	return Field{}, false
+}
+
+// Attribute returns the key of a field that is an attribute. Anyone can choose a
+// key, so a query must bind it like a value.
+func (f Field) Attribute() (key string, ok bool) {
+	return strings.CutPrefix(f.Name, AttributePrefix)
 }
 
 // ParseValue checks that s is a valid value for an equality test on the field
