@@ -197,13 +197,20 @@ func TestRevokedWhileSending(t *testing.T) {
 	body := batch(t, "x")
 	reader, writer := io.Pipe()
 	go func() {
+		defer writer.Close()
 		_, _ = writer.Write(body[:len(body)/2])
+		// The gateway has let the request in and is reading the body.
+		for deadline := time.Now().Add(5 * time.Second); len(g.slots) == 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Error("the gateway never started to read the batch")
+				return
+			}
+		}
 		agents.revoke("agent-7")
 		if err := g.LoadRevocations(context.Background()); err != nil {
 			t.Error(err)
 		}
 		_, _ = writer.Write(body[len(body)/2:])
-		writer.Close()
 	}()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, reader)
 	if err != nil {

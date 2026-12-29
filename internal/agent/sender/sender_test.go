@@ -2,6 +2,8 @@ package sender
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"sentrix/internal/envelope"
+	"sentrix/internal/testenv"
 )
 
 func event(raw string) envelope.Envelope {
@@ -152,5 +155,34 @@ func TestBackoffIsBounded(t *testing.T) {
 				t.Fatalf("backoff(%d) = %s, want below %s", attempt, got, limit)
 			}
 		}
+	}
+}
+
+// After a renewal the old certificate must not stay in use on an open connection.
+func TestSetTLSTakesEffectAtOnce(t *testing.T) {
+	ca := testenv.NewCA(t)
+	var seen []string
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.TLS.PeerCertificates[0].Subject.CommonName)
+	}))
+	cert, err := tls.LoadX509KeyPair(ca.IssueFiles(t, "gateway", x509.ExtKeyUsageServerAuth))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.EnableHTTP2 = true
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.Pool()}
+	srv.StartTLS()
+	defer srv.Close()
+	s := New(srv.URL, ca.Client(t, "old", x509.ExtKeyUsageClientAuth), slog.New(slog.DiscardHandler))
+	for i := range 4 {
+		if i == 2 {
+			s.SetTLS(ca.Client(t, "new", x509.ExtKeyUsageClientAuth))
+		}
+		if err := s.Heartbeat(t.Context(), envelope.Heartbeat{Version: "v", HostName: "h"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := []string{"old", "old", "new", "new"}; !slices.Equal(seen, want) {
+		t.Errorf("certificates used: %v, want %v", seen, want)
 	}
 }

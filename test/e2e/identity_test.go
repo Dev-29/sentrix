@@ -137,6 +137,19 @@ func TestAgentIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("an agent with an expired certificate says so", func(t *testing.T) {
+		state := newState()
+		s.Enrol(t, state)
+		age(t, s, state, 91*24*time.Hour)
+		agent := s.Agent(whole, filepath.Join(s.Dir, "expired.log"), "UTC", func(c *config.Agent) { c.StateDir = state })
+		testenv.Eventually(t, 10*time.Second, "the agent reports it", func() bool {
+			return strings.Contains(agent.Output(), "certificate has expired, no logs are being delivered: enrol this host again")
+		})
+		if code := agent.Stop(t); code != 0 { // until then it keeps running and buffers
+			t.Errorf("exit code %d", code)
+		}
+	})
+
 	t.Run("state files are private", func(t *testing.T) {
 		files, err := filepath.Glob(filepath.Join(s.Dir, "state-*", "*"))
 		if err != nil || len(files) < 5 {
