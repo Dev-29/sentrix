@@ -106,8 +106,8 @@ Check an agent file with `siem-agent check-config --config agent.json`.
 
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
-one event ID. It does so 5 times and takes about 10 minutes. `CHAOS_RUNS`, `CHAOS_SEED` and
-`CHAOS_LINES` change that.
+one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
+`CHAOS_SEED` and `CHAOS_LINES` change that.
 
 Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
 truncated before the agent is known to have read all of it), `agent_events_truncated_total` and

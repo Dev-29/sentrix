@@ -43,10 +43,14 @@ func setting(t *testing.T, name string, fallback uint64) uint64 {
 }
 
 func TestNothingIsLost(t *testing.T) {
+	t.Parallel()
 	seed := setting(t, "CHAOS_SEED", uint64(time.Now().Unix()))
 	lines := int(setting(t, "CHAOS_LINES", 100_000))
 	for i := range setting(t, "CHAOS_RUNS", 5) {
-		t.Run(fmt.Sprintf("run=%d,seed=%d", i+1, seed+i), func(t *testing.T) { run(t, seed+i, lines) })
+		t.Run(fmt.Sprintf("run=%d,seed=%d", i+1, seed+i), func(t *testing.T) {
+			t.Parallel()
+			run(t, seed+i, lines)
+		})
 	}
 }
 
@@ -316,6 +320,7 @@ func count(t *testing.T, db *sql.DB, retry bool) (n totals) {
 // Invariant 7: while the gateway is away and the buffer is full, the agent stops
 // reading. Afterwards everything arrives.
 func TestFullBuffer(t *testing.T) {
+	t.Parallel()
 	const lines, width, limitMB = 20_000, 1000, 4
 	s := stack.Start(t)
 	log := &logFile{path: filepath.Join(s.Dir, "auth.log")}

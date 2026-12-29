@@ -41,7 +41,7 @@ make test-integration  # tests against the running services (needs make up)
 make lint              # golangci-lint
 make vuln              # govulncheck
 make e2e               # real binaries on their own throwaway stack
-make chaos             # 5 runs with random faults, about 10 minutes (CHAOS_RUNS=1 for one)
+make chaos             # 5 runs with random faults, 3 at once, about 3 minutes (CHAOS_RUNS=1 for one)
 ```
 
 ## Conventions

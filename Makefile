@@ -79,8 +79,9 @@ vuln: ## Check dependencies for known vulnerabilities
 e2e: build ## Run the end-to-end tests on their own throwaway stack
 	go test -count=1 -tags e2e -v ./test/e2e
 
-CHAOS_RUNS ?= 5
+CHAOS_RUNS     ?= 5
+CHAOS_PARALLEL ?= 3
 
 .PHONY: chaos
-chaos: build ## Break everything at random, 5 times (CHAOS_RUNS), and check that no line is lost
-	CHAOS_RUNS=$(CHAOS_RUNS) go test -count=1 -tags chaos -timeout 60m -v ./test/chaos
+chaos: build ## Break everything at random, 5 times (CHAOS_RUNS), 3 at once (CHAOS_PARALLEL), and check that no line is lost
+	CHAOS_RUNS=$(CHAOS_RUNS) go test -count=1 -tags chaos -timeout 60m -parallel $(CHAOS_PARALLEL) -v ./test/chaos
