@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 	"unicode/utf8"
 )
@@ -34,12 +35,13 @@ type Envelope struct {
 	Raw         []byte // exactly the bytes the source held
 }
 
-// Received is an envelope the gateway accepted. The envelope is nested, so
-// nothing the agent sends can overwrite the fields the gateway adds.
+// Received is an envelope that the server accepted from an agent or by syslog. The
+// envelope is nested, so nothing in it can overwrite the fields the server adds.
 type Received struct {
-	AgentID    string    `json:"agent_id"`
-	ReceivedAt time.Time `json:"received_at"`
-	Envelope   Envelope  `json:"envelope"`
+	AgentID    string     `json:"agent_id"`
+	ReceivedAt time.Time  `json:"received_at"`
+	Sender     netip.Addr `json:"sender,omitzero"` // the address that sent it by syslog
+	Envelope   Envelope   `json:"envelope"`
 }
 
 // wire is the JSON form. JSON strings can't hold arbitrary bytes, so a record

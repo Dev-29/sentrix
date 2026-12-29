@@ -19,6 +19,7 @@ var bySourceType = map[string]parser{
 	"linux.auth":   linuxAuth,
 	"nginx.access": nginxAccess,
 	"json":         jsonLine,
+	"syslog":       syslogRecord,
 }
 
 var (

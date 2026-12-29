@@ -24,13 +24,16 @@ const samples = "../../../test/testdata/parsers"
 // host names and key fingerprints. The ones with ISO dates are from Debian 13
 // (OpenSSH 10.0, sudo 1.9.16, su from util-linux), those with classic dates from
 // Ubuntu 18.04 (OpenSSH 7.6, su from shadow). nginx was 1.30. The lines in
-// json.log were written by hand in the formats of common loggers.
+// json.log were written by hand in the formats of common loggers. The first seven
+// lines in syslog.log were sent by logger, Python and rsyslog, five others are
+// examples from RFC 3164 and RFC 5424, and the rest were written by hand.
 var golden = []struct{ file, sourceType, timezone string }{
 	{"sshd", "linux.auth", "UTC"},
 	{"sudo", "linux.auth", "UTC"},
 	{"su", "linux.auth", "UTC"},
 	{"nginx_access", "nginx.access", "UTC"},
 	{"json", "json", "Asia/Dubai"},
+	{"syslog", "syslog", "UTC"},
 }
 
 func TestGolden(t *testing.T) {

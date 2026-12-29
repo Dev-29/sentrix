@@ -42,6 +42,9 @@ func normalise(rec envelope.Received, ev schema.Event, parseErr error, now time.
 	if ev.Attributes == nil {
 		ev.Attributes = map[string]string{}
 	}
+	if rec.Sender.IsValid() {
+		ev.Attributes[schema.SenderAttribute] = rec.Sender.String()
+	}
 	return ev
 }
 

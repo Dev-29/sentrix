@@ -16,12 +16,12 @@ import (
 	"sentrix/internal/schema"
 )
 
-// Limits for one JSON line. Names repeat for every nested value, so without them
-// a small line could become a huge event.
+// Limits for one line of JSON or syslog. JSON names repeat for every nested value,
+// so without them a small line could become a huge event.
 const (
-	maxJSONAttributes = 200
-	maxJSONName       = 256
-	maxJSONDepth      = 8 // deeper objects are kept as JSON text
+	maxAttributes    = 200
+	maxAttributeName = 256
+	maxJSONDepth     = 8 // deeper objects are kept as JSON text
 )
 
 // jsonColumns are the fields that a JSON line may set. The others, such as
@@ -111,7 +111,7 @@ func (r *jsonReader) object(prefix string, depth int) error {
 			return err
 		}
 		name := prefix + token.String()
-		if r.dec.PeekKind() == '{' && depth < maxJSONDepth && len(name) <= maxJSONName {
+		if r.dec.PeekKind() == '{' && depth < maxJSONDepth && len(name) <= maxAttributeName {
 			if err := r.object(name+".", depth+1); err != nil {
 				return err
 			}
@@ -133,7 +133,7 @@ func (r *jsonReader) value(name string, value jsontext.Value) error {
 	if value.Kind() == 'n' {
 		return nil
 	}
-	if len(name) > maxJSONName {
+	if len(name) > maxAttributeName {
 		r.ev.ParseStatus = schema.ParsePartial
 		return nil
 	}
@@ -158,12 +158,12 @@ func (r *jsonReader) value(name string, value jsontext.Value) error {
 }
 
 func (r *jsonReader) attribute(name, text string) {
-	if len(r.ev.Attributes) >= maxJSONAttributes {
+	if len(r.ev.Attributes) >= maxAttributes {
 		r.ev.ParseStatus = schema.ParsePartial
 		return
 	}
-	// The SIEM adds attributes of its own with this prefix.
-	if strings.HasPrefix(name, schema.ThreatPrefix) {
+	// The SIEM adds attributes of its own with these names.
+	if strings.HasPrefix(name, schema.ThreatPrefix) || name == schema.SenderAttribute {
 		name = "json." + name
 	}
 	r.ev.Attributes[name] = text

@@ -56,7 +56,7 @@ func TestJSON(t *testing.T) {
 			fmt.Fprintf(&b, `,"k%d":%d`, i, i)
 		}
 		ev := parse(t, "json", b.String()+"}")
-		if len(ev.Attributes) != maxJSONAttributes || ev.Attributes["k199"] != "199" || ev.ParseStatus != schema.ParsePartial || ev.UserName != "alice" {
+		if len(ev.Attributes) != maxAttributes || ev.Attributes["k199"] != "199" || ev.ParseStatus != schema.ParsePartial || ev.UserName != "alice" {
 			t.Errorf("%d attributes, status %q, user %q", len(ev.Attributes), ev.ParseStatus, ev.UserName)
 		}
 		// 100 KB of name in front of 10,000 values would become 1 GB.

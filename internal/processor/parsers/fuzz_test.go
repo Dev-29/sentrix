@@ -15,6 +15,22 @@ func FuzzSu(f *testing.F)    { fuzzMessage(f, "su") }
 func FuzzNginx(f *testing.F) { fuzzLine(f, "nginx_access", "nginx.access") }
 func FuzzJSON(f *testing.F)  { fuzzLine(f, "json", "json") }
 
+// FuzzSyslog gives each parser what stands behind a syslog header. Both the header and
+// the message can have attributes.
+func FuzzSyslog(f *testing.F) {
+	for file, sourceType := range map[string]string{"syslog": "syslog", "sshd": "linux.auth", "nginx_access": "nginx.access", "json": "json"} {
+		for _, line := range sampleLines(f, file) {
+			f.Add(sourceType, []byte(line), "Europe/Berlin", int64(1_798_524_862))
+			if file != "syslog" {
+				f.Add(sourceType, []byte("<14>1 2026-12-29T06:19:59Z web01 app 7 - - "+line), "UTC", int64(1_798_524_862))
+			}
+		}
+	}
+	f.Fuzz(func(t *testing.T, sourceType string, raw []byte, timezone string, collectedAt int64) {
+		checkParser(t, ParseSyslog, 2*maxAttributes, sourceType, raw, timezone, collectedAt)
+	})
+}
+
 // fuzzMessage changes whole lines, and also only the message behind a valid
 // header. Otherwise most inputs would already fail at the header.
 func fuzzMessage(f *testing.F, program string) {
@@ -28,7 +44,7 @@ func fuzzMessage(f *testing.F, program string) {
 		if headerAdded {
 			raw = append([]byte("Dec 31 23:59:59 web01 "+program+"[811]: "), raw...)
 		}
-		checkParser(t, "linux.auth", raw, timezone, collectedAt)
+		checkParser(t, Parse, maxAttributes, "linux.auth", raw, timezone, collectedAt)
 	})
 }
 
@@ -37,13 +53,13 @@ func fuzzLine(f *testing.F, file, sourceType string) {
 		f.Add([]byte(line), "Europe/Berlin", int64(1_798_524_862))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte, timezone string, collectedAt int64) {
-		checkParser(t, sourceType, raw, timezone, collectedAt)
+		checkParser(t, Parse, maxAttributes, sourceType, raw, timezone, collectedAt)
 	})
 }
 
 // checkParser fails if a parser crashes, or breaks a promise that holds for any
 // input.
-func checkParser(t *testing.T, sourceType string, raw []byte, timezone string, collectedAt int64) {
+func checkParser(t *testing.T, parse parser, mostAttributes int, sourceType string, raw []byte, timezone string, collectedAt int64) {
 	// The gateway accepts any time that JSON can hold, which is years 0 to 9999.
 	const firstYear, lastYear = -62_167_219_200, 253_402_300_799
 	if collectedAt < firstYear || collectedAt > lastYear || len(raw) > envelope.MaxRaw {
@@ -51,11 +67,11 @@ func checkParser(t *testing.T, sourceType string, raw []byte, timezone string, c
 	}
 	e := envelope.Envelope{SourceType: sourceType, Timezone: timezone, CollectedAt: time.Unix(collectedAt, 0).UTC(), Raw: raw}
 	original := string(raw)
-	ev, err := Parse(e)
+	ev, err := parse(e)
 	if string(e.Raw) != original {
 		t.Fatal("the parser changed the raw line")
 	}
-	again, errAgain := Parse(e)
+	again, errAgain := parse(e)
 	if !reflect.DeepEqual(ev, again) || (err == nil) != (errAgain == nil) {
 		t.Fatalf("the same line gave two results:\n%s\n%s", describe(ev, err), describe(again, errAgain))
 	}
@@ -69,7 +85,7 @@ func checkParser(t *testing.T, sourceType string, raw []byte, timezone string, c
 	for name, value := range ev.Attributes {
 		size += len(name) + len(value)
 	}
-	if limit := 4*len(raw) + 2*maxJSONAttributes*maxJSONName; size > limit || len(ev.Attributes) > maxJSONAttributes {
+	if limit := 4*len(raw) + 2*maxAttributes*maxAttributeName; size > limit || len(ev.Attributes) > mostAttributes {
 		t.Errorf("%d bytes of input became %d attributes with %d bytes", len(raw), len(ev.Attributes), size)
 	}
 	// Only the SIEM may set these. The rest is described by schema.Fields.
@@ -84,5 +100,8 @@ func checkParser(t *testing.T, sourceType string, raw []byte, timezone string, c
 	}
 	if ev.ThreatMatch || ev.Attributes[schema.ThreatPrefix+"feed"] != "" {
 		t.Error("the line forged a threat match")
+	}
+	if ev.Attributes[schema.SenderAttribute] != "" {
+		t.Error("the line forged the address of the sender")
 	}
 }

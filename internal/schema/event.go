@@ -16,6 +16,10 @@ const (
 // Only the SIEM sets them.
 const ThreatPrefix = "threat."
 
+// SenderAttribute holds the address that sent an event by syslog. Only the SIEM
+// sets it.
+const SenderAttribute = "log.source.address"
+
 // Event is one row of the events table.
 type Event struct {
 	EventID          string    `ch:"event_id"`

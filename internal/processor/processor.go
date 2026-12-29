@@ -160,7 +160,11 @@ func (p *Processor) convert(data []byte, now time.Time) (row schema.Event, err e
 	if json.Unmarshal(data, &rec) != nil || rec.AgentID == "" || rec.ReceivedAt.IsZero() {
 		return schema.Event{}, errDecode
 	}
-	parsed, parseErr := p.parse(rec.Envelope)
+	parse := p.parse
+	if rec.Sender.IsValid() {
+		parse = parsers.ParseSyslog
+	}
+	parsed, parseErr := parse(rec.Envelope)
 	row = normalise(rec, parsed, parseErr, now, p.maxAge)
 	p.enrich(&row)
 	return row, nil

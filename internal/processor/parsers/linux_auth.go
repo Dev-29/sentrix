@@ -35,19 +35,31 @@ func linuxAuth(e envelope.Envelope) (schema.Event, error) {
 			return schema.Event{}, fmt.Errorf("process ID: %w", errFormat)
 		}
 	}
-	text := m[4]
-	if r := repeated.FindStringSubmatch(text); r != nil {
-		count := parseUint[uint32](r[1])
-		if count == nil || *count == 0 {
-			ev.ParseStatus = schema.ParsePartial
-			return ev, nil
-		}
-		ev.EventCount, text = *count, r[2]
-	}
-	if !authMessage(&ev, strings.TrimLeft(text, " ")) {
+	authText(&ev, m[4])
+	return ev, nil
+}
+
+// authText reads what stands behind the program and its process ID.
+func authText(ev *schema.Event, text string) {
+	text, ok := unrepeat(ev, text)
+	if !ok || !authMessage(ev, strings.TrimLeft(text, " ")) {
 		ev.ParseStatus = schema.ParsePartial
 	}
-	return ev, nil
+}
+
+// unrepeat returns the inner message if rsyslog has replaced several equal ones,
+// and sets the count. It returns false if the number makes no sense.
+func unrepeat(ev *schema.Event, text string) (string, bool) {
+	r := repeated.FindStringSubmatch(text)
+	if r == nil {
+		return text, true
+	}
+	count := parseUint[uint32](r[1])
+	if count == nil || *count == 0 {
+		return "", false
+	}
+	ev.EventCount = *count
+	return r[2], true
 }
 
 func authMessage(ev *schema.Event, text string) bool {
