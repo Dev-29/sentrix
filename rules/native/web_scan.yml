@@ -1,0 +1,12 @@
+id: 1c3c3c76-6ab6-4b06-bb11-f827fe1bee6a
+title: Web scan
+description: >
+  An address causes at least 100 HTTP errors within 5 minutes, as tools do that search for files and
+  weaknesses. Behind a proxy all requests have the proxy's address, unless nginx uses its real_ip module.
+level: low
+type: threshold
+group_by: [source.ip, host.name]
+window: 5m
+where: { event.category: web, event.outcome: failure }
+min_count: 100
+tags: [attack.reconnaissance, attack.t1595.003]

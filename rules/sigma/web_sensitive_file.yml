@@ -1,0 +1,45 @@
+title: Web server delivered a sensitive file
+id: dd98551f-ab6a-424e-bce0-f05f15db25d1
+status: test
+description: >
+  A request for a file with secrets, or one that leaves the web directory, was answered with content.
+  Check what the server sent, and replace any password or key in it.
+author: Sentrix
+date: 2026-12-29
+tags:
+  - attack.credential_access
+  - attack.t1552.001
+  - attack.initial_access
+  - attack.t1190
+logsource:
+  category: webserver
+detection:
+  delivered:
+    attributes.http.response.status_code:
+      - 200
+      - 206
+  file:
+    attributes.url.path|endswith:
+      - '/.env'
+      - '/.git/config'
+      - '/.aws/credentials'
+      - '/.ssh/id_rsa'
+      - '/etc/passwd'
+      - '/wp-config.php.bak'
+  traversal_path:
+    attributes.url.path|contains:
+      - '../'
+      - '..%2f'
+      - '%2e%2e/'
+      - '%2e%2e%2f'
+  traversal_query:
+    attributes.url.query|contains:
+      - '../../'
+      - '..%2f..%2f'
+      - '%2e%2e%2f%2e%2e%2f'
+      - '/etc/passwd'
+      - '%2fetc%2fpasswd'
+  condition: delivered and (file or 1 of traversal_*)
+falsepositives:
+  - Sites that answer every address with a page and the status 200
+level: high

@@ -1,0 +1,36 @@
+title: Account or access changed with sudo
+id: ffa49444-03a9-4517-a1aa-9d5c6a08329a
+status: test
+description: >
+  A command adds or changes an account, the sudo rules or the SSH keys that may log in. Attackers use this
+  to keep their access.
+author: Sentrix
+date: 2026-12-29
+tags:
+  - attack.persistence
+  - attack.t1098
+  - attack.t1136.001
+logsource:
+  product: linux
+  service: sudo
+detection:
+  allowed:
+    event.action: sudo_command
+    event.outcome: success
+  tool:
+    process.executable|endswith:
+      - '/useradd'
+      - '/adduser'
+      - '/usermod'
+      - '/gpasswd'
+      - '/passwd'
+      - '/chpasswd'
+      - '/visudo'
+  file:
+    process.command_line|contains:
+      - '/etc/sudoers'
+      - 'authorized_keys'
+  condition: allowed and (tool or file)
+falsepositives:
+  - Accounts that an administrator or a configuration tool manages
+level: medium

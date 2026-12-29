@@ -1,0 +1,6 @@
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:00 +0000] \"GET /.env HTTP/1.1\" 404 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:05 +0000] \"GET /.git/config HTTP/1.1\" 403 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:10 +0000] \"GET /environment HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:15 +0000] \"GET /index.html?page=2 HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:20 +0000] \"GET /dl?f=../../app.ini HTTP/1.1\" 400 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:25 +0000] \"GET /.env HTTP/1.1\" 301 512 \"-\" \"curl/8.23.0\""}

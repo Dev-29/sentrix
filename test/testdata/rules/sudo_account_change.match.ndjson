@@ -1,0 +1,9 @@
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/useradd -m eve"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:05.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/adduser eve"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/usermod -aG sudo eve"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:15.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/gpasswd -a eve sudo"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/passwd root"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:25.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/chpasswd"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/visudo"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:35.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/tee /etc/sudoers.d/eve"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/tee -a /root/.ssh/authorized_keys"}

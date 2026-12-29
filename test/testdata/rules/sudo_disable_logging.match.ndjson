@@ -1,0 +1,15 @@
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl stop rsyslog"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:05.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl disable rsyslog"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl mask rsyslog"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:15.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl kill rsyslog"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl stop systemd-journald"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:25.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl stop auditd.service"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/systemctl stop siem-agent"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:35.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/service rsyslog stop"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/service auditd stop"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:45.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/auditctl -e 0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:50.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/sbin/auditctl -D"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:55.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/rm -rf /var/log/auth.log"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:00.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/shred /var/log/auth.log"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:05.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/truncate -s 0 /var/log/auth.log"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:10.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/unlink /var/log/auth.log"}

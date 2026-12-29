@@ -1,0 +1,563 @@
+//go:build integration
+
+package detect
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"sentrix/internal/config"
+	"sentrix/internal/schema"
+	"sentrix/internal/store"
+	"sentrix/internal/store/clickhouse"
+	"sentrix/internal/store/postgres"
+	"sentrix/internal/testenv"
+)
+
+const bruteForceID = "6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21"
+
+type env struct {
+	t        *testing.T
+	cfg      config.Server
+	db       *sql.DB
+	events   *clickhouse.Events
+	store    *postgres.Detections
+	detector *Detector
+}
+
+// newEnv returns empty databases with the given rules, which look at events that
+// were stored in the last three hours.
+func newEnv(t *testing.T, rules ...string) *env {
+	t.Helper()
+	cfg := testenv.Databases(t)
+	log := slog.New(slog.DiscardHandler)
+	if _, err := store.Migrate(t.Context(), cfg, log); err != nil {
+		t.Fatal(err)
+	}
+	events, err := clickhouse.OpenEvents(cfg.ClickHouse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { events.Close() })
+	// Otherwise ClickHouse might remove duplicates before a query sees them.
+	ch := clickhouse.OpenDB(cfg.ClickHouse)
+	defer ch.Close()
+	if _, err := ch.ExecContext(t.Context(), "SYSTEM STOP MERGES events"); err != nil {
+		t.Fatal(err)
+	}
+	db, err := postgres.OpenDB(cfg.Postgres.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	e := &env{t: t, cfg: cfg, db: db, events: events, store: postgres.NewDetections(db)}
+	e.detector = New(events, e.store, log)
+	e.importRules(rules...)
+	e.exec(`UPDATE rule_state SET checkpoint = now() - interval '3 hours'`)
+	return e
+}
+
+func (e *env) importRules(sources ...string) {
+	e.t.Helper()
+	var rules []postgres.Rule
+	for _, source := range sources {
+		r, err := Parse([]byte(source))
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		rules = append(rules, postgres.Rule{ID: r.ID, Format: r.Format, Title: r.Title, Level: r.Level, Source: source})
+	}
+	if _, err := e.store.ImportRules(e.t.Context(), rules); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) exec(query string) {
+	e.t.Helper()
+	if _, err := e.db.ExecContext(e.t.Context(), query); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) insert(events ...schema.Event) {
+	e.t.Helper()
+	if err := e.events.Insert(e.t.Context(), events); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// found is an alert as "level group: n events".
+func (e *env) alerts() (found []string) {
+	e.t.Helper()
+	all, err := e.store.Alerts(e.t.Context(), 1000)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, a := range all {
+		evidence, err := e.store.Evidence(e.t.Context(), a.ID)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		group := ""
+		for _, g := range a.Group {
+			group += " " + g.Field + "=" + g.Value
+		}
+		found = append(found, fmt.Sprintf("%s%s: %d events", a.Level, group, len(evidence)))
+	}
+	slices.Sort(found)
+	return found
+}
+
+// want runs the detector and compares the alerts.
+func (e *env) want(what string, alerts ...string) {
+	e.t.Helper()
+	for i := range 2 { // a second run must change nothing
+		e.detector.round(e.t.Context())
+		if got := e.alerts(); !slices.Equal(got, alerts) {
+			e.t.Errorf("%s, run %d: alerts %q, want %q", what, i+1, got, alerts)
+		}
+	}
+	rules, err := e.store.Rules(e.t.Context())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, r := range rules {
+		if r.LastError != "" {
+			e.t.Errorf("%s: rule %s failed: %s", what, r.Title, r.LastError)
+		}
+	}
+}
+
+func bruteForceRule(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../rules/native/ssh_brute_force_success.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func login(id, ip string, at time.Time, outcome string) schema.Event {
+	addr := schema.StoredIP(netip.MustParseAddr(ip))
+	return schema.Event{
+		EventID: id, Timestamp: at.UTC().Truncate(time.Millisecond), CollectedAt: at, ReceivedAt: at, IngestedAt: time.Now().UTC(),
+		HostName: "web01", SourceType: "linux.auth", ParseStatus: schema.ParseOK, EventCategory: "authentication", EventAction: "ssh_login",
+		EventOutcome: outcome, EventCount: 1, SourceIP: &addr, UserName: "alice", Attributes: map[string]string{},
+	}
+}
+
+// attack returns failures 10 seconds apart and then a success.
+func attack(ip string, start time.Time, failures int) []schema.Event {
+	var events []schema.Event
+	for i := range failures {
+		events = append(events, login(fmt.Sprintf("%s-f%d", ip, i), ip, start.Add(time.Duration(i)*10*time.Second), "failure"))
+	}
+	return append(events, login(ip+"-s", ip, start.Add(time.Duration(failures)*10*time.Second), "success"))
+}
+
+func TestReferenceScenario(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, starterRules(t)...)
+	start := time.Now().Add(-5 * time.Minute)
+	e.insert(attack("203.0.113.9", start, 20)...)
+	e.want("20 failures, then success", "high host.name=web01 source.ip=203.0.113.9: 21 events")
+
+	all, err := e.store.Alerts(t.Context(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := all[0]
+	if a.RuleID != bruteForceID || a.EvidenceTruncated || a.FirstEventAt.Sub(start).Abs() > time.Millisecond || a.LastEventAt.Sub(a.FirstEventAt) != 200*time.Second {
+		t.Errorf("alert: %+v", a)
+	}
+}
+
+func TestNoAlertWithoutTheWholeSequence(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	start := time.Now().Add(-10 * time.Minute)
+	e.insert(attack("203.0.113.1", start, 19)...)
+	before := attack("203.0.113.2", start, 25)
+	before[25].Timestamp = start.Add(-time.Second).UTC()
+	e.insert(before...)
+	for i := range 20 {
+		e.insert(login(fmt.Sprint("many", i), fmt.Sprintf("198.51.100.%d", i), start, "failure"))
+	}
+	e.insert(login("many-s", "198.51.100.1", start.Add(time.Minute), "success"))
+	e.want("19 failures, success first, different addresses")
+}
+
+func TestDuplicatesDontCount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	start := time.Now().Add(-5 * time.Minute)
+	for range 3 {
+		e.insert(attack("203.0.113.1", start, 19)...)
+		e.insert(attack("203.0.113.2", start, 20)...)
+	}
+	e.want("everything delivered three times", "high host.name=web01 source.ip=203.0.113.2: 21 events")
+
+	// Copies that arrive later count as new for ClickHouse. One of them has another
+	// time, because the log's own time was refused and replaced.
+	again := attack("203.0.113.2", start, 20)
+	again[20].Timestamp = again[20].Timestamp.Add(time.Second)
+	e.insert(again...)
+	e.want("delivered again after the alert", "high host.name=web01 source.ip=203.0.113.2: 21 events")
+}
+
+// The same event with a very different time is still the same event.
+func TestCopyWithAnotherTimeIsNoSecondAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "id: 11111111-2222-4333-8444-555555555555\ntitle: T\nlevel: low\ntype: threshold\ngroup_by: [source.ip]\nwindow: 1m\nmin_count: 1\nwhere: { event.outcome: failure }\n")
+	ev := login("same", "203.0.113.9", time.Now().Add(-time.Hour), "failure")
+	e.insert(ev)
+	e.want("the first copy", "low source.ip=203.0.113.9: 1 events")
+	ev.Timestamp, ev.IngestedAt = time.Now().UTC(), time.Now().UTC()
+	e.insert(ev)
+	e.want("the second copy", "low source.ip=203.0.113.9: 1 events")
+}
+
+func TestRepeatedMessagesCount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	for i, n := range []uint32{18, 19} {
+		events := attack(fmt.Sprintf("203.0.113.%d", i), time.Now().Add(-time.Minute), 2)
+		events[0].EventCount = n
+		e.insert(events...)
+	}
+	e.want("18+1 and 19+1 failures", "high host.name=web01 source.ip=203.0.113.1: 3 events")
+}
+
+// An event gets its ingested_at before the insert, which can take a while. By then
+// the detector has already searched that time.
+func TestSlowInsertsAreFound(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	e.want("nothing yet")
+	events := attack("203.0.113.9", time.Now().Add(-5*time.Minute), 20)
+	for i := range events {
+		events[i].IngestedAt = time.Now().Add(-90 * time.Second).UTC()
+	}
+	e.insert(events...)
+	e.want("stored behind the checkpoint", "high host.name=web01 source.ip=203.0.113.9: 21 events")
+}
+
+func TestLateEvents(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	start := time.Now().Add(-15 * time.Minute)
+	early := func(events []schema.Event, ingested time.Time) []schema.Event {
+		for i := range events {
+			events[i].IngestedAt = ingested.UTC()
+		}
+		return events
+	}
+	// The success arrives in time. The failures come 10 minutes later.
+	first := attack("203.0.113.1", start, 20)
+	e.insert(early(first[20:], first[20].Timestamp)...)
+	// Everything but the last failure arrives in time.
+	second := attack("203.0.113.2", start, 20)
+	e.insert(early(slices.Delete(slices.Clone(second), 19, 20), second[20].Timestamp)...)
+	e.want("before the late events")
+
+	e.insert(first[:20]...)
+	e.insert(second[19])
+	e.insert(attack("203.0.113.3", start, 20)...)
+	e.want("after them",
+		"high host.name=web01 source.ip=203.0.113.1: 21 events",
+		"high host.name=web01 source.ip=203.0.113.2: 21 events",
+		"high host.name=web01 source.ip=203.0.113.3: 21 events")
+	if delay := time.Since(first[20].Timestamp); delay < 10*time.Minute {
+		t.Errorf("the events were only %s late", delay)
+	}
+}
+
+// The detector is stopped at random moments while it works through three hours of
+// attacks, and its transactions fail at random. Every attack must still become one
+// alert with all its events.
+func TestRestartsLoseAndRepeatNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	seed := uint64(time.Now().UnixNano())
+	t.Logf("seed %d", seed)
+	rnd := rand.New(rand.NewPCG(seed, 0))
+	const attacks = 150
+	var events []schema.Event
+	var want []string
+	for i := range attacks {
+		ip := fmt.Sprintf("203.0.113.%d", i)
+		at := time.Now().Add(-time.Duration(5+rnd.IntN(170)) * time.Minute)
+		for _, ev := range attack(ip, at, 20) {
+			ev.IngestedAt = ev.Timestamp.Add(time.Duration(rnd.IntN(3000)) * time.Millisecond)
+			events = append(events, ev)
+		}
+		want = append(want, "high host.name=web01 source.ip="+ip+": 21 events")
+	}
+	slices.Sort(want)
+	e.insert(events...)
+	// The error comes after the alerts are inserted and before the commit.
+	e.exec(`CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF NEW.last_error = '' AND random() < 0.4 THEN RAISE EXCEPTION 'test failure'; END IF; RETURN NEW; END $$`)
+	e.exec(`CREATE TRIGGER fail BEFORE UPDATE ON rule_state FOR EACH ROW EXECUTE FUNCTION fail()`)
+
+	checkpoint := func() time.Time {
+		rules, err := e.store.Rules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rules[0].Checkpoint
+	}
+	start, stops, partial := time.Now(), 0, 0
+	for deadline := start.Add(2 * time.Minute); checkpoint().Before(start); stops++ {
+		if time.Now().After(deadline) {
+			t.Fatalf("not done after %d restarts, checkpoint %s", stops, checkpoint())
+		}
+		if n := len(e.alerts()); n > 0 && n < attacks {
+			partial++
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(rnd.IntN(80))*time.Millisecond)
+		New(e.events, e.store, slog.New(slog.DiscardHandler)).round(ctx)
+		cancel()
+	}
+	t.Logf("%d restarts, %d of them with some alerts stored", stops, partial)
+	if partial < 3 {
+		t.Error("the detector was hardly ever stopped in the middle")
+	}
+	if got := e.alerts(); !slices.Equal(got, want) {
+		t.Errorf("%d alerts, want %d: %q", len(got), len(want), got)
+	}
+}
+
+func TestDetectorsAtTheSameTimeDontRepeatAlerts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	var want []string
+	for round := range 5 {
+		for i := range 20 {
+			ip := fmt.Sprintf("203.0.113.%d", round*20+i)
+			e.insert(attack(ip, time.Now().Add(-5*time.Minute), 20)...)
+			want = append(want, "high host.name=web01 source.ip="+ip+": 21 events")
+		}
+		// So near that one step finds everything, and all detectors take it at once.
+		e.exec(`UPDATE rule_state SET checkpoint = now() - interval '1 minute'`)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for range 6 {
+			wg.Go(func() {
+				<-start
+				New(e.events, e.store, slog.New(slog.DiscardHandler)).round(t.Context())
+			})
+		}
+		close(start)
+		wg.Wait()
+	}
+	slices.Sort(want)
+	if got := e.alerts(); !slices.Equal(got, want) {
+		t.Errorf("%d alerts, want %d: %q", len(got), len(want), got)
+	}
+}
+
+func TestRuleValuesAreData(t *testing.T) {
+	t.Parallel()
+	values := []string{`' OR 1=1 --`, `'; DROP TABLE events; --`, `\' OR 1=1 --`, `{p0:String}`, `%`, `" OR ""="`}
+	rule := func(value string) string {
+		return "id: 11111111-2222-4333-8444-555555555555\ntitle: T\nlevel: low\ntype: threshold\ngroup_by: [user.name]\nwindow: 1m\nmin_count: 1\n" +
+			"where: { user.name: '" + strings.ReplaceAll(value, "'", "''") + "' }\n"
+	}
+	e := newEnv(t, rule("nobody"))
+	for i, v := range append(values, "alice", "bob") {
+		ev := login(fmt.Sprint(i), "203.0.113.9", time.Now(), "failure")
+		ev.UserName = v
+		e.insert(ev)
+	}
+	e.want("a rule for nobody")
+	var want []string
+	for _, v := range values {
+		e.importRules(rule(v))
+		e.exec(`UPDATE rule_state SET checkpoint = now() - interval '1 hour'`)
+		want = append(want, "low user.name="+v+": 1 events")
+		slices.Sort(want)
+		e.want("a rule for "+v, want...)
+	}
+}
+
+// An attacker chooses user names. None of them may stop a rule.
+func TestHostileGroupValuesDontStopARule(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "id: 11111111-2222-4333-8444-555555555555\ntitle: T\nlevel: low\ntype: threshold\ngroup_by: [user.name]\nwindow: 1m\nmin_count: 1\nwhere: { event.outcome: failure }\n")
+	long := strings.Repeat("a", 200_000)
+	names := []string{"\x00", "\xff", "\xff\xfe", "\xff\x00", long + "a", long + "b", "x\ny\x1b[2J", `{"a":1}`, `\u0000`, "é"}
+	at := time.Now() // the same for all, so that names that look the same once stored could end up in one alert
+	for i, name := range names {
+		ev := login(fmt.Sprint(i), "203.0.113.9", at, "failure")
+		ev.UserName = name
+		e.insert(ev)
+	}
+	e.detector.round(t.Context())
+	e.detector.round(t.Context())
+	if got := e.alerts(); len(got) != len(names) {
+		t.Errorf("%d alerts, want one for each of the %d names: %.300q", len(got), len(names), got)
+	}
+}
+
+// An attack that goes on for an hour is searched in several steps. It is one alert
+// with a limited number of events.
+func TestLongAttackIsOneAlert(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "id: 11111111-2222-4333-8444-555555555555\ntitle: T\nlevel: medium\ntype: threshold\ngroup_by: [source.ip]\nwindow: 5m\nmin_count: 50\nwhere: { event.outcome: failure }\n")
+	start := time.Now().Add(-time.Hour)
+	var events []schema.Event
+	for i := range 3600 {
+		ev := login(fmt.Sprint(i), "203.0.113.9", start.Add(time.Duration(i)*time.Second), "failure")
+		ev.IngestedAt = ev.Timestamp.Add(time.Second)
+		events = append(events, ev)
+	}
+	e.insert(events...)
+	e.want("an hour of failures", "medium source.ip=203.0.113.9: 1000 events")
+	all, err := e.store.Alerts(t.Context(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := all[0]; !a.EvidenceTruncated || a.LastEventAt.Sub(a.FirstEventAt).Round(time.Second) != 3599*time.Second {
+		t.Errorf("alert: %+v", a)
+	}
+}
+
+func TestRuleState(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	old := time.Now().Add(-10 * time.Minute)
+	stored := func(ip string, ingested time.Time) {
+		events := attack(ip, old, 20)
+		for i := range events {
+			events[i].IngestedAt = ingested.UTC()
+		}
+		e.insert(events...)
+	}
+	one, two := "high host.name=web01 source.ip=203.0.113.1: 21 events", "high host.name=web01 source.ip=203.0.113.2: 21 events"
+
+	stored("203.0.113.9", old)
+	e.importRules(bruteForceRule(t))
+	e.want("a new rule and an old attack")
+	stored("203.0.113.1", time.Now())
+	e.want("an attack after the import", one)
+
+	if err := e.store.SetRuleEnabled(ctx, bruteForceID, false); err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE rule_state SET checkpoint = now() - interval '1 hour'`)
+	stored("203.0.113.8", old)
+	e.want("while the rule is off", one)
+	if err := e.store.SetRuleEnabled(ctx, bruteForceID, true); err != nil {
+		t.Fatal(err)
+	}
+	e.want("after it was off", one)
+
+	// The clock was wrong and is set back.
+	e.exec(`UPDATE rule_state SET checkpoint = now() + interval '1 day'`)
+	stored("203.0.113.2", time.Now())
+	e.want("a checkpoint in the future", one, two)
+	rules, err := e.store.Rules(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(rules[0].Checkpoint); d < 0 || d > time.Minute {
+		t.Errorf("the checkpoint is %s old", d)
+	}
+}
+
+// A rule that can't run says so and doesn't hold up the others.
+func TestBrokenRuleDoesntStopOthers(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, bruteForceRule(t))
+	e.exec(`INSERT INTO rules (rule_id, format, title, level, source) VALUES ('11111111-2222-4333-8444-555555555555', 'sigma', 'A', 'low', 'x: y')`)
+	e.exec(`INSERT INTO rule_state (rule_id, checkpoint) VALUES ('11111111-2222-4333-8444-555555555555', now() - interval '1 hour')`)
+	e.insert(attack("203.0.113.9", time.Now().Add(-5*time.Minute), 20)...)
+	e.detector.round(t.Context())
+	if got := e.alerts(); len(got) != 1 {
+		t.Errorf("alerts %q, want one", got)
+	}
+	rules, err := e.store.Rules(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if broken := rules[0]; !strings.Contains(broken.LastError, "can't be used") || time.Since(broken.Checkpoint) < time.Hour {
+		t.Errorf("state of the broken rule: %+v", broken)
+	}
+}
+
+func starterRules(t *testing.T) (sources []string) {
+	t.Helper()
+	for _, path := range starterFiles(t) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, string(data))
+	}
+	return sources
+}
+
+func starterFiles(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("../../rules/*/*.yml")
+	if err != nil || len(files) != 10 {
+		t.Fatalf("found %d starter rules, want 10: %v", len(files), err)
+	}
+	return files
+}
+
+// Each starter rule has a sample in which every event belongs to one alert, and
+// one that comes close without an alert.
+func TestStarterRules(t *testing.T) {
+	t.Parallel()
+	cfg := newEnv(t).cfg.ClickHouse
+	for _, path := range starterFiles(t) {
+		name := strings.TrimSuffix(filepath.Base(path), ".yml")
+		t.Run(name, func(t *testing.T) {
+			source, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule, err := Parse(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			try := func(kind string) (int, []Match) {
+				t.Helper()
+				f, err := os.Open(filepath.Join("../../test/testdata/rules", name+"."+kind+".ndjson"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				sample, err := ReadSample(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				matches, err := Test(t.Context(), cfg, rule, sample)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return len(sample), matches
+			}
+			if n, matches := try("match"); len(matches) != 1 || len(matches[0].Evidence) != n {
+				t.Errorf("matching sample: %d matches, want one with all %d events: %+v", len(matches), n, matches)
+			}
+			if _, matches := try("other"); len(matches) != 0 {
+				t.Errorf("other sample: %+v", matches)
+			}
+		})
+	}
+}

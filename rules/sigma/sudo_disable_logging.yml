@@ -1,0 +1,50 @@
+title: Logging stopped or logs deleted with sudo
+id: 942b834a-ec36-4cd0-a9ba-ac10106be10d
+status: test
+description: >
+  A command stops a logging service or the SIEM's agent, or deletes files below /var/log. Attackers do
+  this to hide what comes next.
+author: Sentrix
+date: 2026-12-29
+tags:
+  - attack.defense_evasion
+  - attack.t1070.002
+  - attack.t1562.001
+logsource:
+  product: linux
+  service: sudo
+detection:
+  allowed:
+    event.action: sudo_command
+    event.outcome: success
+  stop_verb:
+    process.command_line|contains:
+      - 'systemctl stop '
+      - 'systemctl disable '
+      - 'systemctl mask '
+      - 'systemctl kill '
+  stop_service:
+    process.command_line|contains:
+      - 'rsyslog'
+      - 'journald'
+      - 'auditd'
+      - 'siem-agent'
+  stop_direct:
+    process.command_line|contains:
+      - 'service rsyslog stop'
+      - 'service auditd stop'
+      - 'auditctl -e 0'
+      - 'auditctl -D'
+  delete_tool:
+    process.executable|endswith:
+      - '/rm'
+      - '/shred'
+      - '/truncate'
+      - '/unlink'
+  delete_target:
+    process.command_line|contains: '/var/log'
+  condition: allowed and ((stop_verb and stop_service) or stop_direct or all of delete_*)
+falsepositives:
+  - Maintenance by an administrator
+  - Scripts that remove old logs
+level: high

@@ -1,0 +1,12 @@
+id: 8b0cfeba-ac59-4c59-ac88-a53827af4506
+title: SSH brute force
+description: >
+  An address fails to log in at least 50 times within 10 minutes. This is common on hosts that are
+  reachable from the internet. It matters more if password logins are allowed there.
+level: medium
+type: threshold
+group_by: [source.ip, host.name]
+window: 10m
+where: { event.category: authentication, event.action: ssh_login, event.outcome: failure }
+min_count: 50
+tags: [attack.credential_access, attack.t1110]

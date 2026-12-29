@@ -1,0 +1,12 @@
+id: 36bb04d6-7546-4cd3-86e9-3427490c7f20
+title: Successful login from an address on a threat list
+description: >
+  Someone logged in from an address or network that one of your threat feeds warns about. The attribute
+  threat.feed of the event names the feed. Needs an imported feed.
+level: critical
+type: threshold
+group_by: [source.ip, host.name]
+window: 1h
+where: { event.category: authentication, event.outcome: success, threat.match: true }
+min_count: 1
+tags: [attack.initial_access, attack.t1078]

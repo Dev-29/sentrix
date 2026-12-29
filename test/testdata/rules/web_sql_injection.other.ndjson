@@ -1,0 +1,4 @@
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:00 +0000] \"GET /item?id=1 HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:05 +0000] \"GET /union-select-committee HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:10 +0000] \"GET /search?q=trade%20union HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [29/Dec/2026:10:00:15 +0000] \"GET /search?q=select+a+seat HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}

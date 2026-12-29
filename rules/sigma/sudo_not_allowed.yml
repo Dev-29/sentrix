@@ -1,0 +1,24 @@
+title: Refused sudo command
+id: 662d5883-912a-4064-a04b-e750bbf3b9d0
+status: test
+description: A user tried to run a command with sudo that they aren't allowed to run.
+author: Sentrix
+date: 2026-12-29
+tags:
+  - attack.privilege_escalation
+  - attack.t1548.003
+logsource:
+  product: linux
+  service: sudo
+detection:
+  selection:
+    event.action: sudo_command
+    event.outcome: failure
+    attributes.event.reason|contains:
+      - 'NOT in sudoers'
+      - 'NOT authorized on host'
+      - 'command not allowed'
+  condition: selection
+falsepositives:
+  - A new administrator whose rights are not set up yet
+level: medium

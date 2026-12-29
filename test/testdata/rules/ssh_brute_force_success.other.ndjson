@@ -1,0 +1,109 @@
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40000 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40010 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40020 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40030 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40040 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40050 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40060 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40070 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40080 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40090 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40100 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40110 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40120 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40130 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40140 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40150 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40160 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40170 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40180 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:15.000000+00:00 web01 sshd-session[702]: Accepted password for alice from 203.0.113.9 port 40195 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sshd-session[702]: Accepted password for alice from 203.0.113.10 port 40000 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40005 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:15.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40015 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:25.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40025 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:35.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40035 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:45.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40045 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:55.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40055 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40065 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:15.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40075 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:25.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40085 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:35.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40095 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:45.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40105 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:55.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40115 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40125 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:15.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40135 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:25.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40145 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:35.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40155 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:45.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40165 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:55.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40175 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40185 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:15.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40195 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:25.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40205 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:35.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40215 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:45.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40225 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:55.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40235 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:04:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.10 port 40245 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.1 port 40000 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.2 port 40010 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.3 port 40020 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.4 port 40030 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.5 port 40040 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.6 port 40050 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.7 port 40060 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.8 port 40070 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.9 port 40080 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.10 port 40090 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.11 port 40100 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.12 port 40110 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.13 port 40120 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.14 port 40130 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.15 port 40140 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:30.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.16 port 40150 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.17 port 40160 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:50.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.18 port 40170 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.19 port 40180 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:10.000000+00:00 web01 sshd-session[702]: Failed password for alice from 198.51.100.20 port 40190 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:25.000000+00:00 web01 sshd-session[702]: Accepted password for alice from 198.51.100.1 port 40205 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40000 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40020 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40040 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40060 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40080 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40100 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40120 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40140 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:02:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40160 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40180 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40200 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:03:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40220 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:04:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40240 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:04:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40260 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:04:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40280 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:05:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40300 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:05:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40320 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:05:40.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40340 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:06:00.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40360 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:06:20.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.11 port 40380 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:06:25.000000+00:00 web01 sshd-session[702]: Accepted password for alice from 203.0.113.11 port 40385 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:01.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:02.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:03.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:04.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:05.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:06.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:07.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:08.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:09.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:11.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:12.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:13.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:14.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:15.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:16.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:17.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:18.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:19.000000+00:00 web01 su[928]: FAILED SU (to root) alice on pts/0"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 su[928]: (to root) alice on pts/0"}

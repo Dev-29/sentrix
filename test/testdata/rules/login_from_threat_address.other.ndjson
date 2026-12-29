@@ -1,0 +1,3 @@
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sshd-session[702]: Accepted password for alice from 203.0.113.9 port 40000 ssh2"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:05.000000+00:00 web01 sshd-session[702]: Failed password for alice from 203.0.113.9 port 40005 ssh2", "threat.match": true}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:09.000000+00:00 web01 sshd-session[702]: Disconnected from user alice 203.0.113.9 port 40000", "threat.match": true}
