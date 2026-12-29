@@ -19,8 +19,10 @@ import (
 
 // A real browser uses the interface of a real server. An attacker has put HTML in
 // everything that they can choose. What the browser does is in web/test.
+//
+// It runs before the parallel tests and not next to them. When those start or stop
+// containers, the network changes, and Chromium then drops its connections.
 func TestInterface(t *testing.T) {
-	t.Parallel()
 	s := stack.Start(t)
 	const (
 		hostile  = `<img src=x onerror=alert(1)>`
@@ -95,6 +97,12 @@ where: { event.outcome: failure }
 	t.Logf("browser tests:\n%s", out)
 	if err != nil {
 		t.Errorf("browser tests: %v", err)
+		// What the page showed when a test failed
+		states, _ := filepath.Glob(filepath.Join(s.Dir, "browser", "*", "error-context.md"))
+		for _, path := range states {
+			state, err := os.ReadFile(path)
+			t.Logf("%s: %v\n%s", path, err, state)
+		}
 	}
 	if out := server.Output(); strings.Contains(out, "onerror") {
 		t.Errorf("the server's log has log content:\n%s", out)

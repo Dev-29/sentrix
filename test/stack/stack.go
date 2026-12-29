@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -377,14 +378,22 @@ func (l *lockedBuffer) String() string {
 	return l.b.String()
 }
 
+var portsTried atomic.Int64
+
+// freeAddr returns an address to listen on later. The port is below those that the
+// system gives to outgoing connections, so nothing takes it by chance until then.
 func freeAddr(t *testing.T) string {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		// Tests in other processes start elsewhere.
+		addr := fmt.Sprintf("127.0.0.1:%d", 20000+(int64(os.Getpid())*101+portsTried.Add(1))%12000)
+		if l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", addr); err == nil {
+			_ = l.Close()
+			return addr
+		}
 	}
-	defer l.Close()
-	return l.Addr().String()
+	t.Fatal("no free port")
+	return ""
 }
 
 func freePort(t *testing.T) string {
