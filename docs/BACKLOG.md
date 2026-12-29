@@ -10,3 +10,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Add `siem admin agent list` with host name, version, last heartbeat and certificate end.
 - Add a command that creates the CA and a gateway certificate for real host names, and one to replace the CA.
 - Warn an operator when a used or expired token is tried, and when an agent's certificate is about to expire.
+- Parse other programs in `auth.log` (`useradd`, `passwd`, `systemd-logind`) and Apache's access log.
+- Support domains and file hashes as threat indicators, and let indicators expire.
+- Check stored events against newly imported indicators.
+- Add commands that list the imported assets and feeds.

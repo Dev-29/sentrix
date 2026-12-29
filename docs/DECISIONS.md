@@ -105,3 +105,33 @@ SSD. These are short single runs, not the 10-minute load test, which is still to
   outlives the CA, so towards the end of the CA's life they get shorter.
 - **The systemd unit is tested in a container that runs systemd and rsyslog,** by running the commands from
   the README. The container needs `SYS_ADMIN` for systemd's mounts, but isn't privileged.
+
+## Phase 4
+
+- **One line per login attempt counts.** sshd, PAM and su write several lines about one attempt. Only the one
+  with the result gets the outcome `success` or `failure`, the others get `unknown`. The spec's example rule
+  counts every authentication failure, and would otherwise count each attempt several times.
+- **There is a third `parse_status`, `partial`,** next to the spec's `ok` and `failed`. `auth.log` has many lines from
+  other programs. Their time and program are worth keeping, but calling them `ok` would hide that the message
+  wasn't understood.
+- **A field that the sender could have forged is left out.** For example, a certificate's name can contain a second
+  address, and a directory name a second `USER=` for sudo. Where the line doesn't show which one is real, the
+  event is `partial`.
+- **When the clocks go back, the reading closest to `collected_at` is used.** An agent that catches up after hours
+  offline can put a line from the repeated hour one hour off. The line itself doesn't say which one is meant.
+- **A repeat count is taken as it is,** up to 4,294,967,295. Whoever can forge it can also write the lines themselves.
+- **JSON lines that name a field twice are refused,** also in two spellings such as `user.name` and
+  `{"user": {"name"}}`. Programs disagree on which one counts, which attackers use.
+- **Assets and threat indicators are imported from CSV into PostgreSQL,** with a command. The spec names both the
+  CSV files and the tables. The processor therefore needs PostgreSQL's address, but not a running PostgreSQL.
+- **Enrichers work only on data in memory** and load it in the background, so none of them can hold up events.
+  GeoIP files are read as a whole and not mapped: if a mapped file is cut short, the process ends.
+- **Networks larger than /8 (IPv4) or /16 (IPv6) are refused as indicators.** One `0.0.0.0/0` in a feed would mark
+  every event.
+- **Sample lines come from real programs** in containers: Debian 13, Ubuntu 18.04 and nginx 1.30, with changed
+  addresses, host names and key fingerprints. Only the JSON lines were written by hand.
+- **New libraries:** `maxminddb-golang` reads the GeoIP files. `mmdbwriter` and `netipx` create them for tests and
+  aren't part of the binaries.
+
+End to end with all of this on, two runs of 300,000 events reached 24,258 and 23,547 events per second on the laptop
+described above, the same as before.

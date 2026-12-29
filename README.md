@@ -1,10 +1,10 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 3.** An agent
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 4.** An agent
 enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
-over mTLS to the server, which parses SSH logins and stores everything searchably. There are no
-detection rules or UI yet.
+over mTLS to the server, which parses and enriches the lines and stores everything searchably. There are
+no detection rules or UI yet.
 
 ## Quick start
 
@@ -94,9 +94,11 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `gateway.key_file` | `SIEM_GATEWAY_KEY_FILE` | |
 | `gateway.client_ca_file` | `SIEM_GATEWAY_CLIENT_CA_FILE` | |
 | `gateway.client_ca_key_file` | `SIEM_GATEWAY_CLIENT_CA_KEY_FILE` | |
+| `enrichment.geoip_country_file` | `SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE` | none |
+| `enrichment.geoip_asn_file` | `SIEM_ENRICHMENT_GEOIP_ASN_FILE` | none |
 
-Each command asks only for the settings it needs. The gateway role needs PostgreSQL for agent
-heartbeats, but events keep flowing while PostgreSQL is down. The metrics listeners have no authentication, so
+Each command asks only for the settings it needs. The gateway uses PostgreSQL for agents and the processor
+for enrichment lists, but events keep flowing while PostgreSQL is down. The metrics listeners have no authentication, so
 keep them on a private address. The agent's is `127.0.0.1:9465` unless its file sets `metrics_addr`.
 
 Check an agent file with `siem-agent check-config --config agent.json`.
@@ -120,6 +122,70 @@ Check an agent file with `siem-agent check-config --config agent.json`.
 
 The server needs the CA key to sign certificates. Whoever gets that key can pose as any agent, so protect
 the file and keep a copy offline.
+
+## Log formats
+
+The `source_type` of an agent's input chooses the parser:
+
+| `source_type` | Reads |
+|---|---|
+| `linux.auth` | `auth.log` or `secure` with classic or ISO dates: sshd, sudo, su, and PAM lines of any program |
+| `nginx.access` | nginx's `combined` format, the common format, and `combined` followed by `"$http_x_forwarded_for"` |
+| `json` | one JSON object per line |
+
+Each event has a `parse_status`. The metric `processor_events_total` counts them:
+
+- **`ok`**: the line was understood.
+- **`partial`**: only part of it was. For `linux.auth` the time, program and process ID are kept. This is also
+  the status of a line in which the sender may have forged a field: that field is left empty.
+- **`failed`**: nothing was understood. Only the original text and the time of collection are stored.
+
+Good to know when you search or write rules:
+
+- **One failed login is one event** with `event.category=authentication` and `event.outcome=failure`. sshd and PAM
+  write more lines about the same attempt. Those have the outcome `unknown`.
+- **Repeated messages.** When rsyslog writes `message repeated 5 times`, the event has `event.count=5`.
+- **sudo and su.** `user.name` is the user who ran the command. The account they wanted is in the attribute
+  `user.target.name`.
+- **nginx behind a proxy.** `source.ip` is the address that connected, so it is the proxy's unless you set up nginx's
+  `real_ip` module. The `X-Forwarded-For` header is only an attribute, because anyone can send it.
+- **JSON.** Names of the SIEM's own schema, such as `user.name` or `{"source": {"ip": ...}}`, fill those fields.
+  The time comes from `@timestamp`, `timestamp`, `time` or `ts`. Everything else becomes an attribute, up to
+  200 per event. A line can't set what the SIEM decides, such as `agent.id` or `threat.match`.
+
+## Enrichment
+
+The server adds this to events, if it has the data:
+
+| Field | From |
+|---|---|
+| `source.geo.country` | a MaxMind DB file with countries, such as GeoLite2 Country or City |
+| `source.asn` | a MaxMind DB file with AS numbers, such as GeoLite2 ASN |
+| `asset.criticality` | your list of hosts |
+| `threat.match` | your threat feeds, compared with the source and the destination address |
+
+You download the MaxMind files yourself, because they need a licence, and set their paths in the configuration.
+The other two are CSV files that you import:
+
+```sh
+cat > /tmp/assets.csv <<'CSV'
+host_name,criticality,description
+web01,high,public web server
+CSV
+cat > /tmp/threats.csv <<'CSV'
+indicator,description
+203.0.113.0/28,example scanner
+CSV
+bin/siem admin assets import /tmp/assets.csv
+bin/siem admin threats import --feed example /tmp/threats.csv
+```
+
+Criticality is `low`, `medium`, `high` or `critical`. An indicator is an IP address or a network. An import
+replaces the whole list, or everything from the same feed. A file with any mistake is refused as a whole.
+
+The server uses a new import or a changed file within a minute, for events that arrive from then on. If a file is
+damaged or PostgreSQL is down, it keeps the data it has. If it has none, events are stored without it.
+`enrichment_failures_total` counts both the failed loads and those events.
 
 ## Install the agent on a Linux host
 
@@ -191,5 +257,6 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
   10-minute load test is still to come. The figures are in [docs/DECISIONS.md](docs/DECISIONS.md).
 - There is no command yet that lists agents, replaces the CA or creates a gateway certificate for a real
   host name.
-- Only SSH password and public key logins are parsed. Other lines are stored with
-  `parse_status=failed` and their original text.
+- Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
+- Threat indicators can only be IP addresses and networks. Events that were stored before an import aren't
+  checked again.
