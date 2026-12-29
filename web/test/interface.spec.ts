@@ -1,0 +1,289 @@
+import { createHmac } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { type Browser, type Page, expect, test } from '@playwright/test'
+
+type Role = 'viewer' | 'analyst' | 'admin'
+
+interface Setup {
+  url: string
+  passwords: Record<Role, string>
+  hostile: string
+  attacker: string
+  rule: string
+  agent: string
+}
+
+const setup = JSON.parse(process.env['SIEM_UI_TEST'] ?? 'null') as Setup
+const newPassword = 'three little words here'
+const shots = process.env['SHOTS'] // keep a picture of every page in this folder
+
+test.describe.configure({ mode: 'serial' }) // the tests use the same alert and users
+
+// What the pages did that they must not do.
+const problems: string[] = []
+
+async function open(browser: Browser, colorScheme: 'light' | 'dark' = 'light'): Promise<Page> {
+  const context = await browser.newContext({ baseURL: setup.url, colorScheme, acceptDownloads: true })
+  const page = await context.newPage()
+  page.on('dialog', (dialog) => {
+    problems.push(`${page.url()}: a dialog says ${dialog.message()}`)
+    void dialog.dismiss()
+  })
+  page.on('pageerror', (error) => problems.push(`${page.url()}: ${error.message}`))
+  page.on('console', (message) => {
+    // The browser reports every status such as 401 as an error too.
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(`${page.url()}: ${message.text()}`)
+  })
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.protocol !== 'blob:' && (url.origin !== setup.url || url.pathname.endsWith('/x'))) problems.push(`${page.url()}: requested ${request.url()}`)
+  })
+  return page
+}
+
+function codeFor(secret: string): string {
+  const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => Number.parseInt(b, 2)))
+  const step = Buffer.alloc(8)
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)))
+  const sum = createHmac('sha1', key).update(step).digest()
+  const start = (sum.at(-1) ?? 0) & 15
+  return String((sum.readUInt32BE(start) & 0x7fff_ffff) % 1_000_000).padStart(6, '0')
+}
+
+async function login(page: Page, role: Role, password: string) {
+  await page.goto('/')
+  await page.getByLabel('Name').fill(`test-${role}`)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Log in' }).click()
+}
+
+async function firstLogin(page: Page, role: Role) {
+  await login(page, role, setup.passwords[role])
+  await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible()
+  await picture(page, `first-login-${role}`)
+  await page.getByLabel('Current password').fill(setup.passwords[role])
+  await page.getByLabel('New password', { exact: true }).fill(newPassword)
+  await page.getByLabel('New password again').fill(newPassword)
+  await page.getByRole('button', { name: 'Change password' }).click()
+}
+
+async function picture(page: Page, name: string) {
+  if (shots) await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
+}
+
+// harmless checks that the page shows the attacker's text as text.
+async function harmless(page: Page, times: number) {
+  await expect(page.getByText(setup.hostile).first()).toBeVisible()
+  expect(await page.getByText(setup.hostile).count(), `${page.url()} shows the text`).toBeGreaterThanOrEqual(times)
+  expect(await page.locator('img, script:not([src]), iframe, object').count(), `${page.url()} has elements that nobody put there`).toBe(0)
+}
+
+const pages: Partial<Record<Role, Page>> = {}
+
+function as(role: Role): Page {
+  const page = pages[role]
+  if (!page) throw new Error(`${role} isn't logged in`)
+  return page
+}
+
+test.afterAll(async () => {
+  await Promise.all(Object.values(pages).map((page) => page.context().close()))
+})
+
+test('a wrong password says nothing about the reason', async ({ browser }) => {
+  const page = await open(browser, 'dark')
+  await login(page, 'viewer', 'wrong')
+  await expect(page.getByRole('alert')).toHaveText('The name, the password or the code is wrong.')
+  await picture(page, 'login-dark')
+  await page.context().close()
+})
+
+test('the first login asks for a password, and an admin also for codes', async ({ browser }) => {
+  const viewer = await open(browser)
+  await firstLogin(viewer, 'viewer')
+  await expect(viewer.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  expect(await viewer.evaluate(() => document.cookie), 'scripts can see the session').toBe('')
+
+  const analyst = await open(browser, 'dark')
+  await firstLogin(analyst, 'analyst')
+  await expect(analyst.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+
+  const admin = await open(browser)
+  await firstLogin(admin, 'admin')
+  await expect(admin.getByRole('heading', { name: 'Set up one-time codes' })).toBeVisible()
+  await admin.getByLabel('Your password').fill(newPassword)
+  await admin.getByRole('button', { name: 'Set up codes' }).click()
+  await expect(admin.getByRole('img', { name: 'QR code with the key' })).toBeVisible()
+  const secret = (await admin.locator('.key').innerText()).replaceAll(' ', '')
+  await picture(admin, 'codes')
+  await admin.getByLabel('Code that the app shows').fill(codeFor(secret))
+  await admin.getByRole('button', { name: 'Confirm' }).click()
+  await expect(admin.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  Object.assign(pages, { viewer, analyst, admin })
+})
+
+test('from an alert to its evidence and to everything from that address in three clicks', async () => {
+  const page = as('analyst')
+  await page.goto('/alerts')
+  let clicks = 0
+  const click = async (name: string | RegExp) => {
+    clicks += 1
+    await page.getByRole('link', { name }).first().click()
+  }
+  await harmless(page, 2)
+  await picture(page, 'alerts-dark')
+  await click(/^Login failed/)
+  await expect(page.locator('.timeline tbody tr')).toHaveCount(3)
+  await harmless(page, 5)
+  await picture(page, 'alert-dark')
+  await click(`from ${setup.attacker}`)
+  // The three events of the alert and the two others from the same address.
+  await expect(page.locator('.events tbody tr')).toHaveCount(5)
+  await expect(page.locator('.events')).toContainText('bob')
+  await expect(page.locator('.events')).not.toContainText('carol')
+  await picture(page, 'activity-dark')
+  expect(clicks).toBeLessThanOrEqual(3)
+})
+
+test('text from a log is only text on every page', async () => {
+  const page = as('admin')
+  const visit = async (path: string, title: string, times: number) => {
+    await page.goto(path)
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(page.getByText('Loading…')).toHaveCount(0)
+    if (times > 0) await harmless(page, times)
+    await picture(page, path.slice(1).replaceAll(/\W+/g, '-'))
+  }
+  await visit('/alerts', 'Alerts', 2)
+  await visit('/alerts/1', 'Login failed', 5)
+  await page.locator('.expand').first().click()
+  await expect(page.locator('.details .values')).toBeVisible()
+  await harmless(page, 12)
+  // Characters that turn text around or that a terminal obeys are visible.
+  await expect(page.locator('.details')).toContainText(String.raw`\u{202e}\x1b[31m`)
+  await picture(page, 'event')
+  await visit('/search?range=24h', 'Search', 6)
+  await visit(`/search?range=30d&f=${encodeURIComponent(`is:user.name:${setup.hostile}`)}`, 'Search', 3)
+  await expect(page.getByLabel('Value')).toHaveValue(setup.hostile)
+  await visit('/rules', 'Rules', 1)
+  await visit(`/rules/${setup.rule}`, 'Login failed', 3)
+  await visit('/agents', 'Agents', 1)
+  await visit('/health', 'System health', 1)
+  await visit('/audit', 'Audit log', 1)
+  await visit('/users', 'Users', 0)
+  await visit('/account', 'Your account', 0)
+  await visit(`/${encodeURIComponent(setup.hostile)}`, 'Not found', 0)
+})
+
+test('a search takes filters, says what is wrong and exports a table', async () => {
+  const page = as('viewer')
+  await page.goto('/search')
+  await page.getByLabel('Field').fill('source.ip')
+  await page.getByLabel('Value').fill('nonsense')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await expect(page.getByRole('alert')).toContainText('IP address')
+  await page.getByLabel('Value').fill(setup.attacker)
+  await page.getByRole('button', { name: 'Add a filter' }).click()
+  await page.getByLabel('Field').nth(1).fill('user.name')
+  await page.getByLabel('Condition').nth(1).selectOption('must not')
+  await page.getByLabel('Comparison').nth(1).selectOption('contains')
+  await page.getByLabel('Value').nth(1).fill('IMG')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await expect(page.locator('.events tbody tr')).toHaveCount(2)
+  await expect(page.getByLabel('Condition').nth(1)).toHaveValue('not')
+  const waiting = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export as CSV' }).click()
+  const file = await waiting
+  expect(file.suggestedFilename()).toMatch(/^events-[\d-]+\.csv$/)
+  const text = await readFile(await file.path(), 'utf8')
+  expect(text).toContain('eve')
+  expect(text).not.toContain('carol')
+  await page.goBack()
+  await expect(page.getByRole('alert')).toContainText('IP address')
+})
+
+test('each role sees what it can do', async () => {
+  const viewer = as('viewer')
+  await viewer.goto('/alerts/1')
+  await expect(viewer.getByRole('heading', { name: 'Evidence' })).toBeVisible()
+  await expect(viewer.getByRole('heading', { name: 'Work on it' })).toHaveCount(0)
+  await expect(viewer.getByRole('link', { name: 'Users' })).toHaveCount(0)
+  await viewer.goto('/users')
+  await expect(viewer.getByRole('heading', { name: 'Not found' })).toBeVisible()
+
+  const analyst = as('analyst')
+  await analyst.goto('/alerts/1')
+  await analyst.getByRole('button', { name: 'Start to investigate' }).click()
+  await analyst.getByLabel('Note').fill(`asked ${setup.hostile}`)
+  await analyst.getByLabel('Result').selectOption('Close: a false alarm')
+  await analyst.getByRole('button', { name: 'Close the alert' }).click()
+  await expect(analyst.locator('.notes')).toContainText(`closed as false positive: asked ${setup.hostile}`)
+  await expect(analyst.locator('.page-head')).toContainText('closed: false positive')
+  await expect(analyst.locator('.notes')).toContainText('test-analyst')
+  await harmless(analyst, 5)
+  await analyst.goto(`/rules/${setup.rule}`)
+  await expect(analyst.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
+  await analyst.getByText('Add a suppression').click()
+  await analyst.getByLabel('Condition').fill('source.ip: 10.0.0.5')
+  await analyst.getByLabel('Reason').fill('a scanner')
+  await analyst.getByRole('button', { name: 'Add suppression' }).click()
+  await expect(analyst.getByRole('cell', { name: 'a scanner' })).toBeVisible()
+})
+
+test('an admin manages rules, agents and users', async ({ browser }) => {
+  const page = as('admin')
+  await page.goto(`/rules/${setup.rule}`)
+  await page.getByRole('button', { name: 'Turn off' }).click()
+  await expect(page.getByRole('button', { name: 'Turn on' })).toBeVisible()
+  await page.getByText('Change this rule').click()
+  const source = page.getByLabel('Rule in YAML')
+  await source.fill((await source.inputValue()).replace('min_count: 3', 'min_count: 0'))
+  await page.getByRole('button', { name: 'Save rule' }).click()
+  await expect(page.getByRole('alert')).toContainText('min_count')
+  await source.fill((await source.inputValue()).replace('min_count: 0', 'min_count: 4'))
+  await page.getByRole('button', { name: 'Save rule' }).click()
+  await expect(page.locator('pre')).toContainText('min_count: 4')
+
+  await page.goto('/agents')
+  await page.getByText('Add an agent').click()
+  await page.getByRole('button', { name: 'Create token' }).click()
+  await expect(page.locator('.secret')).toHaveCount(2)
+  await picture(page, 'token')
+  const row = page.getByRole('row').filter({ hasText: setup.agent })
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await row.getByRole('button', { name: 'Cancel' }).click()
+  await expect(row).toContainText('working')
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await row.getByRole('button', { name: 'Revoke' }).click()
+  await expect(row).toContainText('revoked')
+
+  await page.goto('/users')
+  await page.getByText('Add a user').click()
+  await page.getByLabel('Name').fill('test-new')
+  await page.getByRole('button', { name: 'Add user' }).click()
+  await expect(page.locator('.secret code')).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'test-new' })).toContainText('first login pending')
+  await picture(page, 'new-user')
+
+  // An open session ends when an admin disables the user.
+  const other = await open(browser)
+  await login(other, 'viewer', newPassword)
+  await expect(other.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  const viewer = page.getByRole('row').filter({ hasText: 'test-viewer' })
+  await viewer.getByRole('button', { name: 'Disable' }).click()
+  await viewer.getByRole('button', { name: 'Disable' }).click()
+  await expect(viewer).toContainText('disabled')
+  await other.getByRole('link', { name: 'Rules' }).click()
+  await expect(other.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await other.context().close()
+
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await page.goto('/alerts')
+  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+})
+
+test('no page ran a script, loaded something from elsewhere or broke its policy', () => {
+  expect(problems).toEqual([])
+})

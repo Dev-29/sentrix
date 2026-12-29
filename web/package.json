@@ -1,0 +1,28 @@
+{
+  "name": "sentrix-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "dev": "vite",
+    "lint": "tsc --noEmit && oxlint --deny-warnings src test vite.config.ts playwright.config.ts"
+  },
+  "dependencies": {
+    "qrcode.react": "4.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "oxlint": "1.100.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}

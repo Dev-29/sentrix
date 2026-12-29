@@ -44,14 +44,27 @@ migrate: $(ENV_FILE) build ## Apply database migrations
 serve: $(ENV_FILE) build ## Run the server with the local credentials
 	@$(LOAD_ENV) bin/siem serve
 
+# The web interface is built again only if something in it has changed.
+WEB_SOURCES := $(shell find web/src web/public -type f) web/index.html web/vite.config.ts web/tsconfig.json
+
+web/node_modules/.package-lock.json: web/package.json web/package-lock.json web/.npmrc
+	cd web && npm ci --no-audit
+	@touch $@
+
+web/dist/index.html: web/node_modules/.package-lock.json $(WEB_SOURCES)
+	cd web && npm run --silent build
+
+.PHONY: web
+web: web/dist/index.html ## Build the web interface in web/dist, which the binary includes
+
 .PHONY: build
-build: ## Build static binaries for this machine in bin/
+build: web ## Build the web interface and static binaries for this machine in bin/
 	CGO_ENABLED=0 go build -trimpath -o bin/ $(BINARIES)
 
 .PHONY: build-all $(PLATFORMS:%=build-%)
 build-all: $(PLATFORMS:%=build-%) ## Build static binaries for Linux and Windows in dist/
 
-$(PLATFORMS:%=build-%): build-%:
+$(PLATFORMS:%=build-%): build-%: web
 	@mkdir -p dist/$*
 	CGO_ENABLED=0 GOOS=$(word 1,$(subst -, ,$*)) GOARCH=$(word 2,$(subst -, ,$*)) go build -trimpath -o dist/$*/ $(BINARIES)
 
@@ -78,12 +91,14 @@ $(GOLANGCI):
 	mv bin/golangci-lint $@
 
 .PHONY: lint
-lint: $(GOLANGCI) ## Run the linters
+lint: $(GOLANGCI) web/node_modules/.package-lock.json ## Run the linters for Go and for the web interface
 	$(GOLANGCI) run ./...
+	cd web && npm run --silent lint
 
 .PHONY: vuln
 vuln: ## Check dependencies for known vulnerabilities
 	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	cd web && npm audit
 
 .PHONY: e2e
 e2e: build ## Run the end-to-end tests on their own throwaway stack
