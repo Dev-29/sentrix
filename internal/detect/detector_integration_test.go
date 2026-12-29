@@ -27,6 +27,8 @@ import (
 
 const bruteForceID = "6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21"
 
+var everyStatus = []postgres.Status{postgres.StatusNew, postgres.StatusInvestigating, postgres.StatusClosed, postgres.StatusSuppressed}
+
 type env struct {
 	t        *testing.T
 	cfg      config.Server
@@ -61,11 +63,26 @@ func newEnv(t *testing.T, rules ...string) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	e := &env{t: t, cfg: cfg, db: db, events: events, store: postgres.NewDetections(db)}
+	e := &env{t: t, cfg: cfg, db: db, events: events, store: postgres.NewDetections(db, "slack", "webhook")}
 	e.detector = New(events, e.store, log)
 	e.importRules(rules...)
 	e.exec(`UPDATE rule_state SET checkpoint = now() - interval '3 hours'`)
 	return e
+}
+
+// rules returns the rules without the health checks, which aren't the detector's.
+func (e *env) rules() []postgres.Rule {
+	e.t.Helper()
+	all, err := e.store.Rules(e.t.Context())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return slices.DeleteFunc(all, func(r postgres.Rule) bool {
+		if r.Format == postgres.FormatHealth && !r.LastRunAt.IsZero() {
+			e.t.Errorf("the detector ran the health check %q", r.Title)
+		}
+		return r.Format == postgres.FormatHealth
+	})
 }
 
 func (e *env) importRules(sources ...string) {
@@ -100,7 +117,7 @@ func (e *env) insert(events ...schema.Event) {
 // found is an alert as "level group: n events".
 func (e *env) alerts() (found []string) {
 	e.t.Helper()
-	all, err := e.store.Alerts(e.t.Context(), 1000)
+	all, err := e.store.Alerts(e.t.Context(), 1000, everyStatus...)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -128,10 +145,7 @@ func (e *env) want(what string, alerts ...string) {
 			e.t.Errorf("%s, run %d: alerts %q, want %q", what, i+1, got, alerts)
 		}
 	}
-	rules, err := e.store.Rules(e.t.Context())
-	if err != nil {
-		e.t.Fatal(err)
-	}
+	rules := e.rules()
 	for _, r := range rules {
 		if r.LastError != "" {
 			e.t.Errorf("%s: rule %s failed: %s", what, r.Title, r.LastError)
@@ -173,7 +187,7 @@ func TestReferenceScenario(t *testing.T) {
 	e.insert(attack("203.0.113.9", start, 20)...)
 	e.want("20 failures, then success", "high host.name=web01 source.ip=203.0.113.9: 21 events")
 
-	all, err := e.store.Alerts(t.Context(), 10)
+	all, err := e.store.Alerts(t.Context(), 10, everyStatus...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,10 +326,7 @@ func TestRestartsLoseAndRepeatNothing(t *testing.T) {
 	e.exec(`CREATE TRIGGER fail BEFORE UPDATE ON rule_state FOR EACH ROW EXECUTE FUNCTION fail()`)
 
 	checkpoint := func() time.Time {
-		rules, err := e.store.Rules(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
+		rules := e.rules()
 		return rules[0].Checkpoint
 	}
 	start, stops, partial := time.Now(), 0, 0
@@ -323,10 +334,15 @@ func TestRestartsLoseAndRepeatNothing(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("not done after %d restarts, checkpoint %s", stops, checkpoint())
 		}
-		if n := len(e.alerts()); n > 0 && n < attacks {
+		var n int
+		if err := e.db.QueryRowContext(t.Context(), `SELECT count(*) FROM alerts`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 && n < attacks {
 			partial++
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(rnd.IntN(80))*time.Millisecond)
+		// The time grows, so that a slow computer gets through a step too.
+		ctx, cancel := context.WithTimeout(t.Context(), time.Duration(rnd.IntN(80+stops))*time.Millisecond)
 		New(e.events, e.store, slog.New(slog.DiscardHandler)).round(ctx)
 		cancel()
 	}
@@ -425,7 +441,7 @@ func TestLongAttackIsOneAlert(t *testing.T) {
 	}
 	e.insert(events...)
 	e.want("an hour of failures", "medium source.ip=203.0.113.9: 1000 events")
-	all, err := e.store.Alerts(t.Context(), 10)
+	all, err := e.store.Alerts(t.Context(), 10, everyStatus...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,10 +485,7 @@ func TestRuleState(t *testing.T) {
 	e.exec(`UPDATE rule_state SET checkpoint = now() + interval '1 day'`)
 	stored("203.0.113.2", time.Now())
 	e.want("a checkpoint in the future", one, two)
-	rules, err := e.store.Rules(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := e.rules()
 	if d := time.Since(rules[0].Checkpoint); d < 0 || d > time.Minute {
 		t.Errorf("the checkpoint is %s old", d)
 	}
@@ -489,10 +502,7 @@ func TestBrokenRuleDoesntStopOthers(t *testing.T) {
 	if got := e.alerts(); len(got) != 1 {
 		t.Errorf("alerts %q, want one", got)
 	}
-	rules, err := e.store.Rules(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	rules := e.rules()
 	if broken := rules[0]; !strings.Contains(broken.LastError, "can't be used") || time.Since(broken.Checkpoint) < time.Hour {
 		t.Errorf("state of the broken rule: %+v", broken)
 	}

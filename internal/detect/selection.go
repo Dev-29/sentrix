@@ -11,6 +11,33 @@ import (
 	"sentrix/internal/store/clickhouse"
 )
 
+// maxSuppressionSize limits the comparisons in the condition of a suppression.
+const maxSuppressionSize = 50
+
+// ParseSuppression reads the condition of a suppression, which has the same form
+// as where in a native rule.
+func ParseSuppression(text string) (clickhouse.Condition, error) {
+	if len(text) > maxSource {
+		return clickhouse.Condition{}, fmt.Errorf("the condition is larger than %d bytes", maxSource)
+	}
+	var doc yaml.Node
+	if err := yaml.Load([]byte(text), &doc); err != nil {
+		return clickhouse.Condition{}, err
+	}
+	root := &doc
+	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
+		root = doc.Content[0]
+	}
+	c, err := selection(root)
+	if err != nil {
+		return clickhouse.Condition{}, err
+	}
+	if c.Size() > maxSuppressionSize {
+		return clickhouse.Condition{}, fmt.Errorf("the condition has %d comparisons, more than the limit of %d", c.Size(), maxSuppressionSize)
+	}
+	return c, nil
+}
+
 // selection reads a Sigma search identifier, which is also the form of where in
 // native rules: names with values that must all fit, or a list of such mappings
 // of which one must fit.

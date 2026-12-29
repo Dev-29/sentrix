@@ -167,6 +167,6 @@ func Test(ctx context.Context, cfg config.ClickHouse, rule Rule, sample []schema
 		return nil, err
 	}
 	defer events.Close() //nolint:errcheck // read-only
-	matches, _, err := find(ctx, events, rule, time.UnixMilli(0), time.Now().Add(time.Minute))
+	matches, _, err := find(ctx, events, rule, nil, time.UnixMilli(0), time.Now().Add(time.Minute))
 	return matches, err
 }

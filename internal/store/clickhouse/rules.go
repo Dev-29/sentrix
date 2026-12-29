@@ -17,6 +17,7 @@ type RuleQuery struct {
 	GroupBy  []schema.Field
 	// PartialGroups includes events that lack a value in one of the GroupBy fields.
 	PartialGroups bool
+	Suppressions  []Condition // Hit.Fits says which of them an event fits
 	// Only events stored after Since and until Until count as new.
 	Since, Until time.Time
 }
@@ -31,6 +32,9 @@ type Hit struct {
 	Count          uint32   // how many times it happened
 	Group          []string // its values of the GroupBy fields
 	Counted, Final bool
+	Fits           []bool // for each of the Suppressions
+	Criticality    string // of the host
+	ThreatMatch    bool
 }
 
 // NewEventTimes returns when the new events happened: for each hour that has any,
@@ -82,16 +86,23 @@ func (e *Events) Hits(ctx context.Context, q RuleQuery, r TimeRange, each func(H
 	if err != nil {
 		return err
 	}
+	fits := make([]string, len(q.Suppressions))
+	for i, c := range q.Suppressions {
+		if fits[i], err = b.condition(c); err != nil {
+			return err
+		}
+	}
 	rows, err := e.conn.Query(e.context(ctx, b), `
 		WITH hits AS (
 			SELECT event_id, toUnixTimestamp64Milli(timestamp) AS at, event_count, `+b.group(q)+` AS group_values,
 				toBool(`+counted+`) AS is_counted, toBool(`+final+`) AS is_final,
-				ingested_at > `+b.time(q.Since)+` AS is_new
+				ingested_at > `+b.time(q.Since)+` AS is_new,
+				CAST([`+strings.Join(fits, ", ")+`], 'Array(Bool)') AS fits, asset_criticality, threat_match
 			FROM `+e.table+`
 			WHERE timestamp >= `+b.time(r.From)+` AND timestamp <= `+b.time(r.To)+` AND `+matches+`
 			ORDER BY ingested_at LIMIT 1 BY event_id
 		)
-		SELECT event_id, at, event_count, group_values, is_counted, is_final FROM hits
+		SELECT event_id, at, event_count, group_values, is_counted, is_final, fits, asset_criticality, threat_match FROM hits
 		WHERE group_values IN (
 			SELECT group_values FROM hits GROUP BY group_values
 			HAVING sumIf(event_count, is_counted) >= `+b.bind("UInt64", fmt.Sprint(q.MinCount))+` AND max(is_final) AND max(is_new)
@@ -104,7 +115,7 @@ func (e *Events) Hits(ctx context.Context, q RuleQuery, r TimeRange, each func(H
 	for rows.Next() {
 		var h Hit
 		var at int64
-		if err := rows.Scan(&h.EventID, &at, &h.Count, &h.Group, &h.Counted, &h.Final); err != nil {
+		if err := rows.Scan(&h.EventID, &at, &h.Count, &h.Group, &h.Counted, &h.Final, &h.Fits, &h.Criticality, &h.ThreatMatch); err != nil {
 			return fmt.Errorf("read the events of a rule: %w", err)
 		}
 		h.Time = time.UnixMilli(at).UTC()

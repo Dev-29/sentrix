@@ -21,11 +21,23 @@ type Rule struct {
 // ErrNoRule means that no rule has the given ID.
 var ErrNoRule = errors.New("no rule has this ID")
 
-// Detections stores rules and what they found.
-type Detections struct{ db *sql.DB }
+// ErrBuiltInRule means that a rule is one of the SIEM's own health checks.
+var ErrBuiltInRule = errors.New("this is the ID of a built-in health rule")
 
-// NewDetections returns the rules and alerts in db.
-func NewDetections(db *sql.DB) *Detections { return &Detections{db} }
+// FormatHealth is the format of the built-in rules. They have no source.
+const FormatHealth = "health"
+
+// Detections stores rules and what they found.
+type Detections struct {
+	db       *sql.DB
+	channels []string
+}
+
+// NewDetections returns the rules and alerts in db. Each new alert is announced
+// on these channels.
+func NewDetections(db *sql.DB, channels ...string) *Detections {
+	return &Detections{db, append([]string{}, channels...)} // not nil, which would be NULL
+}
 
 // ImportRules stores all rules or none. A new rule is enabled, and looks at events
 // that arrive from now on. A known one keeps its state.
@@ -36,6 +48,13 @@ func (d *Detections) ImportRules(ctx context.Context, rules []Rule) (added int, 
 	}
 	defer tx.Rollback() //nolint:errcheck // does nothing after a commit
 	for _, r := range rules {
+		var builtIn bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rules WHERE rule_id = $1 AND format = 'health')`, r.ID).Scan(&builtIn); err != nil {
+			return 0, fmt.Errorf("import rule %s: %w", r.ID, err)
+		}
+		if builtIn {
+			return 0, fmt.Errorf("import rule %s: %w", r.ID, ErrBuiltInRule)
+		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO rules (rule_id, format, title, level, source) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (rule_id) DO UPDATE SET format = excluded.format, title = excluded.title, level = excluded.level,

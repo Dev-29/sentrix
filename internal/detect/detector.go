@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"golang.org/x/sync/errgroup"
 
+	"sentrix/internal/alert"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
 )
@@ -37,10 +39,10 @@ var (
 		Name: "rule_failures_total",
 		Help: "Runs of rules that failed. They are repeated a minute later and miss nothing.",
 	})
-	alertsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "alerts_total",
-		Help: "New alerts, by the level of their rule.",
-	}, []string{"level"})
+	alertsSuppressed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "alerts_suppressed_total",
+		Help: "New alerts that a suppression held back.",
+	})
 	matchesDropped = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "rule_matches_dropped_total",
 		Help: "Matches that didn't become an alert because one run of a rule found too many.",
@@ -86,16 +88,24 @@ func (d *Detector) round(ctx context.Context) {
 		}
 		return
 	}
+	suppressions, err := d.store.ActiveSuppressions(listCtx)
+	if err != nil {
+		if ctx.Err() == nil {
+			ruleFailures.Inc()
+			d.log.Error("can't read the suppressions, will retry", "error", err)
+		}
+		return
+	}
 	var group errgroup.Group
 	group.SetLimit(parallel)
 	enabled := 0
 	for _, r := range rules {
-		if !r.Enabled {
+		if !r.Enabled || r.Format == postgres.FormatHealth {
 			continue
 		}
 		enabled++
 		group.Go(func() error {
-			d.run(ctx, r)
+			d.run(ctx, r, suppressions[r.ID])
 			return nil
 		})
 	}
@@ -107,9 +117,9 @@ func (d *Detector) round(ctx context.Context) {
 }
 
 // run brings one rule up to date.
-func (d *Detector) run(ctx context.Context, stored postgres.Rule) {
+func (d *Detector) run(ctx context.Context, stored postgres.Rule, suppressions []postgres.Suppression) {
 	start := time.Now()
-	err := d.catchUp(ctx, stored)
+	err := d.catchUp(ctx, stored, suppressions)
 	runSeconds.Observe(time.Since(start).Seconds())
 	switch {
 	case err == nil || ctx.Err() != nil:
@@ -127,11 +137,12 @@ func (d *Detector) run(ctx context.Context, stored postgres.Rule) {
 	}
 }
 
-func (d *Detector) catchUp(ctx context.Context, stored postgres.Rule) error {
+func (d *Detector) catchUp(ctx context.Context, stored postgres.Rule, suppressions []postgres.Suppression) error {
 	rule, err := Parse([]byte(stored.Source))
 	if err != nil {
 		return fmt.Errorf("the stored rule can't be used: %w", err)
 	}
+	held := d.conditions(suppressions)
 	checkpoint := stored.Checkpoint
 	for start := time.Now(); time.Since(start) < interval; {
 		now := time.Now()
@@ -145,7 +156,7 @@ func (d *Detector) catchUp(ctx context.Context, stored postgres.Rule) error {
 			to = now
 		}
 		to = to.Truncate(time.Millisecond) // both databases can hold it
-		if err := d.step(ctx, rule, checkpoint, from.Add(-overlap), to); err != nil {
+		if err := d.step(ctx, rule, held, checkpoint, from.Add(-overlap), to); err != nil {
 			return err
 		}
 		checkpoint = to
@@ -156,25 +167,54 @@ func (d *Detector) catchUp(ctx context.Context, stored postgres.Rule) error {
 	return nil // the rest follows in the next round
 }
 
+// suppressed is a suppression that is ready to run.
+type suppressed struct {
+	ids        []int64
+	conditions []clickhouse.Condition
+}
+
+// conditions parses the suppressions. One that can't be used is left out: too many
+// alerts are better than too few.
+func (d *Detector) conditions(all []postgres.Suppression) (s suppressed) {
+	for _, x := range all {
+		c, err := ParseSuppression(x.Condition)
+		if err != nil {
+			ruleFailures.Inc()
+			d.log.Error("a stored suppression can't be used", "suppression_id", x.ID, "error", err)
+			continue
+		}
+		s.ids, s.conditions = append(s.ids, x.ID), append(s.conditions, c)
+	}
+	return s
+}
+
 // step searches the events that were stored after since and until to, and saves
 // the alerts together with the new checkpoint.
-func (d *Detector) step(ctx context.Context, rule Rule, checkpoint, since, to time.Time) error {
+func (d *Detector) step(ctx context.Context, rule Rule, held suppressed, checkpoint, since, to time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, stepTimeout)
 	defer cancel()
-	matches, dropped, err := find(ctx, d.events, rule, since, to)
+	matches, dropped, err := find(ctx, d.events, rule, held.conditions, since, to)
 	if err != nil {
 		return err
 	}
 	alerts := make([]postgres.Alert, len(matches))
 	for i, m := range matches {
 		alerts[i] = rule.alert(m)
+		if fits := slices.Index(m.Fits, true); fits >= 0 {
+			alerts[i].SuppressionID = held.ids[fits]
+		}
 	}
 	created, err := d.store.SaveRun(ctx, rule.ID, checkpoint, to, alerts)
 	if err != nil {
 		return err
 	}
 	for _, a := range created {
-		alertsTotal.WithLabelValues(a.Level).Inc()
+		if a.SuppressionID != 0 {
+			alertsSuppressed.Inc()
+			d.log.Info("alert suppressed", "alert_id", a.ID, "rule_id", a.RuleID, "suppression_id", a.SuppressionID)
+			continue
+		}
+		alert.Created(a.Level)
 		d.log.Info("new alert", "alert_id", a.ID, "rule_id", a.RuleID, "level", a.Level, "events", len(a.Evidence))
 	}
 	if dropped > 0 {
@@ -188,6 +228,7 @@ func (r Rule) alert(m Match) postgres.Alert {
 	a := postgres.Alert{
 		RuleID: r.ID, Title: r.Title, Level: r.Level, Group: r.GroupValues(m),
 		FirstEventAt: m.First, LastEventAt: m.Last, EvidenceTruncated: m.Truncated,
+		AssetCriticality: m.Criticality, ThreatMatch: m.ThreatMatch,
 	}
 	for _, e := range m.Evidence {
 		a.Evidence = append(a.Evidence, postgres.Evidence(e))

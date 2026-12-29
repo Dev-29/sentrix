@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"sentrix/internal/alert"
 	"sentrix/internal/store/clickhouse"
 )
 
@@ -19,6 +20,11 @@ type Match struct {
 	First, Last time.Time
 	Evidence    []Evidence
 	Truncated   bool // there was more evidence than a match keeps
+
+	// These take every event into account, also those that aren't kept.
+	Fits        []bool // for each suppression, whether all events fit its condition
+	Criticality string // of the most critical host
+	ThreatMatch bool
 }
 
 // Evidence is an event that is part of a match.
@@ -29,11 +35,13 @@ type Evidence struct {
 }
 
 // find returns the matches that an event stored after since and until until is
-// part of. If there are too many it returns the first ones and how many are missing.
-func find(ctx context.Context, events *clickhouse.Events, rule Rule, since, until time.Time) (matches []Match, dropped int, err error) {
+// part of, and which of the suppressions they fit. If there are too many it
+// returns the first ones and how many are missing.
+func find(ctx context.Context, events *clickhouse.Events, rule Rule, suppressions []clickhouse.Condition, since, until time.Time) (matches []Match, dropped int, err error) {
 	q := clickhouse.RuleQuery{
 		Counted: rule.counted.where, Final: rule.final.where, MinCount: rule.minCount,
-		GroupBy: rule.groupBy, PartialGroups: rule.partialGroups, Since: since, Until: until,
+		GroupBy: rule.groupBy, PartialGroups: rule.partialGroups,
+		Suppressions: suppressions, Since: since, Until: until,
 	}
 	news, err := events.NewEventTimes(ctx, q)
 	if err != nil {
@@ -153,6 +161,14 @@ func (e *evaluator) step() {
 }
 
 func (e *evaluator) keep(h clickhouse.Hit, step string) {
+	if e.match.Fits == nil {
+		e.match.Fits = slices.Clone(h.Fits)
+	}
+	for i, fits := range h.Fits {
+		e.match.Fits[i] = e.match.Fits[i] && fits
+	}
+	e.match.Criticality = alert.Higher(e.match.Criticality, h.Criticality)
+	e.match.ThreatMatch = e.match.ThreatMatch || h.ThreatMatch
 	if h.Time.Before(e.match.First) {
 		e.match.First = h.Time
 	}
