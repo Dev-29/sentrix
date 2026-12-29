@@ -25,6 +25,7 @@ type Server struct {
 	ClickHouse  ClickHouse `json:"clickhouse"`
 	NATS        NATS       `json:"nats"`
 	Gateway     Gateway    `json:"gateway"`
+	Enrichment  Enrichment `json:"enrichment"`
 }
 
 // Postgres locates the PostgreSQL database.
@@ -56,6 +57,13 @@ type Gateway struct {
 	KeyFile         string `json:"key_file"`
 	ClientCAFile    string `json:"client_ca_file"`
 	ClientCAKeyFile string `json:"client_ca_key_file"`
+}
+
+// Enrichment names the MaxMind DB files that the operator supplies. Without a
+// file, events don't get that information.
+type Enrichment struct {
+	GeoIPCountryFile string `json:"geoip_country_file"`
+	GeoIPASNFile     string `json:"geoip_asn_file"`
 }
 
 // Settings each part of the server needs, for Require.
@@ -91,6 +99,8 @@ func (c *Server) settings() []setting {
 		{"gateway.key_file", "SIEM_GATEWAY_KEY_FILE", &c.Gateway.KeyFile},
 		{"gateway.client_ca_file", "SIEM_GATEWAY_CLIENT_CA_FILE", &c.Gateway.ClientCAFile},
 		{"gateway.client_ca_key_file", "SIEM_GATEWAY_CLIENT_CA_KEY_FILE", &c.Gateway.ClientCAKeyFile},
+		{"enrichment.geoip_country_file", "SIEM_ENRICHMENT_GEOIP_COUNTRY_FILE", &c.Enrichment.GeoIPCountryFile},
+		{"enrichment.geoip_asn_file", "SIEM_ENRICHMENT_GEOIP_ASN_FILE", &c.Enrichment.GeoIPASNFile},
 	}
 }
 

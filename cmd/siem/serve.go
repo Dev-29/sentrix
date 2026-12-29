@@ -17,6 +17,7 @@ import (
 	"sentrix/internal/metrics"
 	"sentrix/internal/pki"
 	"sentrix/internal/processor"
+	"sentrix/internal/processor/enrich"
 	"sentrix/internal/queue"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
@@ -40,9 +41,9 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		cmd.fail(err)
 		return 2
 	}
-	needs := [][]string{config.NeedsNATS}
+	needs := [][]string{config.NeedsNATS, config.NeedsPostgres}
 	if slices.Contains(roles, roleGateway) {
-		needs = append(needs, config.NeedsGateway, config.NeedsPostgres)
+		needs = append(needs, config.NeedsGateway)
 	}
 	if slices.Contains(roles, roleProcessor) {
 		needs = append(needs, config.NeedsClickHouse)
@@ -64,6 +65,11 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		return cmd.fail(err)
 	}
 	registerPending(q)
+	db, err := postgres.OpenDB(cfg.Postgres.DSN)
+	if err != nil {
+		return cmd.fail(err)
+	}
+	defer db.Close() //nolint:errcheck // nothing to flush
 
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
@@ -80,11 +86,6 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		if err != nil {
 			return cmd.fail(err)
 		}
-		db, err := postgres.OpenDB(cfg.Postgres.DSN)
-		if err != nil {
-			return cmd.fail(err)
-		}
-		defer db.Close() //nolint:errcheck // nothing to flush
 		gw := gateway.New(q, postgres.NewAgents(db), ca, log)
 		if err := gw.LoadRevocations(ctx); err != nil {
 			return cmd.fail(err)
@@ -101,8 +102,13 @@ func (c cli) serve(ctx context.Context, args []string) int {
 			return cmd.fail(err)
 		}
 		defer events.Close() //nolint:errcheck // nothing to flush
-		p := processor.New(q, events, log, *backfill)
-		group.Go(func() error { p.Run(ctx); return nil })
+		data := enrich.New(cfg.Enrichment, postgres.NewLists(db), log)
+		p := processor.New(q, events, data.Apply, log, *backfill)
+		group.Go(func() error {
+			data.Start(ctx)
+			p.Run(ctx)
+			return nil
+		})
 	}
 	log.Info("server started", "roles", roles, "gateway_addr", cfg.Gateway.Addr, "enrolment_addr", cfg.Gateway.EnrolmentAddr, "metrics_addr", cfg.MetricsAddr)
 	if err := group.Wait(); err != nil {

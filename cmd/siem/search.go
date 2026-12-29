@@ -84,6 +84,17 @@ func formatEvent(e schema.Event) string {
 	if e.SourceIP != nil {
 		add("source.ip", e.SourceIP.Unmap().String())
 	}
+	add("source.geo.country", e.SourceGeoCountry)
+	if e.SourceASN != nil {
+		add("source.asn", strconv.FormatUint(uint64(*e.SourceASN), 10))
+	}
+	add("asset.criticality", e.AssetCriticality)
+	if e.ThreatMatch {
+		add("threat.match", "true")
+	}
+	if e.EventCount > 1 {
+		add("event.count", strconv.FormatUint(uint64(e.EventCount), 10))
+	}
 	if e.TimestampSuspect {
 		add("timestamp_suspect", "true")
 	}

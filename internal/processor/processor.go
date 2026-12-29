@@ -54,13 +54,15 @@ type Processor struct {
 	log    *slog.Logger
 	maxAge time.Duration
 	parse  func(envelope.Envelope) (schema.Event, error)
+	enrich func(*schema.Event)
 	retry  time.Duration
 }
 
-// New returns a processor. With backfill it accepts event times as old as the
-// retention period, for loading historical logs.
-func New(q *queue.Queue, events *clickhouse.Events, log *slog.Logger, backfill bool) *Processor {
-	p := &Processor{queue: q, events: events, log: log, maxAge: liveMaxAge, parse: parsers.Parse, retry: retryDelay}
+// New returns a processor. enrich adds to an event what isn't in its log line; it
+// must be quick and can't fail. With backfill the processor accepts event times as
+// old as the retention period, for loading historical logs.
+func New(q *queue.Queue, events *clickhouse.Events, enrich func(*schema.Event), log *slog.Logger, backfill bool) *Processor {
+	p := &Processor{queue: q, events: events, log: log, maxAge: liveMaxAge, parse: parsers.Parse, enrich: enrich, retry: retryDelay}
 	if backfill {
 		p.maxAge = retainedAge
 	}
@@ -159,7 +161,9 @@ func (p *Processor) convert(data []byte, now time.Time) (row schema.Event, err e
 		return schema.Event{}, errDecode
 	}
 	parsed, parseErr := p.parse(rec.Envelope)
-	return normalise(rec, parsed, parseErr, now, p.maxAge), nil
+	row = normalise(rec, parsed, parseErr, now, p.maxAge)
+	p.enrich(&row)
+	return row, nil
 }
 
 func (p *Processor) deadLetter(ctx context.Context, m jetstream.Msg, reason error) {
