@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Writes random local credentials to a file that only its owner can read.
-# Usage: dev-secrets.sh [file]   (default: deploy/.env)
+# Writes random credentials and the addresses of the databases to a file that only
+# its owner can read.
+# Usage: secrets.sh [file]   (default: deploy/.env)
 # Safe to run again: it adds settings that are missing and never changes one,
 # because the database volumes keep the passwords they were created with.
-# Set NATS_PORT, CLICKHOUSE_PORT or POSTGRES_PORT to choose the host ports, and
-# CERT_DIR if dev-certs.sh wrote the certificates somewhere else.
+# Set NATS_PORT, CLICKHOUSE_PORT or POSTGRES_PORT to choose the host ports, CERT_DIR
+# to say where the certificates are, and RESTART_POLICY for the containers.
 set -euo pipefail
 
 deploy="$(cd "$(dirname "$0")" && pwd)"
@@ -22,7 +23,7 @@ add() { # name, value
 }
 get() { sed -n "s/^$1=//p" "$out"; }
 # The prefix matters: NATS can read a value that starts with a digit as a number.
-secret() { printf 'dev_%s' "$(openssl rand -hex 24)"; }
+secret() { printf 's_%s' "$(openssl rand -hex 24)"; }
 
 for service in NATS:14222 CLICKHOUSE:19000 POSTGRES:15432; do
   name="${service%:*}"
@@ -33,6 +34,7 @@ for service in NATS:14222 CLICKHOUSE:19000 POSTGRES:15432; do
 done
 add CLICKHOUSE_DB siem
 add POSTGRES_DB siem
+add RESTART_POLICY "${RESTART_POLICY:-no}"
 
 # Read by the siem binary
 add SIEM_NATS_URL "nats://127.0.0.1:$(get NATS_PORT)"

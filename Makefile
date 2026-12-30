@@ -19,11 +19,11 @@ help: ## List the targets
 
 .PHONY: dev-secrets
 dev-secrets: ## Generate local credentials in deploy/.env, or add missing ones
-	@deploy/dev-secrets.sh
+	@deploy/secrets.sh
 
 .PHONY: dev-certs
-dev-certs: ## Create a local CA and gateway certificate in deploy/certs (once)
-	@deploy/dev-certs.sh
+dev-certs: ## Create a certificate for localhost in deploy/certs, and a CA if there is none
+	@deploy/certs.sh deploy/certs
 
 $(ENV_FILE):
 	@echo "$(ENV_FILE) is missing: run 'make dev-secrets' first" >&2; exit 1

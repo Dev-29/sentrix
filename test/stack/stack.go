@@ -32,7 +32,8 @@ import (
 
 // Stack is one isolated environment.
 type Stack struct {
-	Dir        string // holds certs/, logs and agent state
+	Dir        string // holds logs, agent state and Config
+	Config     string // what is /etc/siem on an installed server
 	GatewayURL string
 	APIURL     string // for browsers
 	AgentID    string // of the agent that is enrolled from the start
@@ -63,12 +64,16 @@ func Start(t *testing.T) *Stack {
 		enrolmentAddr: FreeAddr(t),
 		env:           map[string]string{},
 	}
-	s.GatewayURL, s.StateDir = "https://"+s.gatewayAddr, filepath.Join(s.Dir, "agent-state")
-	certs := filepath.Join(s.Dir, "certs")
-	s.script(t, "dev-certs.sh", nil, certs)
-	s.script(t, "dev-secrets.sh", []string{
+	s.GatewayURL, s.StateDir, s.Config = "https://"+s.gatewayAddr, filepath.Join(s.Dir, "agent-state"), filepath.Join(s.Dir, "config")
+	certs := filepath.Join(s.Config, "certs")
+	if out, err := s.Script(nil, "certs.sh", certs); err != nil {
+		t.Fatalf("create certificates: %v\n%s", err, out)
+	}
+	if out, err := s.Script([]string{
 		"CERT_DIR=" + certs, "NATS_PORT=" + freePort(t), "CLICKHOUSE_PORT=" + freePort(t), "POSTGRES_PORT=" + freePort(t),
-	}, s.envFile())
+	}, "secrets.sh", s.envFile()); err != nil {
+		t.Fatalf("create credentials: %v\n%s", err, out)
+	}
 	data, err := os.ReadFile(s.envFile())
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +119,7 @@ func (s *Stack) Setenv(name, value string) { s.env[name] = value }
 // Configure gives the servers that start later a configuration file.
 func (s *Stack) Configure(t *testing.T, content string) {
 	t.Helper()
-	path := filepath.Join(s.Dir, "siem.json")
+	path := filepath.Join(s.Config, "siem.json")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -166,18 +171,20 @@ func (s *Stack) Enrol(t *testing.T, stateDir string) (agentID string) {
 	return strings.TrimSpace(id)
 }
 
-func (s *Stack) envFile() string { return filepath.Join(s.Dir, "env") }
+func (s *Stack) envFile() string { return filepath.Join(s.Config, "siem.env") }
 
-// Cert returns the path of a file that dev-certs.sh wrote.
-func (s *Stack) Cert(name string) string { return filepath.Join(s.Dir, "certs", name) }
+// Cert returns the path of a file that certs.sh wrote.
+func (s *Stack) Cert(name string) string { return filepath.Join(s.Config, "certs", name) }
 
-func (s *Stack) script(t *testing.T, name string, env []string, args ...string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), filepath.Join(s.repo, "deploy", name), args...)
-	cmd.Env = append(os.Environ(), env...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%s: %v\n%s", name, err, out)
-	}
+// Script runs a script from deploy/ for this stack and returns what it printed.
+func (s *Stack) Script(env []string, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, filepath.Join(s.repo, "deploy", name), args...)
+	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_NAME="+s.project, "SIEM_CONFIG_DIR="+s.Config)
+	cmd.Env = append(cmd.Env, env...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
 }
 
 // Compose runs a docker compose command on this stack only.

@@ -1,16 +1,18 @@
-# Local environment. Every port is bound to 127.0.0.1.
-# Credentials come from deploy/.env, which `make dev-secrets` creates.
+# The databases and the queue. Every port is bound to 127.0.0.1.
+# Credentials come from a file that secrets.sh writes: deploy/.env for development,
+# /etc/siem/siem.env on an installed server.
 name: siem
 
 services:
   nats:
     image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: "${RESTART_POLICY:-no}"
     command: ["-c", "/etc/nats/siem.conf"]
     environment:
-      NATS_USER: ${NATS_USER:?run make dev-secrets}
-      NATS_PASSWORD: ${NATS_PASSWORD:?run make dev-secrets}
+      NATS_USER: ${NATS_USER:?run secrets.sh}
+      NATS_PASSWORD: ${NATS_PASSWORD:?run secrets.sh}
     ports:
-      - "127.0.0.1:${NATS_PORT:?run make dev-secrets}:4222"
+      - "127.0.0.1:${NATS_PORT:?run secrets.sh}:4222"
     volumes:
       - ./nats.conf:/etc/nats/siem.conf:ro
       - nats-data:/data
@@ -22,14 +24,16 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.79.8-alpine@sha256:d78383d3a9a8daa8330c1becc1d975298deb32e5d3ad02a638380e450476c540
+    restart: "${RESTART_POLICY:-no}"
     environment:
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:?run make dev-secrets}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?run make dev-secrets}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run make dev-secrets}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:?run secrets.sh}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:?run secrets.sh}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?run secrets.sh}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1 # so that siem migrate can create the user for searches
     ports:
-      - "127.0.0.1:${CLICKHOUSE_PORT:?run make dev-secrets}:9000"
+      - "127.0.0.1:${CLICKHOUSE_PORT:?run secrets.sh}:9000"
     volumes:
+      - ./clickhouse.xml:/etc/clickhouse-server/config.d/siem.xml:ro
       - clickhouse-data:/var/lib/clickhouse
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
@@ -43,12 +47,13 @@ services:
 
   postgres:
     image: postgres:19.0-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
+    restart: "${RESTART_POLICY:-no}"
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:?run make dev-secrets}
-      POSTGRES_USER: ${POSTGRES_USER:?run make dev-secrets}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make dev-secrets}
+      POSTGRES_DB: ${POSTGRES_DB:?run secrets.sh}
+      POSTGRES_USER: ${POSTGRES_USER:?run secrets.sh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run secrets.sh}
     ports:
-      - "127.0.0.1:${POSTGRES_PORT:?run make dev-secrets}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:?run secrets.sh}:5432"
     volumes:
       # Since version 18 the image keeps data in a per-version folder below this path.
       - postgres-data:/var/lib/postgresql
