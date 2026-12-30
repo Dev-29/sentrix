@@ -29,6 +29,11 @@ const samples = "../../../test/testdata/parsers"
 // examples from RFC 3164 and RFC 5424, and the rest were written by hand. In
 // journald.log the entries with a cursor are from systemd 257 on Debian 13, where
 // logger and a copy of it called sudo wrote the forged ones.
+//
+// None in windows.log was taken from a computer. The first five are the examples in
+// Microsoft's documentation, in the form in which Windows writes XML. The rest were
+// written by hand, with the names of the values from there, from the manifests of
+// the providers and from a published event of Sysmon.
 var golden = []struct{ file, sourceType, timezone string }{
 	{"sshd", "linux.auth", "UTC"},
 	{"sudo", "linux.auth", "UTC"},
@@ -37,6 +42,7 @@ var golden = []struct{ file, sourceType, timezone string }{
 	{"json", "json", "Asia/Dubai"},
 	{"syslog", "syslog", "UTC"},
 	{"journald", "journald", "UTC"},
+	{"windows", "windows.eventlog", "UTC"},
 }
 
 func TestGolden(t *testing.T) {

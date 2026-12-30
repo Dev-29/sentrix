@@ -21,6 +21,8 @@ var bySourceType = map[string]parser{
 	"json":         jsonLine,
 	"syslog":       syslogRecord,
 	"journald":     journaldEntry,
+
+	"windows.eventlog": windowsEvent,
 }
 
 var (
@@ -48,6 +50,7 @@ func Parse(e envelope.Envelope) (schema.Event, error) {
 // that rules can count attempts. The others have the outcome unknown.
 const (
 	authentication = "authentication"
+	configuration  = "configuration"
 	network        = "network"
 	process        = "process"
 	session        = "session"
