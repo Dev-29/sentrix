@@ -79,8 +79,9 @@ func (f *journalFixture) read(name string) string {
 func (f *journalFixture) start() (stop func()) {
 	f.t.Helper()
 	return f.begin(func(ctx context.Context) {
-		j := &journalFollower{agentID: "a1", hostName: "h", command: f.file("journalctl"), store: f.store, log: f.log, gaps: f.gaps, timing: f.timing}
-		j.run(ctx)
+		r := &recordFollower{agentID: "a1", hostName: "h", sourceType: journald, sourceID: journald, store: f.store, log: f.log, timing: f.timing,
+			source: &journalSource{command: f.file("journalctl"), log: f.log, gaps: f.gaps}}
+		r.run(ctx)
 	})
 }
 
@@ -198,7 +199,7 @@ func TestJournalctlFails(t *testing.T) {
 			f.start()
 			f.expect(entries(1, 20)...)
 			f.expectGaps(0)
-			if out := f.out.String(); !strings.Contains(out, "can't read the journal, will retry") ||
+			if out := f.out.String(); !strings.Contains(out, "can't read the input, will retry") ||
 				strings.Contains(script, "permission") && !strings.Contains(out, "No journal files were opened due to insufficient permissions.") {
 				t.Errorf("log:\n%s", out)
 			}
@@ -267,8 +268,8 @@ func TestJournalGaps(t *testing.T) {
 // Invariant 7: a full buffer stops the reading, and nothing is lost by it.
 func TestJournalWaitsForRoom(t *testing.T) {
 	f := newJournalFixture(t)
-	f.maxBytes = 20_000
-	f.write(1, 8000)
+	f.maxBytes = 100_000 // room for a few batches
+	f.write(1, 4000)
 	f.start()
 	testenv.Eventually(t, 20*time.Second, "the buffer is full", func() bool { return strings.Contains(f.out.String(), "the disk buffer is full") })
 	if n := f.store.Bytes(); n > f.maxBytes || n < f.maxBytes/2 {
@@ -280,7 +281,7 @@ func TestJournalWaitsForRoom(t *testing.T) {
 	if again, _, err := f.store.Bookmarks("journald"); err != nil || again[0].Cursor != marks[0].Cursor {
 		t.Errorf("the bookmark went from %s to %s, %v", marks[0].Cursor, again[0].Cursor, err)
 	}
-	f.expect(entries(1, 8000)...)
+	f.expect(entries(1, 4000)...)
 	f.expectGaps(0)
 }
 

@@ -70,16 +70,16 @@ func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 	group.Go(func() error { heartbeats(ctx, store, cfg.HostName, send.Heartbeat, log); return nil })
 	group.Go(func() error { keepIdentity(ctx, identity, cfg.StateDir, send, log); return nil })
 	for _, in := range cfg.Inputs {
-		if in.Type == config.InputJournald {
-			j := &journalFollower{
-				agentID: identity.AgentID, hostName: cfg.HostName, command: "journalctl",
-				store: store, log: log, gaps: journalGaps, timing: normalTiming,
-			}
-			group.Go(func() error { j.run(ctx); return nil })
-			continue
+		records := &recordFollower{agentID: identity.AgentID, hostName: cfg.HostName, store: store, log: log, timing: normalTiming}
+		switch in.Type {
+		case config.InputJournald:
+			records.sourceType, records.sourceID = journald, journald
+			records.source = &journalSource{command: "journalctl", log: log, gaps: journalGaps}
+			group.Go(func() error { records.run(ctx); return nil })
+		default:
+			f := &follower{agentID: identity.AgentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
+			group.Go(func() error { f.run(ctx); return nil })
 		}
-		f := &follower{agentID: identity.AgentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
-		group.Go(func() error { f.run(ctx); return nil })
 	}
 	if err := group.Wait(); err != nil {
 		return err

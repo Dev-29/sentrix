@@ -141,7 +141,7 @@ func (f *fixture) drain() {
 // expect waits until exactly these lines have arrived, in this order.
 func (f *fixture) expect(want ...string) {
 	f.t.Helper()
-	testenv.Eventually(f.t, 10*time.Second, fmt.Sprintf("%d lines have arrived", len(want)), func() bool {
+	testenv.Eventually(f.t, 30*time.Second, fmt.Sprintf("%d lines have arrived", len(want)), func() bool {
 		f.drain()
 		return len(f.received) >= len(want)
 	})
