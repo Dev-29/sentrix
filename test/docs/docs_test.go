@@ -108,3 +108,20 @@ func TestImagesArePinned(t *testing.T) {
 		}
 	}
 }
+
+// Windows PowerShell 5.1 leaves $PSScriptRoot empty in the defaults of parameters when a
+// script is started with -File, so the script would stop there. PowerShell 7 fills it in.
+func TestWindowsScriptFindsItsFolder(t *testing.T) {
+	parameters, body, found := strings.Cut(read(t, "deploy/install-agent.ps1"), "\n)\n")
+	if !found || !strings.Contains(parameters, "\nparam(\n") {
+		t.Fatal("found no parameters: has the form of the script changed?")
+	}
+	if strings.Contains(parameters, "$PSScriptRoot") {
+		t.Error("a parameter's default uses $PSScriptRoot")
+	}
+	for _, file := range []string{"siem-agent.exe", "agent.json"} {
+		if !strings.Contains(body, "Join-Path $PSScriptRoot '"+file+"'") {
+			t.Errorf("the script doesn't look for %s in its own folder", file)
+		}
+	}
+}

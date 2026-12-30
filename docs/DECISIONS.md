@@ -305,7 +305,7 @@ message intact, and the agent needed less than 30 MB of memory.
 
 ## Phase 8: Windows
 
-- **Not tested on a real Windows.** There was none, so acceptance points 1 and 2 are open for Windows. What was done instead:
+- **Not tested on a real Windows in this phase.** [After 1.0.0](#after-100) has the first test on one. There was none, so acceptance points 1 and 2 are open for Windows. What was done instead:
   - The logic around the bookmarks (gaps, a cleared or replaced channel, the first start) has unit tests with a stand-in for the event log, which run everywhere.
   - The Windows program ran under Wine 10 in a container: enrolment, following and rotating a log file, starting and stopping as a service, and the exit code that makes Windows restart it.
     One line had to be changed for that, because Wine runs services in another session than Windows does.
@@ -380,3 +380,13 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **Three refused commands in 10 minutes are enough for the first rule.** One line in the log stands for up to three wrong passwords, so this is similar to the five failures of `su`. It doesn't wait for a success, because whoever guesses may give up.
 - **`ls` and `stat` don't count as reading `/etc/shadow`,** but only from `/bin` and `/usr/bin`, so that a program can't hide behind the name.
 - **The licences of the libraries are collected for each release** by `scripts/notices.sh`, from the directories that the build reads. So they always fit the versions, and a library without a licence stops the release. Only Go's own licence is a copy in the repository, because Debian's Go comes without it.
+- **First test on a real Windows,** on 30 December 2026: version 1.1.1 on a laptop with Windows 11 (build 26300) and Windows PowerShell 5.1, over Wi-Fi.
+  - The install script stopped at once, because Windows PowerShell 5.1 leaves `$PSScriptRoot` empty in the defaults of parameters if a script is started with `-File`. PowerShell 7, which
+    was used for the tests before, doesn't. With the two paths given as parameters it worked. The script now sets them later; that version hasn't run on a real Windows yet.
+  - The rights of the service's account are enough for the channels Security, System, Windows PowerShell and PowerShell/Operational.
+  - 6,256 events arrived in the first minutes, each once and without a gap in the numbers of any channel, also across a restart of Windows. The service started again by itself.
+  - Before the restart, 95% of the events were stored within 2.8 seconds after the agent had read them.
+  - Clearing a channel made for the test raised the alert "Windows event log cleared" after 40 seconds.
+  - Six events of an audio driver are `partial`, because they have several values with the same name. `raw` has all of them.
+  - Still open: the chaos test, clearing the Security channel itself, a brute force, Sysmon, following log files, Windows 10 and Windows Server.
+- **If a part of the server fails during the start, its error is the one shown.** Before, a port in use could appear as "context canceled", from another part that was still starting.

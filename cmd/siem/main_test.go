@@ -2,12 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
+
+	"golang.org/x/sync/errgroup"
 )
 
 func TestRun(t *testing.T) {
@@ -162,6 +167,28 @@ func TestNameBehindSudo(t *testing.T) {
 	}{{root, "alice", "alice"}, {root, "", "root"}, {alice, "", "alice"}, {alice, "bob", "alice"}} {
 		if got := behindSudo(c.user, c.sudoUser); got != c.want {
 			t.Errorf("%s with SUDO_USER=%q is %q, want %q", c.user.Username, c.sudoUser, got, c.want)
+		}
+	}
+}
+
+// A part that can't listen stops the ones that are still starting. Only its error
+// tells what to do.
+func TestStartErrorNamesTheCause(t *testing.T) {
+	inUse, missing := errors.New("address already in use"), errors.New("no such file")
+	group, failed := errgroup.WithContext(t.Context())
+	group.Go(func() error { return inUse })
+	<-failed.Done()
+	for _, tc := range []struct {
+		name      string
+		ctx       context.Context
+		err, want error
+	}{
+		{"stopped by another part", failed, fmt.Errorf("load revoked agents: %w", context.Canceled), inUse},
+		{"its own error", failed, missing, missing},
+		{"nothing else failed", t.Context(), missing, missing},
+	} {
+		if got := startError(tc.ctx, tc.err); !errors.Is(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

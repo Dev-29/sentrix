@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"database/sql"
@@ -99,23 +100,24 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	defer db.Close() //nolint:errcheck // nothing to flush
 
 	group, ctx := errgroup.WithContext(ctx)
+	fail := func(err error) int { return cmd.fail(startError(ctx, err)) }
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
 	if runsGateway {
 		ca, err := pki.LoadCA(cfg.Gateway.ClientCAFile, cfg.Gateway.ClientCAKeyFile)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		ingestTLS, err := pki.IngestTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, ca)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		enrolmentTLS, err := pki.EnrolmentTLS(cfg.Gateway.CertFile, cfg.Gateway.KeyFile, ca)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		gw := gateway.New(q, postgres.NewAgents(db), ca, log)
 		if err := gw.LoadRevocations(ctx); err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		group.Go(func() error { gw.WatchRevocations(ctx); return nil })
 		group.Go(func() error { return httpserver.Run(ctx, gw.IngestServer(cfg.Gateway.Addr, ingestTLS)) })
@@ -126,7 +128,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	if runsSyslog {
 		receiver, err := syslog.Listen(ctx, cfg.Syslog, q.Publish, log)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		log.Info("receiving syslog", "addrs", receiver.Addrs(), "sources", len(cfg.Syslog.Sources))
 		group.Go(func() error { return receiver.Run(ctx) })
@@ -134,7 +136,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	var events *clickhouse.Events
 	if runsProcessor || runsDetector {
 		if events, err = clickhouse.OpenEvents(cfg.ClickHouse); err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		defer events.Close() //nolint:errcheck // nothing to flush
 	}
@@ -150,7 +152,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	if runsDetector {
 		sender, err := notify.New(cfg.Notify, log)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		alerts := postgres.NewDetections(db, sender.Channels()...)
 		if len(sender.Channels()) == 0 {
@@ -177,7 +179,7 @@ func (c cli) serve(ctx context.Context, args []string) int {
 	if runsAPI {
 		server, closeAPI, err := newAPI(cfg, db, q, log)
 		if err != nil {
-			return cmd.fail(err)
+			return fail(err)
 		}
 		defer closeAPI()
 		group.Go(func() error { return httpserver.Run(ctx, server) })
@@ -211,6 +213,15 @@ func newAPI(cfg config.Server, db *sql.DB, q *queue.Queue, log *slog.Logger) (se
 		Users: postgres.NewUsers(db), Audit: postgres.NewAudit(db), Alerts: postgres.NewDetections(db), Agents: postgres.NewAgents(db),
 		Events: events, Pending: q.Pending, Fingerprint: pki.Fingerprint(ca), Interface: web.Files(), Log: log,
 	}), func() { _ = events.Close() }, nil
+}
+
+// startError returns why the server can't start. If one part fails, ctx ends and the parts
+// that are still starting fail too, but only the first error tells what is wrong.
+func startError(ctx context.Context, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return cmp.Or(context.Cause(ctx), err)
+	}
+	return err
 }
 
 func parseRoles(list string) ([]string, error) {

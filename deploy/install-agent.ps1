@@ -10,11 +10,15 @@ its state directory, and has no other rights. The script asks for the enrolment 
 param(
     [Parameter(Mandatory)] [string] $Server,         # such as https://siem.example:8444
     [Parameter(Mandatory)] [string] $CaFingerprint,  # printed together with the token
-    [string] $Agent = (Join-Path $PSScriptRoot 'siem-agent.exe'),
-    [string] $Config = (Join-Path $PSScriptRoot 'agent.json')
+    [string] $Agent,   # siem-agent.exe next to this script, unless given
+    [string] $Config   # agent.json next to this script, unless given
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+
+# Not as defaults above, where Windows PowerShell 5.1 doesn't know $PSScriptRoot yet.
+if (-not $Agent) { $Agent = Join-Path $PSScriptRoot 'siem-agent.exe' }
+if (-not $Config) { $Config = Join-Path $PSScriptRoot 'agent.json' }
 
 $name = 'siem-agent'
 $account = "NT SERVICE\$name"

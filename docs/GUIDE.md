@@ -27,7 +27,7 @@ If you only want to try it on one computer or change the code, use the [quick st
 |---|---|
 | A server | Debian 13 on x86-64, with 4 GB of memory or more, and root rights with `sudo`. Other Linux systems with systemd and Docker should work, but weren't tested |
 | Disk | 20 GB is enough to start. [Plan the size](OPERATIONS.md#plan-the-size) shows how much your logs need. Use an SSD |
-| Hosts to watch | Linux with systemd, on x86-64. The agent for Windows [hasn't run on a real Windows yet](../README.md#install-the-agent-on-a-windows-host) |
+| Hosts to watch | Linux with systemd, on x86-64. The agent for Windows [has run on only one real Windows so far](../README.md#install-the-agent-on-a-windows-host) |
 | Your phone | an authenticator app, such as Google Authenticator or Aegis. Admins have to use one |
 
 The commands use these two values. **Replace them with your own everywhere:**

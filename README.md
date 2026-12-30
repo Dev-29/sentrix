@@ -1,7 +1,7 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It was built in the phases that [docs/SPEC.md](docs/SPEC.md) describes.
-**Status: all phases are built. The agent for Windows hasn't run on a real Windows yet.** An agent
+**Status: all phases are built. The agent for Windows has run on only one real Windows so far.** An agent
 enrols with a single-use token, follows log files through rotation, the journal of systemd and the Windows Event Log, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
 alerts with detection rules and sends them to Slack or a webhook. Other devices can send syslog. You search and handle alerts in the browser or on the command line.
@@ -555,7 +555,7 @@ It takes no other setting, and it works with the installation above.
 
 ## Install the agent on a Windows host
 
-**This hasn't been tested on a real Windows yet.** [docs/DECISIONS.md](docs/DECISIONS.md#phase-8-windows) says what was tested and how. Try it on a host that you can do without first.
+**So far this has run on one real Windows,** a laptop with Windows 11. [docs/DECISIONS.md](docs/DECISIONS.md#after-100) says what was tested there and what wasn't. Try it on a host that you can do without first.
 
 The agent runs as the service `siem-agent` with an account of its own, `NT SERVICE\siem-agent`. That account is in the group Event Log Readers
 and may write only to its state directory. Run `make build-all`, write an `agent.json`, and copy both to a folder on the host together with
@@ -647,7 +647,8 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
-- The agent for Windows, its service, the install script and the reading of the event log haven't been tested on a real Windows.
+- The agent for Windows has been tested on one laptop with Windows 11 only, for less than an hour. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
+  tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There
