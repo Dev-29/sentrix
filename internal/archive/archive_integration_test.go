@@ -217,3 +217,42 @@ func TestArchive(t *testing.T) {
 		t.Errorf("%d of %d entries of the query log have the secret key", leaks, queries)
 	}
 }
+
+// However large a day is, archiving it must leave enough memory for everything else
+// on a server with 4 GB.
+func TestArchiveNeedsLittleMemory(t *testing.T) {
+	t.Parallel()
+	cfg := testenv.Databases(t)
+	if _, err := store.Migrate(t.Context(), cfg, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := events.OpenEvents(cfg.ClickHouse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stored.Close() })
+	db := events.OpenDB(cfg.ClickHouse)
+	t.Cleanup(func() { db.Close() })
+	const count = 1_200_000
+	day := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO events (event_id, timestamp, collected_at, received_at, ingested_at, agent_id, host_name, source_type, parse_status, raw)
+		SELECT lower(hex(SHA256(toString(number)))), fromUnixTimestamp64Milli(?) + number % 86400 AS at, at, at, at, 'a', 'web01', 'nginx.access', 'ok', repeat(toString(cityHash64(number)), 10)
+		FROM numbers(?) SETTINGS max_threads = 2`, day.UnixMilli(), count); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := stored.ArchiveDay(t.Context(), day, testenv.Bucket(t), 0); err != nil || n != count {
+		t.Fatalf("archived %d events: %v", n, err)
+	}
+	if _, err := db.ExecContext(t.Context(), "SYSTEM FLUSH LOGS query_log"); err != nil {
+		t.Fatal(err)
+	}
+	var megabytes float64
+	if err := db.QueryRowContext(t.Context(), `SELECT max(memory_usage) / 1e6 FROM system.query_log
+		WHERE type = 'QueryFinish' AND current_database = currentDatabase() AND query LIKE 'INSERT INTO FUNCTION s3(%'`).Scan(&megabytes); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("ClickHouse needed %.0f MB", megabytes)
+	if megabytes < 10 || megabytes > 600 {
+		t.Errorf("ClickHouse needed %.0f MB, want less than 600", megabytes)
+	}
+}

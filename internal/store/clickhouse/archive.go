@@ -81,6 +81,7 @@ func (e *Events) ArchiveDay(ctx context.Context, day time.Time, bucket Bucket, e
 		"max_execution_time": 0, "max_threads": 2, // it has time, and shouldn't slow down anything else
 		"s3_truncate_on_insert":                    1,
 		"output_format_parquet_compression_method": "zstd",
+		"output_format_parquet_row_group_size":     100_000, // all of a group is in memory
 	}
 	query := func(b *builder, options ...clickhouse.QueryOption) context.Context {
 		return clickhouse.Context(ctx, append(options, clickhouse.WithParameters(b.params), clickhouse.WithSettings(maps.Clone(settings)))...)
