@@ -82,7 +82,7 @@ func TestDetectorAfterOutage(t *testing.T) {
 				alerts = run("list alerts", s.Siem, "admin", "alert", "list")
 				return strings.Contains(alerts, "#")
 			})
-			if strings.Count(alerts, "#") != 1 || !strings.Contains(alerts, `high "SSH brute force followed by successful login"`) {
+			if strings.Count(alerts, "#") != 1 || !strings.Contains(alerts, `high "Brute force followed by successful login"`) {
 				t.Errorf("want one alert about the brute force:\n%s", alerts)
 			}
 			if shown := run("show the alert", s.Siem, "admin", "alert", "show", "1"); !strings.Contains(shown, "21 events") {

@@ -1,7 +1,7 @@
 id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21
-title: SSH brute force followed by successful login
+title: Brute force followed by successful login
 description: >
-  An address fails to log in at least 20 times within 5 minutes and then succeeds. The attacker has
+  An address fails to log in at least 20 times within 5 minutes and then succeeds, with SSH or on Windows. The attacker has
   probably guessed a password: check what the account did afterwards, and change its password.
 level: high
 type: sequence

@@ -1,0 +1,13 @@
+id: c7e52cc1-f26a-414c-940b-8d93d257aa9a
+title: Windows event log cleared
+description: >
+  Someone deleted all events in the Security log or another log of a Windows host. Windows does that only when
+  an administrator asks for it. Attackers do it to hide what they did. Look at the events from the time before, which
+  the SIEM still has.
+level: high
+type: threshold
+group_by: [host.name]
+window: 5m
+where: { event.category: configuration, event.action: log_cleared }
+min_count: 1
+tags: [attack.defense_evasion, attack.t1070.001]
