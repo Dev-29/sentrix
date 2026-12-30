@@ -197,8 +197,12 @@ func (s *Stack) Script(env []string, name string, args ...string) (string, error
 	defer input.Close()
 	cmd.Stdin = input // the script moves the position of this very file
 	out, err := cmd.CombinedOutput()
-	if left, readErr := io.ReadAll(input); err == nil && string(left) != next {
-		err = fmt.Errorf("%s has read its input, %q is left (%v)", name, left, readErr)
+	if err != nil {
+		return string(out), err
+	}
+	left, err := io.ReadAll(input)
+	if err == nil && string(left) != next {
+		err = fmt.Errorf("%s has read its input, %q is left", name, left)
 	}
 	return string(out), err
 }

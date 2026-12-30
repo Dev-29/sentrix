@@ -2,11 +2,15 @@
 # host. Source this file. It needs qemu, KVM and curl, but no root.
 #
 #   vm_start web01 internet    a machine that can reach the internet
-#   vm_start web01 isolated    one that can reach only ports of this computer that
-#                              VM_FORWARD names, such as "8443 8444". It sees them at
-#                              10.0.2.100. It can't reach the internet or the network.
+#   vm_start web01 isolated    one that can't reach the internet or the network. All it
+#                              reaches are the ports in VM_FORWARD, such as "8443:20001
+#                              8444:20002": its connections to 10.0.2.100:8443 go to
+#                              port 20001 of this computer.
 #   vm web01 command...        runs a command in it as the user debian, who may use sudo
 #   vm_copy web01 file... dir  copies files into it
+#
+# VM_PUBLISH="20001:8443" makes port 8443 of a new machine reachable at port 20001 of
+# this computer, and of no other.
 #
 # Call vm_stop_all at the end. Nothing of the machines remains but their logs, in
 # VM_DIR.
@@ -28,7 +32,7 @@ vm_image() {
 vm_free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 
 vm_start() { # name, internet or isolated
-  local name="$1" net="$2" dir="$VM_DIR/$1" port options port_in
+  local name="$1" net="$2" dir="$VM_DIR/$1" port options pair
   mkdir -p "$dir/seed"
   [[ -e "$VM_DIR/key" ]] || ssh-keygen -q -t ed25519 -N '' -C test -f "$VM_DIR/key"
   printf 'instance-id: %s\nlocal-hostname: %s\n' "$name" "$name" >"$dir/seed/meta-data"
@@ -36,9 +40,11 @@ vm_start() { # name, internet or isolated
   qemu-img create -q -f qcow2 -b "$VM_CACHE/$VM_IMAGE" -F qcow2 "$dir/disk.qcow2" 20G
   port="$(vm_free_port)"
   options="user,id=net,hostfwd=tcp:127.0.0.1:$port-:22"
+  for pair in ${VM_PUBLISH:-}; do options+=",hostfwd=tcp:127.0.0.1:${pair%:*}-:${pair#*:}"; done
   if [[ "$net" == isolated ]]; then
     options+=",restrict=on"
-    for port_in in ${VM_FORWARD:-}; do options+=",guestfwd=tcp:10.0.2.100:$port_in-tcp:127.0.0.1:$port_in"; done
+    # One nc for each connection. Without it, all of them would share a single one.
+    for pair in ${VM_FORWARD:-}; do options+=",guestfwd=tcp:10.0.2.100:${pair%:*}-cmd:nc 127.0.0.1 ${pair#*:}"; done
   fi
   # With snapshot=on, all changes go to a file in TMPDIR that has no name any more.
   TMPDIR="$dir" qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m "$VM_MEMORY" -display none -serial "file:$dir/console" \

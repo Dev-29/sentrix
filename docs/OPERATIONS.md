@@ -96,3 +96,239 @@ The server listens on these ports. Open only those that you need in your firewal
 | 8445 | browsers | `127.0.0.1`, until you change `api.addr` |
 | 6514 | syslog over TLS | `127.0.0.1`, once `syslog.sources` is set. See [the README](../README.md#receive-syslog) |
 | 9464 | metrics, without authentication | `127.0.0.1` |
+
+## Plan the size
+
+This was measured with `make load`: 50 agents followed the logs of web servers, 80% of them requests to nginx and 20% `auth.log`, and all rules were on. Everything ran on one laptop with an Intel i7-1255U (10 cores), 15 GiB of memory
+and an Intel SSDPEKNU010TZ NVMe SSD, also the 50 agents, which would normally have disks of their own.
+
+| | |
+|---|---|
+| Rate | 5,000 events per second for 10 minutes, 3,000,030 in total |
+| Lost, stored twice | none, none |
+| From writing a line until a search finds it | 2.0 s in the middle (p50), 3.1 s at most for 99% (p99) |
+| From the last line of an attack until its alert | up to a minute, because the rules run once a minute |
+| Memory at most | server 180 MB, ClickHouse 770 MB, NATS 690 MB, PostgreSQL 45 MB, each agent 40 MB |
+| Processor on average | 1 core for all parts of the server together, less than 0.01 for each agent |
+| Disk | 144 MB for a million events, whose lines were 201 MB in the logs |
+| Most that it could do | about 9,900 events per second. More than that waits in the agents' buffers |
+
+So the disk decides. Events are kept for 30 days:
+
+| Events per second, on average over the day | Events a day | Disk for 30 days |
+|---|---|---|
+| 50 | 4 million | 19 GB |
+| 500 | 43 million | 190 GB |
+| 5,000 | 432 million | 1.9 TB |
+
+- **Your own logs** can take more or less than these. After a day, look at the size of ClickHouse with `sudo docker system df -v`, and multiply it by 30.
+- **Add room** for merging in ClickHouse, for the queue, which can take up to 10 GB, and for backups if you keep them on the same disk. Twice the size in the table is safe.
+- **Use an SSD.** Every batch of events is written to disk before the agent may delete it. With a slow disk, the rate is much lower.
+- **Memory:** 4 GB are enough for a small installation, and 8 GB for the rate above. A search over many events takes up to 2 GB more.
+
+## Open the web interface to your network
+
+Browsers don't know the SIEM's own CA. Get a certificate from a CA that they trust, for the name by which people reach the server. Don't add the SIEM's CA to the browsers instead: whoever got its key could then pose as
+any website.
+
+1. Copy the certificate and its key to `/etc/siem/certs/web.pem` and `/etc/siem/certs/web.key`, and let the server read them: `sudo chown root:siem /etc/siem/certs/web.*` and `sudo chmod 640 /etc/siem/certs/web.*`.
+2. In `/etc/siem/siem.env`, change `SIEM_API_CERT_FILE` and `SIEM_API_KEY_FILE` to these files.
+3. In `/etc/siem/siem.json`, change `api.addr` to `":8445"`, or to the address of one network card. For port 443, write `":443"`.
+4. Run `sudo systemctl restart siem`, and open the port in your firewall only for the network that needs it.
+
+A new certificate from the same CA only needs a restart. The alert "Certificate of the server expires soon" also watches this one.
+
+## Watch the SIEM
+
+The SIEM raises [health alerts](../README.md#health-alerts) about itself. The page "Health" shows more. If the whole server is down, it can't raise an alert, so watch it from another system too:
+
+- **Is it there?** `https://siem.example:8445/` answers with status 200 as long as the server runs.
+- **Is there room?** ClickHouse, PostgreSQL and NATS keep their data below `/var/lib/docker/volumes`. If the disk is full, nothing is lost as long as the agents have room in their buffers, but nothing is stored either.
+  An alert at 80% leaves time to react.
+- **Metrics** for Prometheus are at `http://127.0.0.1:9464/metrics`. These matter most:
+
+| Metric | Watch for |
+|---|---|
+| `queue_pending` | a number that stays high or grows: events arrive faster than they are stored |
+| `processor_insert_failures_total` | any rise: ClickHouse refuses events, and they wait in the queue |
+| `dlq_messages_total` | any rise: an event could not be processed and was put aside |
+| `gateway_rejected_total` | `queue` means that the queue is full, `revoked` that a blocked agent still tries |
+| `syslog_dropped_total` | any rise: these messages are lost |
+| `notifications_total{result="failed"}` | a rise: nobody hears about alerts |
+| `archive_days_total{status="failed"}` | a rise: the archive isn't reachable |
+
+## Back up
+
+```sh
+sudo /usr/local/lib/siem/backup.sh /var/backups/siem
+```
+
+This makes a new directory whose name is the time, while the server keeps running. It holds all events, alerts, users and rules, the settings, the certificates with the CA's key, and all passwords. The script reads everything again, and only
+then removes the ending `.partial` from the name. So a directory with that ending is a backup that failed.
+
+- **Every night.** Put this line into `/etc/cron.d/siem-backup`, and delete old backups yourself:
+
+  ```
+  15 2 * * * root /usr/local/lib/siem/backup.sh /var/backups/siem
+  ```
+
+- **Keep it somewhere else,** or you lose it along with the server. Whoever can read it controls the SIEM, so encrypt it first, for example for the owner of a PGP key:
+
+  ```
+  sudo tar -c -C /var/backups/siem siem-20261230T021500Z | gpg --encrypt --recipient you@example.org > siem-20261230T021500Z.tar.gpg
+  ```
+
+- **What it doesn't have:** events that arrive after it started. Agents delete events once the server has stored them, so after a restore those between the backup and the failure are missing. Only the [archive](#keep-events-for-longer-than-30-days)
+  can have them.
+
+## Restore
+
+You need a host without a SIEM, and a release of the same version or a newer one. Agents and browsers find the new host by itself if it takes over the name of the old one. Don't let them reach it yet.
+
+**1. Restore the backup and start the server.** Unpack the release, and copy the backup next to it:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y docker.io docker-compose openssl
+cd sentrix-*/
+sudo deploy/restore.sh ../siem-20261230T021500Z
+sudo deploy/install-server.sh
+```
+
+`restore.sh` checks the backup first, and refuses to overwrite an existing SIEM. At the end it compares the number of events.
+
+**2. Block again what was blocked since the backup.** The backup doesn't know about it, so an agent that was revoked later is trusted again, and a user who was disabled later can log in:
+
+```sh
+sudo siem-admin user list
+```
+
+Use `sudo siem-admin user disable` and `sudo siem-admin agent revoke`. The page "Agents" lists the agents.
+
+**3. Let the agents reach the new host.** They connect by themselves and send what they have kept. If its name or address isn't in the certificate, [make a new one](#renew-the-servers-certificate). Agents that connect to an address instead of a
+name need the new one in `server_url`.
+
+### Move to another host
+
+Nothing is lost if you do it in this order:
+
+1. Block the ports 8443, 8444 and those for syslog in the firewall of the old host. The agents now keep their events. Senders of syslog can't, so point them to the new host soon.
+2. Wait until the page "Health" shows that no events are waiting. Then stop the server with `sudo systemctl stop siem`.
+3. Make a backup, and restore it on the new host as above.
+
+## Upgrade
+
+Make a backup first. Then unpack the new release on the server and run its installation again, without names. Write its version instead of `NEW`:
+
+```
+sudo /usr/local/lib/siem/backup.sh /var/backups/siem
+tar -xzf sentrix-NEW.tar.gz
+cd sentrix-NEW/
+sudo deploy/install-server.sh
+```
+
+It keeps the settings, certificates and data, updates the tables, and starts the new version. The server is away for less than a minute, and the agents keep their events meanwhile. Rules that a release brings are only imported if you run
+`sudo siem-admin rule import rules`. That replaces the starter rules, also those that you have changed, and leaves your own rules alone.
+
+There is no way back to an older version, because it doesn't know the new tables. To go back, remove the SIEM and restore the backup with the old release.
+
+Upgrade the agents afterwards: replace `siem-agent` and restart its service. An older agent works with a newer server.
+
+## Certificates
+
+| Certificate | Valid for | Renewed |
+|---|---|---|
+| of an agent | 90 days | by the agent itself, after 60 days |
+| of the server | 1 year | by you, see below. An alert reminds you 30 days before the end |
+| of the CA | 10 years | by you, see below. An alert reminds you here, too |
+
+`sudo openssl x509 -enddate -noout -in /etc/siem/certs/gateway.pem` shows the end of one.
+
+### Renew the server's certificate
+
+Name the host as you did during the installation. Use the same command if the host gets another name or address:
+
+```sh
+sudo /usr/local/lib/siem/certs.sh /etc/siem/certs siem.example 192.0.2.10
+sudo systemctl restart siem
+```
+
+Agents don't notice, because the CA is the same.
+
+### Replace the CA
+
+Do this if someone may have got hold of `ca.key`, or before the CA ends. Every agent has to enrol again. The old certificates are worthless from the restart on:
+
+```sh
+sudo mv /etc/siem/certs /etc/siem/certs.old
+sudo install -d -m 0750 -g siem /etc/siem/certs
+sudo /usr/local/lib/siem/certs.sh /etc/siem/certs siem.example 192.0.2.10
+sudo systemctl restart siem
+```
+
+Then go to each host. Stop the agent, delete `identity.pem` in its `state_dir` and nothing else, enrol it with a new token as [the README](../README.md#install-the-agent-on-a-linux-host) describes, and start it again. It keeps its buffer and its
+place in the logs, so nothing is lost or sent twice. It has a new ID now, so revoke the old one, or an alert says that it has stopped. If you use your own certificate for the web interface, copy it from `certs.old`. Delete `certs.old` at the end.
+
+## Keep events for longer than 30 days
+
+Events are deleted after 30 days. If you name a storage that is compatible with Amazon S3, the server first copies each day there. Add this to `/etc/siem/siem.env`, and restart the server:
+
+```
+SIEM_ARCHIVE_URL=https://s3.example/logs/siem
+SIEM_ARCHIVE_ACCESS_KEY=...
+SIEM_ARCHIVE_SECRET_KEY=...
+```
+
+- **Rights.** The key needs to write and read objects below that address, and nothing else. Use a bucket of its own, encrypted, and with object lock if nobody should be able to delete the copies.
+- **When.** A day is copied two hours after it has ended, in UTC. If more events of that day arrive later, for example from an agent that was offline, it is copied again a day later.
+- **Checked.** The server reads each file again and compares the number of events. A copy with fewer events than the one before isn't made. If a day can't be copied for 24 hours, there is an alert.
+- **See the state** with `sudo siem-admin archive list`. `sudo siem-admin archive run` copies now what is due.
+
+A million events took 67 MB in the archive, 2 seconds to copy, and up to 0.6 GB of ClickHouse's memory, measured with 10 million of them in one day.
+
+Each day is one Parquet file such as `events-2026-12-30.parquet`, which many programs can read. The [names of the columns](../README.md#log-formats) are those of the database, such as `source_ip`. For example with ClickHouse:
+
+```
+sudo docker compose --env-file /etc/siem/siem.env -f /usr/local/lib/siem/compose.yaml exec clickhouse clickhouse local --query "
+  SELECT timestamp, host_name, raw FROM s3('https://s3.example/logs/siem/events-2026-12-*.parquet', 'KEY', 'SECRET')
+  WHERE source_ip = '203.0.113.9' ORDER BY timestamp"
+```
+
+A line with bytes that aren't valid UTF-8 has an empty `raw`, and the original in `raw_base64`.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `the server didn't start` | `sudo journalctl -u siem` says why. A message that names a setting means a mistake in `siem.json` or `siem.env` |
+| `the databases aren't empty` when you restore | there are volumes of an earlier installation. If you don't need them, [remove them](#remove-the-server) |
+| The agent logs `certificate is valid for …, not …` | the server's certificate doesn't have the name in `server_url`. [Make a new one](#renew-the-servers-certificate) with that name |
+| The agent logs `certificate signed by unknown authority` | the CA was replaced since the agent enrolled, or it reaches another server. Enrol it again |
+| `enroll` says `status 403` | the token was used already or has expired. Create a new one |
+| `enroll` says that the CA doesn't have the expected fingerprint | compare it with the one that `sudo siem-admin token create` prints. If it is right, something between the agent and the server answers in its place |
+| The agent logs that the gateway refuses its identity | it was revoked, or its certificate has ended while it was off. Enrol it again |
+| An agent runs, but there are no events | look at the agent's log for the file it can't read. On Linux its user must be in the group `adm`. Then see on the page "Health" whether its events are only unparsed |
+| Events have the wrong time | the log has no time zone, and `timezone` of the input is wrong |
+| Alert "Events are not stored as fast as they arrive" | is the disk full? Is ClickHouse running? `docker compose ps` as [above](#what-is-where) shows it. If only the amount is too large, find the busiest source on the page "Health" |
+| The disk is full | make room, for example by deleting the oldest day as shown below |
+| One-time codes are refused | the clocks of the server and the phone must agree within 30 seconds |
+| No admin can log in | `sudo siem-admin user reset alice` prints a new password and removes the codes |
+| Slack stays silent | `sudo siem-admin alert show 1` shows the error of the last attempt |
+
+To delete all events of a day at once, if the disk is full. This can't be undone:
+
+```
+sudo docker compose --env-file /etc/siem/siem.env -f /usr/local/lib/siem/compose.yaml exec clickhouse sh -c \
+  'clickhouse client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "ALTER TABLE events DROP PARTITION '"'2026-12-01'"'"'
+```
+
+## Remove the server
+
+This deletes all events, alerts, users and keys, but not your backups:
+
+```
+sudo systemctl disable --now siem
+sudo docker compose --env-file /etc/siem/siem.env -f /usr/local/lib/siem/compose.yaml down --volumes
+sudo rm -r /etc/siem /usr/local/lib/siem /etc/systemd/system/siem.service /usr/local/bin/siem /usr/local/bin/siem-admin
+sudo userdel siem
+```

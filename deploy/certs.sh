@@ -23,6 +23,9 @@ new_cert() { # name, subject, days, further openssl arguments
   openssl req -x509 -config "$work/openssl.cnf" -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
     -subj "$subject" -days "$days" -keyout "$work/$name.key" -out "$work/$name.pem" "$@" 2>"$work/log" ||
     { cat "$work/log" >&2; exit 1; }
+  # Whoever may enter the directory may read them: on an installed server, the user siem.
+  chmod 0640 "$work/$name.key" "$work/$name.pem"
+  chown --reference="$dir" "$work/$name.key" "$work/$name.pem"
   mv "$work/$name.key" "$work/$name.pem" "$dir/"
 }
 
