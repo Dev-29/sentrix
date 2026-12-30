@@ -675,4 +675,5 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 ## License
 
 Sentrix is under the [MIT License](LICENSE). The attacks in `test/atomic` come from Atomic Red Team and have
-[a license of their own](test/atomic/LICENSE), also MIT.
+[a license of their own](test/atomic/LICENSE), also MIT. The programs contain libraries under other permissive licenses. A release has their texts
+in `THIRD_PARTY_LICENSES.txt`, which `make release` collects.
