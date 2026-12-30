@@ -54,5 +54,5 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Sign the archive's files, so that a change in the storage can be noticed.
 - Send several of an agent's small batches with one flush to disk. With 50 agents the flushes limit the rate to about 10,000 events per second.
 - Parse sshd's message that it drops the connections of an address after failed logins, and add a rule for it. Since OpenSSH 9.8, an address rarely gets to 50 failures.
-- Add rules for what the tests with Atomic Red Team missed, first for failed passwords of `sudo`, reading `/etc/shadow` and changes to `journald.conf`.
+- Add rules for more of what the tests with Atomic Red Team missed, first for changes to `journald.conf`.
 - Read the log of auditd, to see changes to files such as `authorized_keys` and `/etc/cron.d`.

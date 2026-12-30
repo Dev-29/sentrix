@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The eleven rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The thirteen rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -168,20 +168,21 @@ alert, and `<rule>.other.ndjson`, with similar events that must not cause one. `
 
 `make test-atomic` runs 20 tests in a virtual machine that can reach nothing but the server, whose agent reads the journal. They are 18
 attacks from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team), and two of them again with `sudo` in front of each command.
-**The rules caught 8 of the 20, or 6 of the 18 unchanged ones.** Each test is a file in [test/atomic/tests](../test/atomic/tests) that you can read.
+**The rules caught 8 of the 20, or 6 of the 18 unchanged ones.** After that, two rules were added for attacks that had been missed, so now it is 10 of the 20. The first figure says more about
+attacks that nobody prepared for. Each test is a file in [test/atomic/tests](../test/atomic/tests) that you can read.
 
 | Caught | Alert |
 |---|---|
 | Create an account, or reactivate a locked one, with `sudo` (T1136.001, T1078.003) | Account or access changed with sudo |
 | View the `sudo` rules, or weaken them in two ways (T1087.001, T1548.003) | Account or access changed with sudo |
 | Stop journald, delete the journal, delete another log (T1685) | Logging stopped or logs deleted with sudo |
+| Read `/etc/shadow` with `sudo` (T1003.008), added afterwards | Password hashes read with sudo |
+| Guess the password of `sudo` (T1110.001), added afterwards | Repeated wrong sudo passwords |
 
 | Missed, but the events are there | Why |
 |---|---|
-| Read `/etc/shadow` with `sudo` (T1003.008) | no rule. Search for the command, or write one |
 | Change `journald.conf` with `sudo` (T1685) | the rule knows commands that stop logging, not changes to its settings |
 | Stop the service cron with `sudo` (T1489) | no rule, because administrators do that every day |
-| Guess the password of `sudo` (T1110.001) | no rule counts the failures of `sudo`. The one for `su` doesn't fit |
 | Guess passwords over SSH (T1110.004) | **OpenSSH ended it after 6 to 8 failures.** Since version 9.8 it drops the connections of such an address for a while, so the 50 failures of "SSH brute force" are only reached on hosts with an older version or without `PerSourcePenalties` |
 | Create an account, or reactivate a locked one, as root without `sudo` (T1136.001, T1078.003) | `useradd` and `usermod` say so in the log, but the SIEM doesn't parse them yet |
 | Install a service (T1543.002) | systemd logs only its name when it starts |
@@ -189,6 +190,11 @@ attacks from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team), 
 | Missed without a trace | Why |
 |---|---|
 | Write a file into `/etc/cron.d`, change `authorized_keys`, delete the shell's history, delete logs as root without `sudo` (T1053.003, T1098.004, T1070.003, T1685) | nothing logs them. This needs a watch on files, for example with auditd |
+
+Two limits of the rules that were added:
+
+- **Wrong passwords.** The rule counts commands that `sudo` refused, and needs 3 in 10 minutes. The guessing above made just that many. If one of the three tries for a command is right, `sudo` doesn't log the wrong ones before it as a refusal, so they don't count.
+- **`/etc/shadow`.** The rule sees the command, not the file. `sudo sh` and then `cat /etc/shadow` leaves only `sh` in the log, and a script that reads the file only its own name.
 
 So the rules see mostly what goes through `sudo`, SSH, `su` and the web server. **They miss what an intruder does in a root shell.** Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

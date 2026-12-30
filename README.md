@@ -390,10 +390,12 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Brute force followed by successful login | high |
 | Repeated failed su followed by success | high |
 | Logging stopped or logs deleted with sudo | high |
+| Password hashes read with sudo | high |
 | Windows event log cleared | high |
 | Web server delivered a sensitive file | high |
 | SSH brute force | medium |
 | Refused sudo command | medium |
+| Repeated wrong sudo passwords | medium |
 | Account or access changed with sudo | medium |
 | SQL injection attempt | medium |
 | Web scan | low |

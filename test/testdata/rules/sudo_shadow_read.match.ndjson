@@ -1,0 +1,10 @@
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:00.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:10.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/cp /etc/shadow- /tmp/x"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:20.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/sh -c cat /etc/shadow | base64"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:30.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/vim.tiny -- /etc/shadow"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:40.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/getent shadow"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:00:50.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/getent shadow root"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:00.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/etc ; USER=root ; COMMAND=/usr/bin/cat shadow"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:10.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/etc ; USER=root ; COMMAND=/usr/bin/cp shadow /tmp/x"}
+{"source_type": "linux.auth", "host.name": "web01", "raw": "2026-12-29T10:01:20.000000+00:00 web01 sudo:    alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/tmp/ls /etc/shadow"}
+{"source_type": "journald", "host.name": "web01", "raw": "{\"_UID\":\"1000\",\"_COMM\":\"sudo\",\"PRIORITY\":\"5\",\"_TRANSPORT\":\"syslog\",\"SYSLOG_FACILITY\":\"10\",\"_EXE\":\"/usr/bin/sudo\",\"SYSLOG_IDENTIFIER\":\"sudo\",\"__REALTIME_TIMESTAMP\":\"1798538490000000\",\"MESSAGE\":\"   alice : TTY=pts/0 ; PWD=/home/alice ; USER=root ; COMMAND=/usr/bin/cat /etc/shadow\"}"}

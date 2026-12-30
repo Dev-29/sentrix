@@ -373,3 +373,9 @@ Measured on the development laptop: the parser takes 59 µs for a login with 27 
 In run 4 the disk was watched. For about a minute its writes took 2 to 20 ms instead of 0.3 ms, while the amount written halved, and no other program was busy. So this is the SSD itself, probably when its fast cache is full.
 A large merge in ClickHouse was the first suspicion, but one of 350 MB delayed flushes by 60 ms at most. At 20,000 lines per second for 40 seconds, the server stored 9,863 (before) and 9,278 (after the change) events per second and lost none.
 With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The programs account for less than half of that. The rest is probably the journal of ext4, which every flush writes to.
+
+## After 1.0.0
+
+- **Two rules for what Atomic Red Team had shown to be missing:** wrong passwords of `sudo`, and reading `/etc/shadow`. RULES.md keeps the result from before next to the new one, because rules that were written for a test say little about other attacks.
+- **Three refused commands in 10 minutes are enough for the first rule.** One line in the log stands for up to three wrong passwords, so this is similar to the five failures of `su`. It doesn't wait for a success, because whoever guesses may give up.
+- **`ls` and `stat` don't count as reading `/etc/shadow`,** but only from `/bin` and `/usr/bin`, so that a program can't hide behind the name.

@@ -1,0 +1,38 @@
+title: Password hashes read with sudo
+id: 82540ee9-1238-431d-bc4c-0099df3f36c5
+status: test
+description: >
+  A command reads, copies or edits /etc/shadow, or prints it with getent. It has the hashes of all passwords, which
+  attackers try to crack elsewhere.
+author: Sentrix
+date: 2026-12-30
+tags:
+  - attack.credential_access
+  - attack.t1003.008
+logsource:
+  product: linux
+  service: sudo
+detection:
+  allowed:
+    event.action: sudo_command
+    event.outcome: success
+  path:
+    process.command_line|contains: '/etc/shadow'
+  name:
+    - process.command_line|endswith: ' shadow'
+    - process.command_line|contains: ' shadow '
+  getent:
+    process.executable|endswith: '/getent'
+  directory:
+    attributes.process.working_directory: '/etc'
+  shows_no_hashes:
+    process.executable:
+      - '/bin/ls'
+      - '/usr/bin/ls'
+      - '/bin/stat'
+      - '/usr/bin/stat'
+  condition: allowed and not shows_no_hashes and (path or (name and (getent or directory)))
+falsepositives:
+  - Backups that name this file
+  - An administrator who repairs an account
+level: high
