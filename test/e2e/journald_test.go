@@ -104,14 +104,23 @@ logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.1
 	}
 
 	s.Role(t, "detector") // it runs all rules when it starts
+	// Rules read the journal like auth.log. The second alert is about the installation
+	// of the agent itself, which creates a user.
 	var alerts string
-	testenv.Eventually(t, 90*time.Second, "an alert", func() bool {
+	testenv.Eventually(t, 90*time.Second, "both alerts", func() bool {
 		alerts = siem("admin", "alert", "list")
-		return strings.Contains(alerts, "successful login")
+		return strings.Contains(alerts, "successful login") && strings.Contains(alerts, "changed with sudo")
 	})
 	t.Logf("siem admin alert list\n%s", alerts)
-	if strings.Count(alerts, "#") != 1 {
-		t.Error("want exactly one alert")
+	if strings.Count(alerts, "#") != 2 {
+		t.Error("want exactly two alerts")
+	}
+	for line := range strings.Lines(alerts) {
+		if number, _, _ := strings.Cut(line, " "); strings.Contains(line, "changed with sudo") {
+			if shown := siem("admin", "alert", "show", strings.TrimPrefix(number, "#")); !strings.Contains(shown, "/usr/sbin/useradd --system") {
+				t.Errorf("the alert isn't about the agent's user:\n%s", shown)
+			}
+		}
 	}
 
 	// A reboot while the agent is stopped: the journal then has entries of two boots.

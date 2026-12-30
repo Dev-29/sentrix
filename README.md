@@ -544,7 +544,8 @@ It takes no other setting, and it works with the installation above.
 - **Faked logins.** journald notes which program and user wrote an entry. The SIEM takes an entry as a login, `sudo` or `su` only if that fits.
   Otherwise the event has the status `partial`, with the user's ID in `journald.uid` and the program in `process.executable`. In
   `auth.log`, any local user can write such lines with `logger`. A skilled local user may still find a way to deceive journald.
-- **First start.** The agent reads the last 24 hours.
+- **First start.** The agent reads the last 24 hours. That includes its own installation, so "Account or access changed with sudo" is
+  probably the first alert: it is about the user `siem-agent`.
 - **Order of the fields.** `raw` is the entry as `journalctl -o json --all` prints it, but with the shortest fields first. journalctl changes
   their order from run to run. If an entry is over 256 KB, its longest fields are cut, and the event is flagged.
 - **Other distributions.** If the agent logs that it lacks a permission, add its user to the group `systemd-journal`.
