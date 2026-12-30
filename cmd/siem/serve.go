@@ -211,7 +211,8 @@ func newAPI(cfg config.Server, db *sql.DB, q *queue.Queue, log *slog.Logger) (se
 	}
 	return api.NewServer(cfg.API.Addr, cert, api.Options{
 		Users: postgres.NewUsers(db), Audit: postgres.NewAudit(db), Alerts: postgres.NewDetections(db), Agents: postgres.NewAgents(db),
-		Events: events, Pending: q.Pending, Fingerprint: pki.Fingerprint(ca), Interface: web.Files(), Log: log,
+		Events: events, Packages: agentPackages(cfg.Gateway, pki.Fingerprint(ca)), Pending: q.Pending, Fingerprint: pki.Fingerprint(ca),
+		Interface: web.Files(), Log: log,
 	}), func() { _ = events.Close() }, nil
 }
 

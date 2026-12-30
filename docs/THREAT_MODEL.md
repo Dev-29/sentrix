@@ -58,7 +58,7 @@ Whoever is root on the server, or controls the databases, controls the SIEM (R1)
 | D | An agent fills the queue or the disk with junk | A full queue refuses new events, and the other agents keep theirs until there is room | `TestFullQueueRefusesNewEvents`, `TestStreamNeverDropsUnprocessedEvents`, `TestQueueLag`, R4 |
 | D | An event that can't be processed holds up the ones behind it | The agent sets it aside, or the processor moves it to a stream of its own | `TestSplitsAwayTheBadEvent`, `TestRefusedEventsAreQuarantined`, `TestStoresParsedFailedAndDeadLetters` |
 | E | An agent goes on after it was revoked or its certificate has ended | Both are checked for every request, also on open connections | `TestRevokedAgentIsBlockedOnAnOpenConnection`, `TestRevokedWhileSending`, `TestRevocationsAreReloadedInTime`, `TestExpiredCertificateOnAnOpenConnection` |
-| E | The server, or whoever controls it, runs something on the hosts | There is no such function. The agent only reads the status of an answer and, when it renews its certificate, the certificate, which must be for its own key and ID | `TestRenew`, `TestDeliver` |
+| E | The server, or whoever controls it, runs something on the hosts | There is no such function. A person starts the package that installs an agent. The agent only reads the status of an answer and, when it renews its certificate, the certificate, which must be for its own key and ID | `TestRenew`, `TestDeliver` |
 
 ## 2. Enrolment
 
@@ -72,6 +72,10 @@ Whoever is root on the server, or controls the databases, controls the SIEM (R1)
 | I | The answer tells whether a token exists or has expired | It is the same for every reason. Only the server's log has the reason | `TestEnrolmentTellsStrangersNothing` |
 | D | Strangers keep enrolment busy | Eight at a time, for at most 10 seconds each. Agents that are enrolled use another port and don't notice | `TestEnrolmentTellsStrangersNothing`, R5 |
 | E | An agent's certificate is used as that of a server or a CA | It is valid only for clients | `TestIssueTakesOnlyTheKeyFromTheRequest`, `TestRefusesWrongFiles` |
+| T, E | Someone changes the package with the agent on its way to a host, where it runs as root | It comes over HTTPS, but isn't signed. The same package always has the same checksum. The audit log and `siem-admin agent package` show it, so that you can compare it on the host | `TestSamePackageEveryTime`, `TestChanges`, `TestAgentPackage`, R10, R17 |
+| E | A name in the server's certificate becomes a command in the package's scripts | Only names and addresses are accepted, and the package can only be for one of them | `TestPackagesRefuseManipulatedNames` |
+| I | Someone downloads a package without permission, or finds one | Only admins get one from the server. It has no token and no key in it | `TestEveryRouteWithEveryRole`, `TestPackagesHoldNoSecret` |
+| T, I | A user of a Windows host creates the agent's directory first, to own what the agent keeps in it | The installation goes on only in a directory that an administrator created | `make test-install` |
 
 ## 3. Syslog
 
@@ -169,7 +173,7 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 
 | | Risk | Why it is accepted, and what you can do |
 |---|---|---|
-| R1 | Root on the server controls the SIEM, and so does whoever gets into the server's process. It uses the databases' administrators, and the gateway has the CA key | On a single node there is no better place for these secrets. Run nothing else on that host, let few people in, and send its own logs to a second system. The archive, in storage that nobody can delete from, keeps a copy of the events |
+| R1 | Root on the server controls the SIEM and what is in new packages for agents, and so does whoever gets into the server's process. It uses the databases' administrators, and the gateway has the CA key | On a single node there is no better place for these secrets. Run nothing else on that host, let few people in, and send its own logs to a second system. The archive, in storage that nobody can delete from, keeps a copy of the events |
 | R2 | An intruder can send false events with the names of other hosts, and so cause false alerts | Agents can't prove their host's name, and some collect the logs of others. If an event looks wrong, compare `agent.id`. Revoke the agent |
 | R3 | An intruder with root on a host decides what its agent sends from then on | No agent can prevent that. The events from the attack itself have usually been sent within seconds |
 | R4 | An intruder can fill the queue with junk, or the disk of the databases. Other agents then have to wait, and they keep their events for as long as their buffers have room | The alert "Events are not stored as fast as they arrive" says so. Revoke the agent that the page "Health" shows as the busiest |
@@ -185,4 +189,4 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 | R14 | Whoever controls the archive storage can read, change or delete the copies. The files aren't encrypted or signed | Use a bucket of your own, with encryption, and with object lock against deletion. Give the SIEM a key for this bucket only |
 | R15 | A backup holds the CA key, all passwords and all events | A restore needs them. Encrypt it before it leaves the server, as [OPERATIONS.md](OPERATIONS.md#back-up) shows |
 | R16 | After a restore, agents that were revoked since the backup are trusted again, and users disabled since can log in | The backup can't know. Check both before you let the agents and browsers reach the server |
-| R17 | The software you install could have been changed: releases aren't signed, and the images' own packages aren't checked | You can build everything yourself from the source, with pinned versions. Compare the checksum of a release over another way |
+| R17 | The software you install could have been changed: releases and the packages for agents aren't signed, and the images' own packages aren't checked | You can build everything yourself from the source, with pinned versions. Compare the checksum of a release over another way |

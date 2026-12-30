@@ -1,5 +1,6 @@
+import { execFileSync, spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { type Browser, type Page, expect, test } from '@playwright/test'
 
 type Role = 'viewer' | 'analyst' | 'admin'
@@ -266,6 +267,63 @@ test('each role sees what it can do', async () => {
   await expect(analyst.getByRole('cell', { name: 'a scanner' })).toBeVisible()
 })
 
+async function downloadPackage(page: Page): Promise<{ name: string; data: Buffer }> {
+  const waiting = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download package' }).click()
+  const download = await waiting
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  return { name: download.suggestedFilename(), data: await readFile(await download.path()) }
+}
+
+// From the button to the first report, with what the page hands out. Only the last step
+// differs from a real computer: install-agent.sh would need root rights.
+test('an admin adds a computer', async () => {
+  const page = as('admin')
+  await page.goto('/agents')
+  await page.getByText('Add a computer').click()
+  await expect(page.getByText('only from the computer it runs on')).toBeVisible() // the test's gateway is on 127.0.0.1
+  await page.getByLabel('System').selectOption('windows')
+  await expect(page.getByText('Install.cmd')).toBeVisible()
+  const zip = await downloadPackage(page)
+  expect(zip.name).toBe('sentrix-agent-windows.zip')
+  expect(zip.data.subarray(0, 2).toString()).toBe('PK')
+  for (const file of ['Install.cmd', 'install-agent.ps1', 'agent.json', 'siem-agent.exe']) expect(zip.data.includes(file), file).toBe(true)
+  await picture(page, 'add-windows')
+
+  await page.getByLabel('System').selectOption('linux')
+  await page.getByLabel('Address of this server').selectOption('127.0.0.1')
+  const { name: file, data: packed } = await downloadPackage(page)
+  expect(file).toBe('sentrix-agent-linux.sh')
+  const dir = test.info().outputPath('computer')
+  await mkdir(dir, { recursive: true })
+  const end = packed.indexOf('\nexit\n') + '\nexit\n'.length
+  await writeFile(`${dir}/files.tar.gz`, packed.subarray(end))
+  execFileSync('tar', ['-xzf', 'files.tar.gz'], { cwd: dir })
+  const [, server = '', fingerprint = ''] = /install-agent\.sh" '(\S+)' '(\S+)'/.exec(packed.subarray(0, end).toString()) ?? []
+  const settings = JSON.parse(await readFile(`${dir}/agent.json`, 'utf8')) as object
+  const name = '<b>web77</b>'
+  const inputs = [{ path: `${dir}/log`, source_type: 'json', timezone: 'UTC' }]
+  await writeFile(`${dir}/mine.json`, JSON.stringify({ ...settings, inputs, host_name: name, state_dir: `${dir}/state`, metrics_addr: '127.0.0.1:0' }))
+
+  await page.getByLabel('Valid for').selectOption('60')
+  await page.getByRole('button', { name: 'Create token' }).click()
+  await expect(page.getByText('Waiting for the computer')).toBeVisible()
+  await picture(page, 'add-linux')
+  const token = await page.locator('.secret').filter({ hasText: 'Token' }).locator('code').innerText()
+  expect(packed.includes(token)).toBe(false)
+  const enroll = ['enroll', '--config', 'mine.json', '--server', server, '--ca-fingerprint', fingerprint]
+  expect(execFileSync('./siem-agent', enroll, { cwd: dir, input: `wrong\n${token}\n`, encoding: 'utf8' })).toContain('enrolled as')
+  await expect(page.getByText('hasn’t reported yet')).toBeVisible()
+  const agent = spawn('./siem-agent', ['run', '--config', 'mine.json'], { cwd: dir, stdio: 'ignore' })
+  try {
+    await expect(page.getByText(`${name} has joined.`)).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: name })).toContainText('working')
+    await picture(page, 'joined')
+  } finally {
+    agent.kill()
+  }
+})
+
 test('an admin manages rules, agents and users', async ({ browser }) => {
   const page = as('admin')
   await page.goto(`/rules/${setup.rule}`)
@@ -281,10 +339,6 @@ test('an admin manages rules, agents and users', async ({ browser }) => {
   await expect(page.locator('pre')).toContainText('min_count: 4')
 
   await page.goto('/agents')
-  await page.getByText('Add an agent').click()
-  await page.getByRole('button', { name: 'Create token' }).click()
-  await expect(page.locator('.secret')).toHaveCount(2)
-  await picture(page, 'token')
   const row = page.getByRole('row').filter({ hasText: setup.agent })
   await row.getByRole('button', { name: 'Revoke' }).click()
   await row.getByRole('button', { name: 'Cancel' }).click()

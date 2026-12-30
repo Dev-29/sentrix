@@ -80,8 +80,8 @@ After about a minute there is a new alert, "Brute force followed by successful l
 sudo siem-admin alert list
 ```
 
-Stop the agent with `kill %1`. Then block it with `sudo siem-admin agent revoke` and the ID that `enroll` printed, or you get an alert that it has stopped. [The README](../README.md#install-the-agent-on-a-linux-host) says how to
-install agents on real hosts.
+Stop the agent with `kill %1`. Then block it with `sudo siem-admin agent revoke` and the ID that `enroll` printed, or you get an alert that it has stopped. [The guide](GUIDE.md#5-add-the-computers-to-watch) says how to
+add real hosts.
 
 ### What is where
 
@@ -91,7 +91,7 @@ install agents on real hosts.
 | `/etc/siem/siem.env` | the credentials of the databases. They win over `siem.json` |
 | `/etc/siem/certs` | the CA with its key, and the server's certificate |
 | `/usr/local/bin/siem` | the program. `siem-admin` runs `siem admin` with the installed settings and needs root |
-| `/usr/local/lib/siem` | the scripts for backups and certificates, and the Compose file of the databases |
+| `/usr/local/lib/siem` | the scripts for backups and certificates, the Compose file of the databases, and the agent's programs for the packages |
 | `siem_clickhouse-data`, `siem_postgres-data`, `siem_nats-data` | Docker volumes with all data |
 
 `sudo journalctl -u siem` shows the server's messages. `sudo docker compose --env-file /etc/siem/siem.env -f /usr/local/lib/siem/compose.yaml ps` shows the databases.
@@ -244,7 +244,7 @@ It keeps the settings, certificates and data, updates the tables, and starts the
 
 There is no way back to an older version, because it doesn't know the new tables. To go back, remove the SIEM and restore the backup with the old release.
 
-Upgrade the agents afterwards: replace `siem-agent` and restart its service. An older agent works with a newer server.
+Upgrade the agents afterwards: download the package on the page "Agents" again, and run it on each host. It keeps the settings and asks for no token. An older agent works with a newer server.
 
 ## Certificates
 
@@ -278,7 +278,7 @@ sudo /usr/local/lib/siem/certs.sh /etc/siem/certs siem.example 192.0.2.10
 sudo systemctl restart siem
 ```
 
-Then go to each host. Stop the agent, delete `identity.pem` in its `state_dir` and nothing else, enrol it with a new token as [the README](../README.md#install-the-agent-on-a-linux-host) describes, and start it again. It keeps its buffer and its
+Then download the package on the page "Agents" again, because it holds the CA's fingerprint. On each host, delete `identity.pem` in the agent's `state_dir` and nothing else, and run the package. It asks for a new token. The agent keeps its settings, its buffer and its
 place in the logs, so nothing is lost or sent twice. It has a new ID now, so revoke the old one, or an alert says that it has stopped. If you use your own certificate for the web interface, copy it from `certs.old`. Delete `certs.old` at the end.
 
 ## Keep events for longer than 30 days
@@ -316,9 +316,10 @@ A line with bytes that aren't valid UTF-8 has an empty `raw`, and the original i
 | `the databases aren't empty` when you restore | there are volumes of an earlier installation. If you don't need them, [remove them](#remove-the-server) |
 | The agent logs `certificate is valid for …, not …` | the server's certificate doesn't have the name in `server_url`. [Make a new one](#renew-the-servers-certificate) with that name |
 | The agent logs `certificate signed by unknown authority` | the CA was replaced since the agent enrolled, or it reaches another server. Enrol it again |
-| `enroll` says `status 403` | the token was used already or has expired. Create a new one |
+| The server doesn't accept a token (`status 403`) | it was used already, has expired or isn't complete. Create a new one |
+| There is no package for the agent | the message says why. The address in it comes from the server's certificate, and the programs are in `/usr/local/lib/siem/agents`, where `install.sh` of a release puts them |
 | `enroll` says that the CA doesn't have the expected fingerprint | compare it with the one that `sudo siem-admin token create` prints. If it is right, something between the agent and the server answers in its place |
-| The agent logs that the gateway refuses its identity | it was revoked, or its certificate has ended while it was off. Enrol it again |
+| The agent logs that the gateway refuses its identity | it was revoked, or its certificate has ended while it was off. Delete `identity.pem` in its `state_dir`, and run the package with a new token |
 | An agent runs, but there are no events | look at the agent's log for the file it can't read. On Linux its user must be in the group `adm`. Then see on the page "Health" whether its events are only unparsed |
 | Events have the wrong time | the log has no time zone, and `timezone` of the input is wrong |
 | Alert "Events are not stored as fast as they arrive" | is the disk full? Is ClickHouse running? `docker compose ps` as [above](#what-is-where) shows it. If only the amount is too large, find the busiest source on the page "Health" |

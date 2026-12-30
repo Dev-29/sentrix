@@ -394,4 +394,12 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **The installation asks whether other computers may open the web interface,** and suggests no answer. Before, it was always closed and needed a tunnel. Open, everyone in the network reaches its login page, and browsers warn
   about the certificate. So the installation prints its fingerprint.
 - **Docker is installed only on Debian 13,** because nothing else was tested. On other systems the installation goes on if Docker is there already, with a note.
-- **The programs for agents are kept on the server** in `/usr/local/lib/siem/agents`, for the packages that the web interface is going to offer.
+- **The programs for agents are kept on the server** in `/usr/local/lib/siem/agents`, for the packages that the web interface offers. The scripts in a package are built into the server, so they always fit its version.
+- **The page "Agents" leads through adding a computer,** from a package for Linux or Windows to the agent's first report. Before, each host needed twelve commands, one of them with the settings to adapt.
+- **The token isn't in the package.** One package is then enough for all computers, a copy of it is worth nothing to anyone, and every new agent still needs a decision by an admin. The price is that someone has to type or paste it.
+- **The address in a package comes from the server's certificate,** and the ports from the gateway's settings, so there is no new setting. If the gateway listens only on the server itself, the package is for this computer, and the page says so.
+- **`siem-agent enroll` asks again if the server refuses the token,** also when it is started by hand. Other errors still end it, because another token wouldn't help.
+- **Running a package again updates the agent.** It keeps the settings and the identity. It changes the server's address only while the agent has no identity, which means that an earlier try failed. An agent that works isn't moved to another server by accident.
+- **`siem-admin` reads `siem.json` too,** which it names in `SIEM_CONFIG`. Before, it saw only the credentials in `siem.env`, and would have made packages for a gateway that listens only on the server itself.
+- **Installing an agent no longer raises an alert by itself.** The steps by hand ran `sudo useradd`, which the rule "Account or access changed with sudo" reports. The package creates the user inside its script, and `sudo` logs only the script.
+- **Packages aren't signed.** That needs a certificate that is paid for, and Windows would still warn at first. The checksum is in the audit log.

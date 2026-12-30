@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { type Agent, post } from '../api'
+import { type Agent, type AgentList, type System, type Token, downloadPackage, post } from '../api'
 import { Confirm, Failure, Loading, Page, Secret, State, Text, Time, formatTime, useAction, useData, useMay } from '../ui'
 
 export function AgentsPage() {
-  const { data, error, reload } = useData<{ agents: Agent[] }>('/api/agents', 15_000)
+  const [since, setSince] = useState<number>() // when the last token was created
+  const { data, error, reload } = useData<AgentList>('/api/agents', since ? 3_000 : 15_000)
   const isAdmin = useMay('admin')
   const { busy, error: failed, run } = useAction()
   const revoke = (id: string) => {
@@ -15,7 +16,9 @@ export function AgentsPage() {
   return (
     <Page title="Agents">
       <Failure error={failed} />
-      {isAdmin && <NewToken />}
+      {isAdmin && data && (
+        <AddComputer list={data} joined={since ? data.agents.filter((a) => new Date(a.created_at).getTime() >= since) : []} onToken={setSince} />
+      )}
       {data ? (
         <div className="scroll">
           <Failure error={error} />
@@ -76,42 +79,105 @@ export function AgentsPage() {
 
 const tones = { working: 'good', enrolled: 'plain', stopped: 'bad', revoked: 'plain' } as const
 
-function NewToken() {
+// AddComputer leads from the package to the first report of a new agent. The token is
+// not in the package, so that one package is enough and nobody can misuse a copy.
+function AddComputer({ list, joined, onToken }: { list: AgentList; joined: Agent[]; onToken: (created: number) => void }) {
+  const [system, setSystem] = useState<System>('linux')
+  const [address, setAddress] = useState('')
   const [minutes, setMinutes] = useState('15')
-  const [token, setToken] = useState<{ token: string; fingerprint: string; expires_at: string }>()
+  const [token, setToken] = useState<Token>()
   const { busy, error, run } = useAction()
+  const createToken = async () => {
+    const created = await post<Token>('/api/agents/tokens', { minutes: Number(minutes) })
+    setToken(created)
+    onToken(new Date(created.expires_at).getTime() - Number(minutes) * 60_000)
+  }
   return (
     <details className="card">
-      <summary>Add an agent</summary>
-      <p>
-        Create a token on this page, then run <code>siem-agent enroll</code> on the new host. A token enrols one agent and is shown only once.
-      </p>
-      <div className="row">
-        <label>
-          Valid for{' '}
-          <select value={minutes} onChange={(e) => setMinutes(e.target.value)}>
-            <option value="15">15 minutes</option>
-            <option value="60">1 hour</option>
-            <option value="1440">24 hours</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={() => void run(async () => setToken(await post('/api/agents/tokens', { minutes: Number(minutes) })))}
-        >
-          Create token
-        </button>
-      </div>
-      <Failure error={error} />
-      {token && (
-        <>
-          <Secret label="Token" value={token.token} />
-          <Secret label="CA fingerprint" value={token.fingerprint} />
-          <p className="quiet">The token works until {formatTime(token.expires_at)} UTC.</p>
-        </>
+      <summary>Add a computer</summary>
+      {list.only_here && (
+        <p className="notice">
+          This server accepts agents only from the computer it runs on. To watch others, set <code>gateway.addr</code> and{' '}
+          <code>gateway.enrolment_addr</code> to addresses that they can reach.
+        </p>
       )}
+      <Failure error={error} />
+      <ol className="steps">
+        <li>
+          <div className="row">
+            <label>
+              System{' '}
+              <select value={system} onChange={(e) => setSystem(e.target.value as System)}>
+                <option value="linux">Linux</option>
+                <option value="windows">Windows</option>
+              </select>
+            </label>
+            {list.addresses.length > 1 && (
+              <label>
+                Address of this server{' '}
+                <select value={address || list.addresses[0]} onChange={(e) => setAddress(e.target.value)}>
+                  {list.addresses.map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button type="button" className="primary" disabled={busy} onClick={() => void run(() => downloadPackage(system, address))}>
+              Download package
+            </button>
+          </div>
+          <p className="quiet">You need it only once: it fits all your {system === 'linux' ? 'Linux' : 'Windows'} computers and has no secret in it.</p>
+        </li>
+        {system === 'linux' ? (
+          <li>
+            Copy it to the computer. Run this there, in the folder with the file:
+            <Secret label="Command" value="sudo sh sentrix-agent-linux.sh" />
+          </li>
+        ) : (
+          <li>
+            Copy it to the computer. Right-click it there and choose <strong>Extract All</strong>, then start <strong>Install.cmd</strong> in the new
+            folder. Windows may warn about an unknown publisher, because the package isn’t signed: choose <strong>More info</strong>, then{' '}
+            <strong>Run anyway</strong>.
+          </li>
+        )}
+        <li>
+          <div className="row">
+            It asks for a token. Create one for each computer, valid for{' '}
+            <select aria-label="Valid for" value={minutes} onChange={(e) => setMinutes(e.target.value)}>
+              <option value="15">15 minutes</option>
+              <option value="60">1 hour</option>
+              <option value="1440">24 hours</option>
+            </select>
+            <button type="button" className="primary" disabled={busy} onClick={() => void run(createToken)}>
+              Create token
+            </button>
+          </div>
+          {token && (
+            <>
+              <Secret label="Token" value={token.token} />
+              <p className="quiet">
+                It works once, until {formatTime(token.expires_at)} UTC. To enrol by hand, you also need the CA’s fingerprint: <code>{token.fingerprint}</code>
+              </p>
+            </>
+          )}
+        </li>
+        {token && (
+          <li aria-live="polite">
+            {joined.length === 0 && <span className="quiet">Waiting for the computer…</span>}
+            {joined.map((a) => (
+              <p key={a.id}>
+                {a.last_seen_at ? (
+                  <strong>
+                    <Text>{a.host_name}</Text> has joined.
+                  </strong>
+                ) : (
+                  'A computer has used a token, but hasn’t reported yet. If this takes longer than a minute, it can’t reach the port for agents: is 8443 open in the firewall?'
+                )}
+              </p>
+            ))}
+          </li>
+        )}
+      </ol>
     </details>
   )
 }

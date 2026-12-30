@@ -58,8 +58,9 @@ web/dist/index.html: web/node_modules/.package-lock.json $(WEB_SOURCES)
 web: web/dist/index.html ## Build the web interface in web/dist, which the binary includes
 
 .PHONY: build
-build: web ## Build the web interface and static binaries for this machine in bin/
+build: web ## Build the web interface, static binaries for this machine and the agent for Windows in bin/
 	CGO_ENABLED=0 go build -trimpath -o bin/ $(BINARIES)
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -o bin/ ./cmd/siem-agent
 
 .PHONY: build-all $(PLATFORMS:%=build-%)
 build-all: $(PLATFORMS:%=build-%) ## Build static binaries for Linux and Windows in dist/
@@ -80,7 +81,7 @@ release: build-all ## Pack the programs, scripts, rules and docs into dist/sentr
 	scripts/notices.sh >dist/THIRD_PARTY_LICENSES.txt
 	tar --sort=name --owner=0 --group=0 --numeric-owner \
 	  --transform 's,^dist/[a-z0-9-]*/,bin/,;s,^dist/,,;s,^,sentrix-$(VERSION)/,' -czf $(RELEASE) \
-	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe install.sh README.md LICENSE dist/THIRD_PARTY_LICENSES.txt $$(git ls-files deploy docs rules)
+	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe install.sh README.md LICENSE dist/THIRD_PARTY_LICENSES.txt $$(git ls-files deploy docs rules | grep -v "\.go$$")
 	cd dist && sha256sum $(notdir $(RELEASE)) | tee $(notdir $(RELEASE)).sha256
 
 FUZZ_TIME ?= 60s
@@ -123,9 +124,11 @@ load: build ## Run 50 agents at 5,000 lines per second together for 10 minutes (
 	TMPDIR=/var/tmp go test -count=1 -tags load -timeout 60m -v ./test/loggen
 
 .PHONY: test-install
-test-install: release ## Install the server on fresh Debian machines under KVM, as docs/OPERATIONS.md says and with difficulties
+test-install: release ## Install the server and agents on fresh machines under KVM, as docs/OPERATIONS.md says and with difficulties
+	pwsh -NoProfile -File test/install/windows.ps1
 	test/install/docs.sh
 	test/install/installer.sh
+	test/install/agents.sh
 
 .PHONY: test-atomic
 test-atomic: release ## Run attacks from Atomic Red Team in an isolated virtual machine, and show which raise an alert

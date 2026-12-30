@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -172,8 +173,10 @@ func (a *api) listAgents(r *request) (any, error) {
 		LastEventAt    time.Time `json:"last_event_at,omitzero"`
 	}
 	return struct {
-		Agents []agent `json:"agents"`
-	}{each(agents, func(x postgres.Agent) agent {
+		Addresses []string `json:"addresses"` // that a package can be for
+		OnlyHere  bool     `json:"only_here"` // other computers can't reach the gateway
+		Agents    []agent  `json:"agents"`
+	}{a.Packages.Addresses(), a.Packages.OnlyHere(), each(agents, func(x postgres.Agent) agent {
 		state := "working"
 		switch {
 		case !x.RevokedAt.IsZero():
@@ -210,6 +213,28 @@ func (a *api) createToken(r *request) (any, error) {
 		Fingerprint string    `json:"fingerprint"`
 		ExpiresAt   time.Time `json:"expires_at"`
 	}{token, a.Fingerprint, expires}, nil
+}
+
+// agentPackage returns the file that installs the agent on another computer.
+func (a *api) agentPackage(r *request) (any, error) {
+	var in struct {
+		System  string `json:"system"`
+		Address string `json:"address"`
+	}
+	if err := r.decode(&in); err != nil {
+		return nil, err
+	}
+	p, err := a.Packages.Build(in.System, in.Address)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.record(p.Name, "sha256:"+p.SHA256); err != nil {
+		return nil, err
+	}
+	if err := http.NewResponseController(r.w).SetWriteDeadline(time.Now().Add(packageTimeout)); err != nil {
+		return nil, err
+	}
+	return file{p.Name, "application/octet-stream", p.Data}, nil
 }
 
 func (a *api) revokeAgent(r *request) (any, error) {

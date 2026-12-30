@@ -7,7 +7,7 @@ a check, so you notice at once if something is wrong.
 2. [Build the release](#2-build-the-release)
 3. [Install the server](#3-install-the-server)
 4. [Log in](#4-log-in)
-5. [Install an agent on each host](#5-install-an-agent-on-each-host)
+5. [Add the computers to watch](#5-add-the-computers-to-watch)
 6. [Raise your first alert](#6-raise-your-first-alert)
 7. [Daily use](#7-daily-use)
 8. [Collect more](#8-collect-more)
@@ -129,60 +129,34 @@ ssh -L 8445:127.0.0.1:8445 you@siem.example
 
 To use it without the warning, see [Open the web interface to your network](OPERATIONS.md#open-the-web-interface-to-your-network).
 
-## 5. Install an agent on each host
+## 5. Add the computers to watch
 
-**On the server,** create a token. It works once and for 15 minutes, so you need a new one for each host:
+In the web interface, open the page "Agents" and choose "Add a computer". It leads you through these steps and says when the computer has joined:
+
+1. **Download the package** for Linux or Windows. You need it only once, because it fits all computers with that system. It has no secret in it.
+2. **Copy it to the computer** and start it there. On Linux, in the folder with the file:
+
+   ```sh
+   sudo sh sentrix-agent-linux.sh
+   ```
+
+   On Windows, right-click the ZIP file, choose "Extract All", and start `Install.cmd` in the new folder. Windows may warn about an unknown publisher, because the package isn't signed.
+3. **Create a token** on the page, and paste it on the computer when it asks. A token works once and for 15 minutes, so each computer needs its own. If you mistype it, you are asked again.
+
+**Check:** the page says that the computer has joined, within half a minute.
+
+If the installation stops half-way, start it again: it goes on where it stopped. If the page keeps waiting, the computer can't reach port 8443 of the server.
+
+The agent runs without root or administrator rights. On Linux it reads the journal of systemd, which has the logins, `sudo` and the messages of all services. On Windows it reads the most important channels of the event log.
+
+**Without the web interface,** these commands on the server make the package and the token:
 
 ```sh
+sudo siem-admin agent package linux
 sudo siem-admin token create
 ```
 
-It prints a `Token` and a `CA fingerprint`. The button "Create token" on the page "Agents" does the same.
-
-**On the host that you want to watch,** copy the release there as in step 2 and unpack it. You need only the agent from it:
-
-```sh
-cd ~
-tar -xzf sentrix-*.tar.gz
-cd sentrix-*/
-```
-
-Write the agent's settings. This one reads the journal of systemd, which has the logins, `sudo` and the messages of all services:
-
-```sh
-cat > agent.json <<'JSON'
-{
-  "server_url": "https://siem.example:8443",
-  "state_dir": "/var/lib/siem-agent",
-  "inputs": [{"type": "journald"}]
-}
-JSON
-```
-
-Install it. It runs as a user of its own, without root rights:
-
-```sh
-sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin --groups adm siem-agent
-sudo install -d -m 0700 -o siem-agent -g siem-agent /var/lib/siem-agent
-sudo install -D -m 0755 bin/siem-agent /usr/local/bin/siem-agent
-sudo install -D -m 0644 agent.json /etc/siem-agent/agent.json
-sudo install -D -m 0644 deploy/siem-agent.service /etc/systemd/system/siem-agent.service
-sudo systemctl daemon-reload
-```
-
-Enrol it with the fingerprint from the server, and paste the token when you are asked for it:
-
-```sh
-sudo -u siem-agent siem-agent enroll --config /etc/siem-agent/agent.json --server https://siem.example:8444 --ca-fingerprint sha256:...
-```
-
-**Check:** it says `enrolled as` and a long ID. Now start it:
-
-```sh
-sudo systemctl enable --now siem-agent
-```
-
-**Check:** the host is on the page "Agents" within half a minute.
+To be sure that nobody changed the package on its way, compare its checksum on the computer, with `sha256sum sentrix-agent-linux.sh`, with the one that the first command printed. The page "Audit log" has it too.
 
 ## 6. Raise your first alert
 
@@ -197,8 +171,6 @@ sudo cat /etc/shadow > /dev/null
 ```sh
 sudo siem-admin alert list
 ```
-
-There is probably a second alert, "Account or access changed with sudo". It is real as well: in step 5 you created the user `siem-agent` with `sudo`.
 
 **You are done with the setup.** Repeat step 5 for each host.
 
@@ -305,7 +277,7 @@ The backup holds everything, also all keys and passwords, and it isn't encrypted
 2. Get the new code with `git pull` in the directory `sentrix`, build it again as in step 2, and copy the new file to the server.
 3. Unpack it there, and run `sudo ./install.sh` in the new directory. It asks nothing this time, and your data and settings stay.
 4. Run `sudo siem-admin rule import rules` there to get new rules. This replaces the included rules that you have edited, but not your own.
-5. On each host, replace the agent: `sudo install -m 0755 bin/siem-agent /usr/local/bin/siem-agent` and `sudo systemctl restart siem-agent`. There is no hurry, because older agents work with a newer server.
+5. Download the package again, and run it on each host. It replaces the agent, asks for no token and keeps the settings. There is no hurry, because older agents work with a newer server.
 
 ## 11. Remove it
 
@@ -325,8 +297,9 @@ sudo userdel siem-agent
 | What you see | What to do |
 |---|---|
 | `install.sh` stops | the last lines say why. `/var/log/sentrix-install.log` and `sudo journalctl -u siem` show more |
-| `enroll` can't connect | does the name lead to the server? Try `getent hosts siem.example`. Is port 8444 open in the firewall? |
-| `enroll` says `status 403` | the token was used already or is older than 15 minutes. Create a new one |
+| The installation of the agent can't connect | does the name lead to the server? Try `getent hosts siem.example`. Is port 8444 open in the firewall? |
+| The server doesn't accept the token | it was used already, is older than 15 minutes, or isn't complete. Create a new one |
+| "The server's certificate has no name or address that other computers can use" | [make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with the name of the server |
 | The agent runs, but its host isn't on the page "Agents" | `sudo journalctl -u siem-agent` on the host says why. Often port 8443 is closed |
 | `certificate is valid for ..., not ...` | the agent uses a name or address that you didn't give during the installation. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
 | No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 13 rules and more? Does the search find `event.action` = `sudo_command`? |

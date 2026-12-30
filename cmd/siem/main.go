@@ -25,6 +25,7 @@ Commands:
   migrate                   Apply pending database migrations
   admin search              Find events
   admin token create        Create a single-use token that enrols an agent
+  admin agent package <system>  Make the file that installs the agent on Linux or Windows
   admin agent revoke <id>   Block an agent for good
   admin assets import       Replace the list of rated hosts from a CSV file
   admin threats import      Replace the indicators of a threat feed from a CSV file
@@ -51,7 +52,7 @@ Commands:
   admin archive list        List the archived days of the last month
   version                   Print the version
 
-Configuration comes from --config (JSON) and SIEM_* environment variables.
+Configuration comes from --config or SIEM_CONFIG (a JSON file) and SIEM_* environment variables.
 Run a command with -h to see its flags.
 `
 
@@ -90,6 +91,8 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.search(ctx, args)
 	case "admin token create":
 		return c.createToken(ctx, args)
+	case "admin agent package":
+		return c.agentPackage(ctx, args)
 	case "admin agent revoke":
 		return c.revokeAgent(ctx, args)
 	case "admin assets import":
@@ -163,7 +166,8 @@ type command struct {
 func (c cli) newCommand(name string) command {
 	flags := flag.NewFlagSet("siem "+name, flag.ContinueOnError)
 	flags.SetOutput(c.stderr)
-	return command{flags: flags, config: flags.String("config", "", "path to a JSON config file"), cli: c}
+	path, _ := c.lookupEnv("SIEM_CONFIG")
+	return command{flags: flags, config: flags.String("config", path, "path to a JSON config file"), cli: c}
 }
 
 // parse returns false if the arguments are wrong. The message is already printed.

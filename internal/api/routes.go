@@ -32,6 +32,7 @@ var routes = []route{
 
 	{"GET /api/agents", viewer, "", (*api).listAgents},
 	{"POST /api/agents/tokens", admin, "agent.token", (*api).createToken},
+	{"POST /api/agents/package", admin, "agent.package", (*api).agentPackage},
 	{"POST /api/agents/{id}/revoke", admin, "agent.revoke", (*api).revokeAgent},
 
 	{"GET /api/health", viewer, "", (*api).health},

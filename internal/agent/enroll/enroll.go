@@ -23,6 +23,9 @@ import (
 
 const timeout = 30 * time.Second
 
+// ErrToken means that the server doesn't accept the token. Another one can work.
+var ErrToken = errors.New("the server refused the token")
+
 var fingerprintFormat = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // Prepare makes sure that an identity can be saved in stateDir, before a token is
@@ -92,8 +95,12 @@ func Enroll(ctx context.Context, serverURL, fingerprint, token string) (*Identit
 	if err != nil {
 		return nil, fmt.Errorf("read the server's answer: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("the server refused with status %d: %q", resp.StatusCode, strings.TrimSpace(string(answer)))
+	switch text := strings.TrimSpace(string(answer)); resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusForbidden:
+		return nil, fmt.Errorf("%w with status 403: %q", ErrToken, text)
+	default:
+		return nil, fmt.Errorf("the server refused with status %d: %q", resp.StatusCode, text)
 	}
 	var response envelope.CertificateResponse
 	if err := json.Unmarshal(answer, &response); err != nil {

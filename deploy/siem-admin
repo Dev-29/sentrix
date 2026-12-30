@@ -3,6 +3,7 @@
 # Usage: sudo siem-admin alert list
 set -eu
 set -a
+SIEM_CONFIG=/etc/siem/siem.json
 . /etc/siem/siem.env
 set +a
 exec /usr/local/bin/siem admin "$@"

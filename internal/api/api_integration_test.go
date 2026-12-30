@@ -6,7 +6,10 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/x509"
 	"database/sql"
 	"encoding/binary"
 	"encoding/csv"
@@ -19,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +33,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"sentrix/internal/agentpackage"
 	"sentrix/internal/auth"
 	"sentrix/internal/config"
 	"sentrix/internal/envelope"
@@ -71,7 +76,7 @@ func newSite(t *testing.T) *site {
 	}
 	s.o = Options{
 		Users: postgres.NewUsers(s.db), Audit: postgres.NewAudit(s.db), Alerts: postgres.NewDetections(s.db, "slack"), Agents: postgres.NewAgents(s.db),
-		Events: reader, Pending: func(context.Context) (uint64, error) { return 7, nil }, Fingerprint: "aa:bb",
+		Events: reader, Packages: testPackages(t, []byte("the program")), Pending: func(context.Context) (uint64, error) { return 7, nil }, Fingerprint: "aa:bb",
 		Interface: fstest.MapFS{"index.html": {Data: []byte("page")}}, Log: slog.New(slog.NewJSONHandler(&s.log, nil)),
 	}
 	s.server = httptest.NewTLSServer(New(s.o))
@@ -82,6 +87,17 @@ func newSite(t *testing.T) *site {
 		_ = s.db.Close()
 	})
 	return s
+}
+
+// testPackages makes packages with this program for Linux and none for Windows.
+func testPackages(t *testing.T, program []byte) *agentpackage.Packages {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "siem-agent"), program, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := testenv.NewCA(t).IssueFiles(t, "gateway", x509.ExtKeyUsageServerAuth)
+	return agentpackage.New(config.Gateway{Addr: "127.0.0.1:8443", EnrolmentAddr: "127.0.0.1:8444", CertFile: cert}, "sha256:"+strings.Repeat("ab", 32), dir)
 }
 
 func (s *site) must(err error) {
@@ -257,6 +273,7 @@ var lowestRole = map[string]string{
 	"POST /api/suppressions/{id}/end":   "analyst",
 	"GET /api/agents":                   "viewer",
 	"POST /api/agents/tokens":           "admin",
+	"POST /api/agents/package":          "admin",
 	"POST /api/agents/{id}/revoke":      "admin",
 	"GET /api/health":                   "viewer",
 	"GET /api/users":                    "admin",
@@ -713,6 +730,21 @@ func TestChanges(t *testing.T) {
 	for _, minutes := range []int{-1, 0, 24*60 + 1} {
 		boss.want(400, "POST", "/api/agents/tokens", map[string]int{"minutes": minutes})
 	}
+	pack := do(boss, "boss", "/api/agents/package", map[string]string{"system": "linux", "address": "127.0.0.1"}, "agent.package", "sentrix-agent-linux.sh", "sha256:")
+	if sum := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(pack.body))); s.audit(1)[0].Detail != sum {
+		t.Errorf("the audit log has %s, but the package is %s", s.audit(1)[0].Detail, sum)
+	}
+	if name := pack.header.Get("Content-Disposition"); name != "attachment; filename=sentrix-agent-linux.sh" || !strings.HasPrefix(pack.body, "#!/bin/sh\n") {
+		t.Errorf("%s: %.200s", name, pack.body)
+	}
+	before := len(s.audit(1000))
+	for _, wrong := range []map[string]string{{"system": "windows"}, {"system": "beos"}, {"system": "linux", "address": "evil.example"}} {
+		boss.want(400, "POST", "/api/agents/package", wrong)
+	}
+	if n := len(s.audit(1000)) - before; n != 0 {
+		t.Errorf("%d entries in the audit log about packages that don't exist", n)
+	}
+
 	agents := func() string {
 		t.Helper()
 		var list struct {
@@ -1190,5 +1222,42 @@ func TestHealthPage(t *testing.T) {
 	a.read(t, &got)
 	if got.QueueError == "" || got.EventsError == "" || len(got.FailingRules) != 1 || strings.Contains(a.body, "secret detail") {
 		t.Errorf("health: %s", a.body)
+	}
+}
+
+// A package is large, and a branch office can have a slow connection. It may take longer
+// than any other answer.
+func TestSlowDownloadOfAPackage(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.user("boss", postgres.RoleAdmin)
+	program := make([]byte, 24<<20) // more than the buffers on the way hold
+	_, _ = rand.Read(program)
+	s.o.Packages = testPackages(t, program)
+	cookie := &http.Cookie{Name: cookieName, Value: s.session("boss").token}
+	for _, http2 := range []bool{false, true} {
+		t.Run(fmt.Sprintf("HTTP/2 %v", http2), func(t *testing.T) {
+			const usual = 2 * time.Second
+			server := httptest.NewUnstartedServer(New(s.o))
+			server.EnableHTTP2, server.Config.WriteTimeout = http2, usual
+			server.StartTLS()
+			defer server.Close()
+			start := time.Now()
+			req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/api/agents/package", strings.NewReader(`{"system":"linux"}`))
+			s.must(err)
+			req.Header.Set("Content-Type", "application/json")
+			req.AddCookie(cookie)
+			resp, err := server.Client().Do(req)
+			s.must(err)
+			defer resp.Body.Close()
+			if (resp.ProtoMajor == 2) != http2 || resp.StatusCode != 200 {
+				t.Fatalf("%s, %s", resp.Proto, resp.Status)
+			}
+			time.Sleep(time.Until(start.Add(usual + time.Second))) // the time itself is under test
+			n, err := io.Copy(io.Discard, resp.Body)
+			if err != nil || n != resp.ContentLength || n < int64(len(program)) {
+				t.Errorf("got %d of %d bytes: %v", n, resp.ContentLength, err)
+			}
+		})
 	}
 }

@@ -3,6 +3,11 @@
 package e2e
 
 import (
+	"crypto/sha256"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,8 +18,8 @@ import (
 	"sentrix/test/stack"
 )
 
-// TestAgentUnderSystemd installs the agent as the README describes, on a Debian
-// host whose rsyslog writes auth.log.
+// TestAgentUnderSystemd installs the agent with the script from the package, on a
+// Debian host whose rsyslog writes auth.log.
 func TestAgentUnderSystemd(t *testing.T) {
 	t.Parallel()
 	s := stack.Start(t)
@@ -83,5 +88,120 @@ func TestAgentUnderSystemd(t *testing.T) {
 	}
 	if code := server.Stop(t); code != 0 {
 		t.Errorf("server exit code = %d", code)
+	}
+}
+
+// Someone installs the package that `siem admin agent package` makes. An earlier try
+// didn't get to its end, the token is mistyped, and later they run the package again.
+func TestAgentPackage(t *testing.T) {
+	t.Parallel()
+	s := stack.Start(t)
+	s.Serve(t)
+	host := s.StartHost(t)
+	sh := func(script string) string { t.Helper(); return host.Run(t, "", script) }
+	pack := func(name, address string) (sum string) {
+		t.Helper()
+		path := filepath.Join(s.Dir, name)
+		out, err := s.Siem("admin", "agent", "package", "linux", "--address", address, "--output", path)
+		t.Logf("siem admin agent package linux --address %s\n%s", address, out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum = fmt.Sprintf("%x", sha256.Sum256(data)); !strings.Contains(out, "SHA-256: "+sum) || !strings.Contains(out, "only on this computer") {
+			t.Errorf("want the checksum %s, and that the gateway of this test can't be reached from elsewhere", sum)
+		}
+		host.Copy(t, path, "/root/"+name)
+		return sum
+	}
+	const file, install = "sentrix-agent-linux.sh", "sh sentrix-agent-linux.sh"
+	sum := pack(file, "127.0.0.1")
+	if got := sh("sha256sum " + file); !strings.HasPrefix(got, sum) {
+		t.Errorf("another file arrived: %s", got)
+	}
+
+	// Nothing is changed if something is wrong.
+	installed := "ls -d /etc/siem-agent /var/lib/siem-agent /usr/local/bin/siem-agent /etc/systemd/system/siem-agent.service /tmp/tmp.* 2>/dev/null || true; id siem-agent 2>/dev/null || true"
+	for name, script := range map[string]string{
+		"root rights":           "cp " + file + " /tmp/file.sh; chmod 644 /tmp/file.sh; sudo -u nobody sh /tmp/file.sh",
+		"damaged or incomplete": "head -c 5000000 " + file + " >part.sh; sh part.sh",
+	} {
+		if out, err := host.Try("", script); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("want an error about %q, got %v\n%s", name, err, out)
+		}
+		if left := sh(installed); left != "" {
+			t.Errorf("%q, but this is there now:\n%s", name, left)
+		}
+	}
+
+	// The settings of the earlier try have another address, and changes that must stay.
+	// The host uses this computer's network, so the usual port for metrics can be taken.
+	metrics := stack.FreeAddr(t)
+	host.Run(t, `{"host_name": "web09", "server_url": "https://old.example:8443", "metrics_addr": "`+metrics+`",
+		"state_dir": "/var/lib/siem-agent", "inputs": [{"type": "journald"}]}`, "mkdir /etc/siem-agent; cat >/etc/siem-agent/agent.json")
+	settings := func() (c config.Agent) {
+		t.Helper()
+		if err := json.Unmarshal([]byte(sh("cat /etc/siem-agent/agent.json")), &c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	out, err := host.Try("wrong\n", install)
+	t.Logf("with a wrong token only: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "has no identity yet") || sh("systemctl is-active siem-agent || true") != "inactive" {
+		t.Errorf("want that it stops before the agent runs\n%s", out)
+	}
+	if c := settings(); c.ServerURL != s.GatewayURL || c.HostName != "web09" || c.MetricsAddr != metrics {
+		t.Errorf("settings %+v", c)
+	}
+	token, _ := s.Token(t, time.Minute)
+	out = host.Run(t, "wrong\n"+token+"\n", install)
+	t.Logf("with a wrong token first:\n%s", out)
+	agentID := stack.EnrolledAs(t, out)
+	if !strings.Contains(out, "doesn't accept this token") || !strings.Contains(out, "Done: siem-agent ") {
+		t.Error("want that it asks again and then finishes")
+	}
+	arrives := func(user, hostName string) {
+		t.Helper()
+		sh("logger -p authpriv.info -t 'sshd[811]' 'Failed password for " + user + " from 203.0.113.9 port 52144 ssh2'")
+		testenv.Eventually(t, 40*time.Second, "a message of "+hostName+" about "+user, func() bool {
+			for _, e := range all(t, s) {
+				if strings.Contains(e.Raw, "Failed password for "+user) && e.AgentID == agentID && e.HostName == hostName {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	arrives("alice", "web09")
+
+	// Again: the program is replaced, and everything else stays. It needs no token.
+	sh("sed -i s/web09/web10/ /etc/siem-agent/agent.json; cp /usr/local/bin/siem-agent before; echo old >/usr/local/bin/new; mv /usr/local/bin/new /usr/local/bin/siem-agent")
+	kept := "sha256sum /etc/siem-agent/agent.json /var/lib/siem-agent/identity.pem; stat -c '%n %U %a' /var/lib/siem-agent /var/lib/siem-agent/*"
+	before, pid := sh(kept), sh("systemctl show -P MainPID siem-agent")
+	out = sh(install)
+	t.Logf("again:\n%s", out)
+	if !strings.Contains(out, "Updated: siem-agent ") || strings.Contains(out, "token") || strings.Contains(out, "NOTE") {
+		t.Error("want an update without a question")
+	}
+	if after := sh(kept); after != before {
+		t.Errorf("before:\n%s\nafter:\n%s", before, after)
+	}
+	sh("cmp before /usr/local/bin/siem-agent")
+	if sh("systemctl show -P MainPID siem-agent") == pid || sh("systemctl is-enabled siem-agent") != "enabled" {
+		t.Error("the new agent doesn't run, or wouldn't after a restart")
+	}
+	arrives("bob", "web10")
+
+	// An agent that works isn't moved to another address by accident.
+	pack("other.sh", "localhost")
+	if out = sh("sh other.sh"); !strings.Contains(out, "goes on sending to "+s.GatewayURL) || sh(kept) != before {
+		t.Errorf("want a note and the same settings:\n%s", out)
+	}
+	if left := sh("ls -d /tmp/tmp.* 2>/dev/null || true"); left != "" {
+		t.Errorf("left behind: %s", left)
 	}
 }

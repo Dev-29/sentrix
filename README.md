@@ -135,7 +135,7 @@ Run that command before deleting `deploy/.env`, because it reads the file.
 
 ## Configuration
 
-`siem` reads an optional JSON file given with `--config`, then `SIEM_*` environment variables, which
+`siem` reads an optional JSON file given with `--config` or `SIEM_CONFIG`, then `SIEM_*` environment variables, which
 win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 
 | File key | Environment variable | Default |
@@ -196,7 +196,7 @@ To reach the interface from other computers, set `api.addr` to an address in you
 | Alert | what matched, the evidence as a timeline, the history, and buttons to investigate and close it |
 | Search | events by time range and up to 20 filters, and an export as CSV |
 | Rules | the state and text of each rule, its last run and errors, and the suppressions |
-| Agents | state, last report, last event, buffer and version of each agent; admins create tokens and revoke agents |
+| Agents | state, last report, last event, buffer and version of each agent; admins add computers and revoke agents |
 | Health | agents that stopped, waiting events and notifications, failing rules, and how much each log source sends |
 | Users, Audit log | for admins |
 
@@ -245,14 +245,15 @@ operating system's user. `siem` has no way to change or delete an entry, and the
 
 - **Enrolment.** `siem admin token create` prints a token that enrols one agent, within 15 minutes unless
   you set `--ttl` (at most 24 hours). It also prints the fingerprint of the CA. `siem-agent enroll` connects
-  to `gateway.enrolment_addr` and compares the fingerprint before it sends the token. The server chooses
+  to `gateway.enrolment_addr` and compares the fingerprint before it sends the token. If the server refuses
+  the token, it asks for another one. The server chooses
   the agent's ID.
 - **State.** The agent keeps its key, its certificate and the CA certificate in `identity.pem` in the
   `state_dir`. The key is created there and never leaves the host. Files in that directory are readable
   only by the agent's user.
 - **Renewal.** Certificates last 90 days. The agent replaces its own after 60, without a restart. If it was
-  off for so long that the certificate has expired, enrol the host again: stop the agent, delete
-  `identity.pem` and use a new token. Buffered events are kept.
+  off for so long that the certificate has expired, enrol the host again: delete `identity.pem` and
+  run the package with a new token. Buffered events are kept.
 - **Revocation.** `siem admin agent revoke <id>` blocks an agent for good, within 30 seconds and also on open
   connections. Its logs stay in its buffer. To find the ID, run
   `siem admin search --field host.name=web01` and look for `agent.id`. While PostgreSQL is down, the gateway
@@ -520,29 +521,22 @@ SIEM_NOTIFY_WEBHOOK_SECRET=...   # openssl rand -base64 32
 
 ## Install the agent on a Linux host
 
-The agent runs under systemd as the user `siem-agent`, not as root. That user is in the group `adm`, which may
-read `/var/log/auth.log` on Debian and Ubuntu. Write an `agent.json` as in the quick start, with
-`"state_dir": "/var/lib/siem-agent"` and the server's address. Then run this in the repository:
+On the page "Agents", "Add a computer" makes a package and leads through its installation, as [the guide](docs/GUIDE.md#5-add-the-computers-to-watch) shows.
+`siem admin agent package linux` makes the same file. It holds the program, its settings, the server's address and the fingerprint of the CA, but no token
+and no key. On the host, it needs only this:
 
 ```sh
-sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin --groups adm siem-agent
-sudo install -d -m 0700 -o siem-agent -g siem-agent /var/lib/siem-agent
-sudo install -D -m 0755 bin/siem-agent /usr/local/bin/siem-agent
-sudo install -D -m 0644 agent.json /etc/siem-agent/agent.json
-sudo install -D -m 0644 deploy/siem-agent.service /etc/systemd/system/siem-agent.service
-sudo systemctl daemon-reload
+sudo sh sentrix-agent-linux.sh
 ```
 
-Create a token on the server, enrol the host as the agent's user, and start the service:
+The agent runs under systemd as the user `siem-agent`, not as root. That user is in the group `adm`, which may read the journal and `/var/log/auth.log`. The unit
+gives the agent no privileges and lets it write only to its state directory, `/var/lib/siem-agent`. It can't read home directories. `journalctl -u siem-agent` shows its messages.
 
-```sh
-sudo -u siem-agent siem-agent enroll --config /etc/siem-agent/agent.json \
-  --server https://siem.example:8444 --ca-fingerprint sha256:...
-sudo systemctl enable --now siem-agent
-```
-
-The unit gives the agent no privileges and lets it write only to its state directory. It can't read home
-directories. `journalctl -u siem-agent` shows its messages.
+- **Settings** are in `/etc/siem-agent/agent.json`. The package lets the agent read the journal. After a change, check the file with `siem-agent check-config --config /etc/siem-agent/agent.json`
+  and run `sudo systemctl restart siem-agent`.
+- **Run it again** to update the agent, or if the installation stopped half-way. It keeps the settings, the identity and the events that wait.
+- **Tested** on Debian 13 and Ubuntu 26.04, on x86-64. Other systems with systemd should work, and the script says that they weren't tested.
+- **The address** in the package is the first name in the server's certificate that other computers can use. If there are several, you can choose one.
 
 On a server that was installed as [docs/OPERATIONS.md](docs/OPERATIONS.md) describes, agents on other hosts can connect. For the quick start, run
 `deploy/certs.sh deploy/certs` with the names and addresses of your computer, and set `gateway.addr` and `gateway.enrolment_addr` to an
@@ -563,8 +557,7 @@ It takes no other setting, and it works with the installation above.
 - **Faked logins.** journald notes which program and user wrote an entry. The SIEM takes an entry as a login, `sudo` or `su` only if that fits.
   Otherwise the event has the status `partial`, with the user's ID in `journald.uid` and the program in `process.executable`. In
   `auth.log`, any local user can write such lines with `logger`. A skilled local user may still find a way to deceive journald.
-- **First start.** The agent reads the last 24 hours. That includes its own installation, so "Account or access changed with sudo" is
-  probably the first alert: it is about the user `siem-agent`.
+- **First start.** The agent reads the last 24 hours, so the first alerts can be about something that happened before the installation.
 - **Order of the fields.** `raw` is the entry as `journalctl -o json --all` prints it, but with the shortest fields first. journalctl changes
   their order from run to run. If an entry is over 256 KB, its longest fields are cut, and the event is flagged.
 - **Other distributions.** If the agent logs that it lacks a permission, add its user to the group `systemd-journal`.
@@ -573,9 +566,11 @@ It takes no other setting, and it works with the installation above.
 
 **So far this has run on one real Windows,** a laptop with Windows 11. [docs/DECISIONS.md](docs/DECISIONS.md#after-100) says what was tested there and what wasn't. Try it on a host that you can do without first.
 
+Download the package for Windows on the page "Agents", or make it with `siem admin agent package windows`. Unpack the whole ZIP file on the host, and start `Install.cmd`. It asks for the rights of an administrator and then for the token.
+Windows may warn about an unknown publisher, because the package isn't signed.
+
 The agent runs as the service `siem-agent` with an account of its own, `NT SERVICE\siem-agent`. That account is in the group Event Log Readers
-and may write only to its state directory. Run `make build-all`, write an `agent.json`, and copy both to a folder on the host together with
-`deploy/install-agent.ps1`. The program is `dist/windows-amd64/siem-agent.exe`.
+and may write only to its state directory. These are the settings in `C:\Program Files\siem-agent\agent.json`. Restart the service after a change:
 
 ```json
 {
@@ -591,15 +586,10 @@ and may write only to its state directory. Run `make build-all`, write an `agent
 }
 ```
 
-Create a token on the server. Then run this in PowerShell as administrator, in that folder, and paste the token when you are asked for it:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File install-agent.ps1 -Server https://siem.example:8444 -CaFingerprint sha256:...
-```
-
 - **Messages.** The agent writes them to the channel Application, with the source `siem-agent`.
-- **If the script stops half-way,** it says why. If only the enrolment failed, run `siem-agent.exe enroll` in `C:\Program Files\siem-agent` with a new token and start the service.
-  Otherwise remove everything and start again, which also works for removing the agent:
+- **Run it again** to update the agent, or if the installation stopped half-way. It keeps the settings, the identity and the events that wait.
+- **If scripts are forbidden** by a group policy, `Install.cmd` can't help. Then run `install-agent.ps1` in the way that your policy allows, with the values from `Install.cmd`.
+- **Remove it** in PowerShell as administrator:
 
   ```powershell
   Stop-Service siem-agent

@@ -1,12 +1,16 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
+	"sentrix/internal/agentpackage"
 	"sentrix/internal/config"
 	"sentrix/internal/pki"
 	"sentrix/internal/store/postgres"
@@ -43,6 +47,53 @@ func (c cli) createToken(ctx context.Context, args []string) int {
 		_, _ = fmt.Fprintf(c.stderr, "The token enrols one agent, until %s.\n", expires.UTC().Format(time.RFC3339))
 		return nil
 	})
+}
+
+// agentPackage writes the file that installs the agent on another computer.
+func (c cli) agentPackage(ctx context.Context, args []string) int {
+	cmd := c.newCommand("admin agent package")
+	address := cmd.flags.String("address", "", "name or address by which the computer reaches this server (default: the first one in the server's certificate)")
+	output := cmd.flags.String("output", "", "the file to write (default: its usual name, in this directory)")
+	system, ok := cmd.parseOne(args, "the system: linux or windows")
+	if !ok {
+		return 2
+	}
+	cfg, _, err := cmd.load(config.NeedsPostgres, config.NeedsCA, []string{"gateway.cert_file"})
+	if err != nil {
+		return cmd.fail(err)
+	}
+	ca, err := pki.ReadCertificate(cfg.Gateway.ClientCAFile)
+	if err != nil {
+		return cmd.fail(err)
+	}
+	packages := agentPackages(cfg.Gateway, pki.Fingerprint(ca))
+	p, err := packages.Build(system, *address)
+	if err != nil {
+		return cmd.fail(err)
+	}
+	return cmd.change(ctx, "agent.package", p.Name, "sha256:"+p.SHA256, func(*sql.DB) error {
+		path := cmp.Or(*output, p.Name)
+		if err := os.WriteFile(path, p.Data, 0o644); err != nil { //nolint:gosec // it has no secret, and others may copy it
+			return err
+		}
+		_, _ = fmt.Fprintf(c.stdout, "Package: %s\nSHA-256: %s\n", path, p.SHA256)
+		_, _ = fmt.Fprintln(c.stderr, "It fits every computer with this system. Each one needs a token of its own: siem admin token create")
+		if packages.OnlyHere() {
+			_, _ = fmt.Fprintln(c.stderr, "It works only on this computer, because the gateway doesn't listen for others: see gateway.addr.")
+		}
+		return nil
+	})
+}
+
+// agentPackages looks for the agent's programs where install-server.sh puts them, and
+// next to this program.
+func agentPackages(cfg config.Gateway, fingerprint string) *agentpackage.Packages {
+	var dirs []string
+	if program, err := os.Executable(); err == nil {
+		dir := filepath.Dir(program)
+		dirs = []string{filepath.Join(dir, "..", "lib", "siem", "agents"), dir}
+	}
+	return agentpackage.New(cfg, fingerprint, dirs...)
 }
 
 // revokeAgent blocks an agent for good.

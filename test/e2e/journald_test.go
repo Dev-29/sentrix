@@ -73,7 +73,7 @@ systemctl daemon-reload; systemctl start test-sshd`)
 logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.100.7 port 50022 ssh2"'`)
 	attempts(15)
 	sh(fmt.Sprintf(`password=$(cat password); `+login, port, `"logger -t shell '<script>alert(1)</script>'; su -c true mallory || true"`))
-	sh("journalctl --sync")
+	sh("sudo useradd eve; journalctl --sync")
 
 	for _, e := range find("the failed su", func(e schema.Event) bool { return e.EventAction == "su" }) {
 		if e.UserName != "alice" || e.Attributes["user.target.name"] != "mallory" || e.EventOutcome != "failure" || e.ProcessExecutable != "/usr/bin/su" {
@@ -104,8 +104,8 @@ logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.1
 	}
 
 	s.Role(t, "detector") // it runs all rules when it starts
-	// Rules read the journal like auth.log. The second alert is about the installation
-	// of the agent itself, which creates a user.
+	// Rules read the journal like auth.log. The second alert is about the new user, and
+	// there is none about the installation of the agent, which also creates one.
 	var alerts string
 	testenv.Eventually(t, 90*time.Second, "both alerts", func() bool {
 		alerts = siem("admin", "alert", "list")
@@ -117,8 +117,8 @@ logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.1
 	}
 	for line := range strings.Lines(alerts) {
 		if number, _, _ := strings.Cut(line, " "); strings.Contains(line, "changed with sudo") {
-			if shown := siem("admin", "alert", "show", strings.TrimPrefix(number, "#")); !strings.Contains(shown, "/usr/sbin/useradd --system") {
-				t.Errorf("the alert isn't about the agent's user:\n%s", shown)
+			if shown := siem("admin", "alert", "show", strings.TrimPrefix(number, "#")); !strings.Contains(shown, "/usr/sbin/useradd eve") {
+				t.Errorf("the alert isn't about the new user:\n%s", shown)
 			}
 		}
 	}

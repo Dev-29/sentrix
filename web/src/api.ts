@@ -112,6 +112,20 @@ export interface Agent {
   last_event_at?: string
 }
 
+export interface AgentList {
+  agents: Agent[]
+  addresses: string[] // that a package can be for
+  only_here: boolean // other computers can't reach the gateway
+}
+
+export type System = 'linux' | 'windows'
+
+export interface Token {
+  token: string
+  fingerprint: string
+  expires_at: string
+}
+
 export interface Health {
   queue_error?: string
   pending: number
@@ -193,13 +207,24 @@ export async function post<T = null>(path: string, body?: unknown, signal?: Abor
 
 // download saves the matching events as a file. It returns whether all fit in.
 export async function download(request: SearchRequest): Promise<boolean> {
-  const response = await send('POST', '/api/search/csv', request, undefined)
-  const name = /filename=([\w.-]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'events.csv'
+  const response = await save('/api/search/csv', request)
+  return response.headers.get('Export-Complete') === 'true'
+}
+
+// downloadPackage saves the file that installs the agent on another computer.
+export async function downloadPackage(system: System, address: string): Promise<void> {
+  await save('/api/agents/package', { system, address })
+}
+
+// save sends a request and saves the answer as a file.
+async function save(path: string, body: unknown): Promise<Response> {
+  const response = await send('POST', path, body, undefined)
+  const name = /filename=([\w.-]+)/.exec(response.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download'
   const url = URL.createObjectURL(await response.blob())
   const link = document.createElement('a')
   link.href = url
   link.download = name
   link.click()
   URL.revokeObjectURL(url)
-  return response.headers.get('Export-Complete') === 'true'
+  return response
 }

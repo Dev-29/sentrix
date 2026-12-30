@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
+	"sentrix/internal/agentpackage"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
 )
@@ -28,6 +29,7 @@ import (
 const (
 	maxBody        = 1 << 20
 	requestTimeout = 40 * time.Second // longer than a search
+	packageTimeout = 15 * time.Minute // for about 10 MB over a slow connection
 )
 
 var requestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -42,6 +44,7 @@ type Options struct {
 	Alerts      *postgres.Detections
 	Agents      *postgres.Agents
 	Events      *clickhouse.Events
+	Packages    *agentpackage.Packages
 	Pending     func(context.Context) (uint64, error) // events in the queue
 	Fingerprint string                                // of the CA, for new agents
 	Interface   fs.FS                                 // the built web interface
@@ -273,6 +276,7 @@ func write(w http.ResponseWriter, answer any) {
 	if f, ok := answer.(file); ok {
 		w.Header().Set("Content-Type", f.contentType)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.name}))
+		w.Header().Set("Content-Length", strconv.Itoa(len(f.data)))
 		_, _ = w.Write(f.data)
 		return
 	}
@@ -305,11 +309,12 @@ func writeError(w http.ResponseWriter, err error) (status int) {
 func describe(err error) (status int, text, code string) {
 	var own *apiError
 	var input postgres.InputError
+	var noPackage agentpackage.Problem
 	var connect *pgconn.ConnectError
 	switch {
 	case errors.As(err, &own):
 		return own.status, own.text, own.code
-	case errors.As(err, &input), errors.Is(err, postgres.ErrBuiltInRule):
+	case errors.As(err, &input), errors.As(err, &noPackage), errors.Is(err, postgres.ErrBuiltInRule):
 		return http.StatusBadRequest, err.Error(), ""
 	case errors.Is(err, clickhouse.ErrTooMuch):
 		return http.StatusUnprocessableEntity, err.Error(), ""

@@ -107,7 +107,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 }
 
 // enrol gets and saves this host's identity. The token is read from standard
-// input: other users can see the arguments of a process.
+// input: other users can see the arguments of a process. If the server refuses it,
+// the next line is tried.
 func enrol(ctx context.Context, stateDir, server, fingerprint string, stdin io.Reader, stderr io.Writer) (agentID string, err error) {
 	if server == "" || fingerprint == "" {
 		return "", errors.New("enroll needs --server and --ca-fingerprint")
@@ -115,14 +116,27 @@ func enrol(ctx context.Context, stateDir, server, fingerprint string, stdin io.R
 	if err := enroll.Prepare(stateDir); err != nil {
 		return "", err
 	}
-	_, _ = fmt.Fprint(stderr, "Enrolment token: ")
-	token, err := bufio.NewReader(io.LimitReader(stdin, 1024)).ReadString('\n')
-	if token = strings.TrimSpace(token); token == "" {
-		return "", errors.Join(errors.New("no token was given on standard input"), err)
+	lines := bufio.NewReader(io.LimitReader(stdin, 1<<16))
+	failure := errors.New("no token was given on standard input")
+	for {
+		_, _ = fmt.Fprint(stderr, "Enrolment token: ")
+		line, end := lines.ReadString('\n')
+		token := strings.TrimSpace(line)
+		if token == "" && end != nil {
+			return "", failure
+		}
+		if token == "" {
+			continue
+		}
+		identity, err := enroll.Enroll(ctx, server, fingerprint, token)
+		if err == nil {
+			return identity.AgentID, identity.Save(stateDir)
+		}
+		err = fmt.Errorf("enrolment failed: %w", err)
+		if !errors.Is(err, enroll.ErrToken) || end != nil {
+			return "", err
+		}
+		failure = err
+		_, _ = fmt.Fprintln(stderr, "The server doesn't accept this token. It has expired, was used already or isn't complete. Try again, or create a new one.")
 	}
-	identity, err := enroll.Enroll(ctx, server, fingerprint, token)
-	if err != nil {
-		return "", fmt.Errorf("enrolment failed: %w", err)
-	}
-	return identity.AgentID, identity.Save(stateDir)
 }

@@ -456,6 +456,17 @@ form {
   max-width: 60rem;
 }
 
+.steps {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 60rem;
+  padding-left: 1.4rem;
+}
+
+.steps p {
+  margin-top: 0.4rem;
+}
+
 .secret {
   display: flex;
   flex-wrap: wrap;

@@ -29,6 +29,8 @@ func TestRun(t *testing.T) {
 		{"token without config", []string{"admin", "token", "create"}, 1, "", "SIEM_GATEWAY_CLIENT_CA_FILE"},
 		{"token that lasts too long", []string{"admin", "token", "create", "--ttl", "25h"}, 2, "", "--ttl"},
 		{"token that never works", []string{"admin", "token", "create", "--ttl", "0s"}, 2, "", "--ttl"},
+		{"package for no system", []string{"admin", "agent", "package"}, 2, "", "linux or windows"},
+		{"package without config", []string{"admin", "agent", "package", "linux"}, 1, "", "SIEM_GATEWAY_CERT_FILE"},
 		{"revoke nobody", []string{"admin", "agent", "revoke"}, 2, "", "revoke <id>"},
 		{"revoke two at once", []string{"admin", "agent", "revoke", "a", "b"}, 2, "", "revoke <id>"},
 		{"revoke a wrong ID", []string{"admin", "agent", "revoke", "a b"}, 2, "", "revoke <id>"},
@@ -153,7 +155,7 @@ func TestReadRules(t *testing.T) {
 		}
 	}
 	var stderr bytes.Buffer
-	cli{stderr: &stderr}.newCommand("x").fail(err)
+	cli{lookupEnv: os.LookupEnv, stderr: &stderr}.newCommand("x").fail(err)
 	if strings.Contains(stderr.String(), "\x1b") || strings.Count(stderr.String(), "\n") < 2 {
 		t.Errorf("the error isn't safe or readable: %q", stderr.String())
 	}
@@ -189,6 +191,28 @@ func TestStartErrorNamesTheCause(t *testing.T) {
 	} {
 		if got := startError(tc.ctx, tc.err); !errors.Is(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// siem-admin names the installed settings in SIEM_CONFIG. Without them, a command would
+// take the defaults, such as a gateway that only this computer reaches.
+func TestSettingsFromTheEnvironment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "siem.json")
+	if err := os.WriteFile(path, []byte(`{"gateway": {"addr": ":8443"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := cli{stderr: &bytes.Buffer{}, lookupEnv: func(name string) (string, bool) { return path, name == "SIEM_CONFIG" }}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{{nil, ":8443"}, {[]string{"--config", ""}, "127.0.0.1:8443"}} {
+		cmd := c.newCommand("x")
+		if !cmd.parse(tc.args) {
+			t.Fatal("the flags are refused")
+		}
+		if cfg, _, err := cmd.load(); err != nil || cfg.Gateway.Addr != tc.want {
+			t.Errorf("%q: gateway.addr is %q, want %q (%v)", tc.args, cfg.Gateway.Addr, tc.want, err)
 		}
 	}
 }
