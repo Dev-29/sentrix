@@ -70,7 +70,7 @@ make release
 ls dist/sentrix-*.tar.gz
 ```
 
-**Check:** the last command shows one file, such as `dist/sentrix-v1.1.1.tar.gz`. It has everything that the server and the agents need. If you built
+**Check:** the last command shows one file, such as `dist/sentrix-v1.1.2.tar.gz`. It has everything that the server and the agents need. If you built
 it on another computer, copy it to your home directory on the server:
 
 ```
