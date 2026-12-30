@@ -75,10 +75,11 @@ test: ## Run unit tests with the race detector
 FUZZ_TIME ?= 60s
 
 .PHONY: fuzz
+# Without the limit, Go spends most of the time on making the inputs it keeps shorter.
 fuzz: ## Fuzz every parser at the same time, for 60 seconds each (FUZZ_TIME)
 	@pids=(); \
 	while IFS=: read -r file target; do \
-	  go test -run '^$$' -fuzz "^$$target$$" -fuzztime $(FUZZ_TIME) -parallel 2 "./$${file%/*}" 2>&1 | sed "s/^/$$target: /" & pids+=($$!); \
+	  go test -run '^$$' -fuzz "^$$target$$" -fuzztime $(FUZZ_TIME) -fuzzminimizetime 1s -parallel 2 "./$${file%/*}" 2>&1 | sed "s/^/$$target: /" & pids+=($$!); \
 	done < <(grep -rHo --include='*_test.go' '^func Fuzz[A-Za-z0-9]*' internal | sed 's/func //'); \
 	failed=0; for pid in $${pids[@]}; do wait $$pid || failed=1; done; exit $$failed
 
