@@ -139,20 +139,27 @@ func (e *Envelope) Validate() error {
 }
 
 // FileEventID returns the ID of a record read from a file. The same bytes at the
-// same place in the same file always give the same ID. Each part is
-// length-prefixed, so two different sets of parts can't run together.
+// same place in the same file always give the same ID.
 func FileEventID(agentID, sourceID, generationID string, offset int64, raw []byte) string {
+	at := binary.BigEndian.AppendUint64(nil, uint64(offset)) //nolint:gosec // offsets are never negative
+	return eventID([]byte(agentID), []byte(sourceID), []byte(generationID), at, raw)
+}
+
+// RecordEventID returns the ID of a record from a log that names its records
+// itself, such as the journal of systemd with its cursors.
+func RecordEventID(agentID, sourceID, generationID, record string) string {
+	return eventID([]byte(agentID), []byte(sourceID), []byte(generationID), []byte(record))
+}
+
+// eventID prefixes each part with its length, so two different sets of parts
+// can't run together.
+func eventID(parts ...[]byte) string {
 	h := sha256.New()
-	part := func(b []byte) {
+	for _, b := range parts {
 		var n [8]byte
 		binary.BigEndian.PutUint64(n[:], uint64(len(b)))
 		h.Write(n[:])
 		h.Write(b)
 	}
-	part([]byte(agentID))
-	part([]byte(sourceID))
-	part([]byte(generationID))
-	part(binary.BigEndian.AppendUint64(nil, uint64(offset))) //nolint:gosec // offsets are never negative
-	part(raw)
 	return hex.EncodeToString(h.Sum(nil))
 }

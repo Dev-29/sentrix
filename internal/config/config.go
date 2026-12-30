@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"time"
 )
 
@@ -271,8 +272,16 @@ type Agent struct {
 // minBufferMB leaves room for the largest possible batch.
 const minBufferMB = 4
 
-// Input is one log file to follow.
+// Values of Input.Type.
+const (
+	InputFile     = "file"
+	InputJournald = "journald"
+)
+
+// Input is one source of logs: a file to follow, or the journal of systemd, which
+// needs no other setting than its type.
 type Input struct {
+	Type       string `json:"type"` // InputFile if it is empty
 	Path       string `json:"path"`
 	SourceType string `json:"source_type"`
 	// Timezone is the IANA zone the file's timestamps are written in. Classic
@@ -325,21 +334,40 @@ func (c *Agent) check() error {
 	}
 	seen := map[string]bool{}
 	for i, in := range c.Inputs {
-		if !filepath.IsAbs(in.Path) || len(in.Path) > 4096 {
-			errs = append(errs, fmt.Errorf("inputs[%d].path must be an absolute path", i))
+		if err := in.check(); err != nil {
+			errs = append(errs, fmt.Errorf("inputs[%d]%w", i, err))
 		}
-		if seen[in.Path] {
-			errs = append(errs, fmt.Errorf("inputs[%d].path is listed twice", i))
+		if seen[in.Path] { // the journal has no path
+			errs = append(errs, fmt.Errorf("inputs[%d] is listed twice", i))
 		}
 		seen[in.Path] = true
-		if !validSourceType(in.SourceType) {
-			errs = append(errs, fmt.Errorf("inputs[%d].source_type must look like linux.auth", i))
-		}
-		if !validTimezone(in.Timezone) {
-			errs = append(errs, fmt.Errorf("inputs[%d].timezone must be an IANA name such as Asia/Dubai or UTC", i))
-		}
 	}
 	return errors.Join(errs...)
+}
+
+func (in Input) check() error {
+	switch in.Type {
+	case "", InputFile:
+		if !filepath.IsAbs(in.Path) || len(in.Path) > 4096 {
+			return errors.New(".path must be an absolute path")
+		}
+		if !validSourceType(in.SourceType) {
+			return errors.New(".source_type must look like linux.auth")
+		}
+		if !validTimezone(in.Timezone) {
+			return errors.New(".timezone must be an IANA name such as Asia/Dubai or UTC")
+		}
+	case InputJournald:
+		if in != (Input{Type: InputJournald}) {
+			return errors.New(": journald takes no path, source_type or timezone")
+		}
+		if runtime.GOOS != "linux" {
+			return errors.New(".type journald needs Linux")
+		}
+	default:
+		return errors.New(".type must be file or journald")
+	}
+	return nil
 }
 
 func readFile(path string, dst any) error {

@@ -43,6 +43,24 @@ func TestFileEventIDSeparatesParts(t *testing.T) {
 	}
 }
 
+func TestRecordEventID(t *testing.T) {
+	const want = "3901dd90332e518b9d388647d9c79a7719001d7f8320c56587b83548b1db0526"
+	base := RecordEventID("agent-1", "journald", "g", "s=1;i=2")
+	if base != want {
+		t.Errorf("event ID = %s, want %s", base, want)
+	}
+	for name, other := range map[string]string{
+		"agent":            RecordEventID("agent-2", "journald", "g", "s=1;i=2"),
+		"generation":       RecordEventID("agent-1", "journald", "h", "s=1;i=2"),
+		"record":           RecordEventID("agent-1", "journald", "g", "s=1;i=3"),
+		"shifted boundary": RecordEventID("agent-1", "journald", "gs", "=1;i=2"),
+	} {
+		if other == base {
+			t.Errorf("%s: IDs collide", name)
+		}
+	}
+}
+
 // Invariant 5: whatever bytes the log held must come out unchanged.
 func TestBatchKeepsRawBytes(t *testing.T) {
 	raws := []string{

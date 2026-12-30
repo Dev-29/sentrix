@@ -29,7 +29,7 @@ const (
 var (
 	truncatedEvents = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "agent_events_truncated_total",
-		Help: "Lines over 256 KB that were cut.",
+		Help: "Lines and journal entries over 256 KB that were cut.",
 	})
 	quarantined = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "agent_events_quarantined_total",
@@ -39,13 +39,17 @@ var (
 		Name: "agent_file_gaps_total",
 		Help: "Log files that were truncated or disappeared before the agent is known to have read all of them.",
 	})
+	journalGaps = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "agent_journal_gaps_total",
+		Help: "Times that entries of the journal were deleted before the agent had read them, or couldn't be read.",
+	})
 	bufferBytes = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "agent_buffer_bytes",
 		Help: "Compressed size of the events waiting on disk, including quarantined ones.",
 	})
 )
 
-// Run follows every configured file and delivers its lines until ctx is done.
+// Run follows every configured input and delivers its events until ctx is done.
 func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 	identity, err := enroll.Load(cfg.StateDir)
 	if err != nil {
@@ -66,6 +70,14 @@ func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 	group.Go(func() error { heartbeats(ctx, store, cfg.HostName, send.Heartbeat, log); return nil })
 	group.Go(func() error { keepIdentity(ctx, identity, cfg.StateDir, send, log); return nil })
 	for _, in := range cfg.Inputs {
+		if in.Type == config.InputJournald {
+			j := &journalFollower{
+				agentID: identity.AgentID, hostName: cfg.HostName, command: "journalctl",
+				store: store, log: log, gaps: journalGaps, timing: normalTiming,
+			}
+			group.Go(func() error { j.run(ctx); return nil })
+			continue
+		}
 		f := &follower{agentID: identity.AgentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
 		group.Go(func() error { f.run(ctx); return nil })
 	}

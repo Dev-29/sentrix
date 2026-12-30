@@ -84,14 +84,21 @@ func (f *fixture) rotate() {
 // until drain is called. The returned function stops it and closes the store.
 func (f *fixture) start() (stop func()) {
 	f.t.Helper()
+	return f.begin(func(ctx context.Context) {
+		fl := &follower{agentID: "a1", hostName: "h", store: f.store, log: f.log, gaps: f.gaps, timing: f.timing,
+			input: config.Input{Path: f.path, SourceType: "linux.auth", Timezone: "UTC"}}
+		fl.run(ctx)
+	})
+}
+
+func (f *fixture) begin(run func(context.Context)) (stop func()) {
+	f.t.Helper()
 	store, err := buffer.Open(f.dir, f.maxBytes)
 	f.must(err)
 	f.store = store
 	ctx, cancel := context.WithCancel(f.t.Context())
 	done := make(chan struct{})
-	fl := &follower{agentID: "a1", hostName: "h", store: store, log: f.log, gaps: f.gaps, timing: f.timing,
-		input: config.Input{Path: f.path, SourceType: "linux.auth", Timezone: "UTC"}}
-	go func() { fl.run(ctx); close(done) }()
+	go func() { run(ctx); close(done) }()
 	stopped := false
 	stop = func() {
 		if stopped {
@@ -119,6 +126,13 @@ func (f *fixture) drain() {
 		}
 		events, err := envelope.DecodeBatch(bytes.NewReader(body))
 		f.must(err)
+		size := 0
+		for _, e := range events {
+			size += len(e.Raw)
+		}
+		if size >= maxBatchBytes+envelope.MaxRaw || len(events) > maxBatch {
+			f.t.Errorf("a batch has %d events with %d bytes", len(events), size)
+		}
 		f.received = append(f.received, events...)
 		f.must(f.store.Remove(id, nil))
 	}

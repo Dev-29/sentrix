@@ -143,6 +143,10 @@ func TestLoadAgent(t *testing.T) {
 	if cfg.LogLevel != "info" || cfg.HostName == "" || len(cfg.Inputs) != 1 || cfg.Inputs[0].Timezone != "Asia/Dubai" || cfg.BufferMaxMB != 500 {
 		t.Errorf("unexpected config: %+v", cfg)
 	}
+	cfg, err = LoadAgent(writeFile(t, strings.Replace(agentFile, `"inputs": [`, `"inputs": [{"type": "journald"}, `, 1)))
+	if err != nil || len(cfg.Inputs) != 2 || cfg.Inputs[0].Type != InputJournald {
+		t.Errorf("with journald: %+v, %v", cfg.Inputs, err)
+	}
 	if _, err := LoadAgent(filepath.Join(t.TempDir(), "missing.json")); err == nil {
 		t.Error("want an error for a missing file")
 	}
@@ -169,6 +173,9 @@ func TestLoadAgentRejects(t *testing.T) {
 		"source type with gap":  change(`linux.auth`, `linux..auth`),
 		"unknown timezone":      change(`Asia/Dubai`, `Mars/Olympus`),
 		"timezone not explicit": change(`Asia/Dubai`, ``),
+		"unknown type":          change(`"path"`, `"type": "journal", "path"`),
+		"journald and path":     change(`"path"`, `"type": "journald", "path"`),
+		"journald twice":        change(`{"path"`, `{"type": "journald"}, {"type": "journald"}, {"path"`),
 		"no inputs":             change(`{"path": "/var/log/auth.log", "source_type": "linux.auth", "timezone": "Asia/Dubai"}`, ``),
 	} {
 		t.Run(name, func(t *testing.T) {

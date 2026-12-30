@@ -221,32 +221,39 @@ func (r *reading) done() (bool, error) {
 	return time.Since(r.goneAt) >= r.timing.rescan && !r.open.InLine(), nil
 }
 
-// save puts a batch in the disk buffer. While that is full it waits, which is
-// what stops the agent from reading more.
+// save puts a batch in the disk buffer. While that is full, it takes note of files
+// that are created and rotated, so that one that is deleted before it can be read is
+// counted as a gap.
 func (f *follower) save(ctx context.Context, batch []envelope.Envelope, mark buffer.Bookmark) error {
+	return save(ctx, f.store, f.log, f.input.Path, batch, mark, f.timing.rescan, func() {
+		if _, err := f.scan(mark.GenerationID); err != nil && !errors.Is(err, input.ErrMoved) {
+			f.log.Error("can't look for log files, will retry", "input", f.input.Path, "error", err)
+		}
+	})
+}
+
+// save puts a batch in the disk buffer. While that is full it waits, which is what
+// stops the agent from reading more, and calls waiting at every interval.
+func save(ctx context.Context, store *buffer.Store, log *slog.Logger, source string, batch []envelope.Envelope, mark buffer.Bookmark, interval time.Duration, waiting func()) error {
 	body, err := envelope.EncodeBatch(batch)
 	if err != nil {
 		return err
 	}
 	for paused := false; ; paused = true {
-		changed := f.store.Changed()
-		err := f.store.Append(body, batch[len(batch)-1].CollectedAt, f.input.Path, mark)
+		changed := store.Changed()
+		err := store.Append(body, batch[len(batch)-1].CollectedAt, source, mark)
 		if !errors.Is(err, buffer.ErrFull) {
 			return err
 		}
 		if !paused {
-			f.log.Warn("the disk buffer is full, not reading until the server accepts events", "input", f.input.Path)
+			log.Warn("the disk buffer is full, not reading until the server accepts events", "input", source)
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-changed:
-		case <-time.After(f.timing.rescan):
-			// Take note of files that are created and rotated meanwhile, so that
-			// one that is deleted before it can be read is counted as a gap.
-			if _, err := f.scan(mark.GenerationID); err != nil && !errors.Is(err, input.ErrMoved) {
-				f.log.Error("can't look for log files, will retry", "input", f.input.Path, "error", err)
-			}
+		case <-time.After(interval):
+			waiting()
 		}
 	}
 }

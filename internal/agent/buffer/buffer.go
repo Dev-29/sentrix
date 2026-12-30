@@ -33,7 +33,7 @@ type FileID struct {
 	Inode  uint64 `json:"inode"`
 }
 
-// Bookmark records how far one file has been read.
+// Bookmark records how far one file, or the journal, has been read.
 type Bookmark struct {
 	// GenerationID is part of every event ID. It stands for the file's content,
 	// so that a new file at the same path gets new IDs.
@@ -49,6 +49,11 @@ type Bookmark struct {
 	Finished bool `json:"finished"`
 	// MissingSince is set while no file on disk matches the bookmark.
 	MissingSince time.Time `json:"missing_since,omitzero"`
+
+	// Cursor names the journal entry that was read last. While there is none,
+	// reading starts at Since. Files use neither.
+	Cursor string    `json:"cursor,omitzero"`
+	Since  time.Time `json:"since,omitzero"`
 }
 
 // Store is the agent's state file. It is safe for concurrent use.
