@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The ten rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The eleven rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -34,7 +34,7 @@ If a rule is right but some of its alerts aren't needed, for example those about
 
 ```yaml
 id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21
-title: SSH brute force followed by successful login
+title: Brute force followed by successful login
 description: Many failures from one address, then a login.
 level: high
 type: sequence
@@ -107,6 +107,7 @@ Everything else that a parser finds is an attribute. Write `attributes.` before 
 |---|---|
 | `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
 | `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
+| `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
 | `json` | every name in the line that isn't a field above |
 | Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
 
@@ -156,7 +157,7 @@ Both can be combined, for example to set `threat.match`. `collected_at` supplies
 `timezone` their zone, which is UTC if it is missing. The output has one line per alert:
 
 ```
-match high "SSH brute force followed by successful login" source.ip=203.0.113.9 host.name=web01 first=... last=... events=21
+match high "Brute force followed by successful login" source.ip=203.0.113.9 host.name=web01 first=... last=... events=21
 21 events, 1 alerts
 ```
 

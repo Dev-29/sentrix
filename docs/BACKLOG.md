@@ -41,3 +41,10 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Notice in the detector if a file and the journal deliver the same message.
 - Parse other messages in the journal, such as those of `systemd-logind`, `unix_chkpwd` and the kernel.
 - Parse the messages of common firewalls and switches, such as Cisco ASA and IOS with their own time formats.
+- Test the agent on Windows automatically, for example with a virtual machine that is started for the tests.
+- Read Windows events with a query, so that noisy ones such as logins of services stay on the host.
+- Collect the text that the Event Viewer shows for an event, and the names behind codes such as `%%2313`.
+- Give Windows events that aren't parsed yet a category, first those about accounts and groups (4720, 4728, 4732), scheduled tasks (4698) and PowerShell scripts (4104).
+- Support ForwardedEvents, whose events need the name of the computer they are from in their IDs.
+- Support `product: windows` in Sigma rules, with their usual field names such as `CommandLine`.
+- Build an installer for Windows (MSI), and sign the program.

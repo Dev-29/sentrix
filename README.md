@@ -1,8 +1,8 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, syslog and journald.** An agent
-enrols with a single-use token, follows log files through rotation and the journal of systemd, buffers them on disk and sends them
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, more log sources. The agent for Windows hasn't run on a real Windows yet.** An agent
+enrols with a single-use token, follows log files through rotation, the journal of systemd and the Windows Event Log, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
 alerts with detection rules and sends them to Slack or a webhook. Other devices can send syslog. You search and handle alerts in the browser or on the command line.
 
@@ -243,8 +243,8 @@ The `source_type` of an agent's input chooses the parser:
 | `nginx.access` | nginx's `combined` format, the common format, and `combined` followed by `"$http_x_forwarded_for"` |
 | `json` | one JSON object per line |
 | `syslog` | the header of any syslog message, from the network or from a file such as `/var/log/syslog`: time, program, process ID, facility, severity and the structured data of RFC 5424 |
-
 | `journald` | entries of systemd's journal, see [Read the journal of systemd](#read-the-journal-of-systemd): time, program, process, unit, user ID, facility and severity, and the messages that `linux.auth` knows |
+| `windows.eventlog` | events of the Windows Event Log as XML, see [Install the agent on a Windows host](#install-the-agent-on-a-windows-host): logins, started processes, installed services and cleared logs. The values of all other events become attributes |
 
 Each event has a `parse_status`. The metric `processor_events_total` counts them:
 
@@ -260,6 +260,16 @@ Good to know when you search or write rules:
 - **Repeated messages.** When rsyslog writes `message repeated 5 times`, the event has `event.count=5`.
 - **sudo and su.** `user.name` is the user who ran the command. The account they wanted is in the attribute
   `user.target.name`.
+- **Windows.** The SIEM knows these events. All others have the status `ok`, but no category:
+
+  | Channel and event ID | `event.action` | Good to know |
+  |---|---|---|
+  | Security 4624, 4625 | `windows_logon` | `winlog.logon.type` says how, such as `RemoteInteractive` for Remote Desktop, and `event.reason` why it failed. Windows also writes them for its own services, and sometimes two for one login |
+  | Security 4688, Sysmon 1 | `process_start` | if both are on, each process has two events |
+  | Security 4697, System 7045 | `service_installed` | `service.name`, `service.command_line`, `service.account` |
+  | Security 1102, System 104 | `log_cleared` | `user.name` is who did it, `winlog.cleared_channel` which log |
+
+  The other values are in attributes such as `winlog.event_id` and `winlog.event_data.TargetUserSid`. The text that the Event Viewer shows isn't in the event.
 - **nginx behind a proxy.** `source.ip` is the address that connected, so it is the proxy's unless you set up nginx's
   `real_ip` module. The `X-Forwarded-For` header is only an attribute, because anyone can send it.
 - **JSON.** Names of the SIEM's own schema, such as `user.name` or `{"source": {"ip": ...}}`, fill those fields.
@@ -366,9 +376,10 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Starter rule | Level |
 |---|---|
 | Successful login from an address on a threat list | critical |
-| SSH brute force followed by successful login | high |
+| Brute force followed by successful login | high |
 | Repeated failed su followed by success | high |
 | Logging stopped or logs deleted with sudo | high |
+| Windows event log cleared | high |
 | Web server delivered a sensitive file | high |
 | SSH brute force | medium |
 | Refused sudo command | medium |
@@ -525,6 +536,54 @@ It takes no other setting, and it works with the installation above.
   their order from run to run. If an entry is over 256 KB, its longest fields are cut, and the event is flagged.
 - **Other distributions.** If the agent logs that it lacks a permission, add its user to the group `systemd-journal`.
 
+## Install the agent on a Windows host
+
+**This hasn't been tested on a real Windows yet.** [docs/DECISIONS.md](docs/DECISIONS.md#phase-8-windows) says what was tested and how. Try it on a host that you can do without first.
+
+The agent runs as the service `siem-agent` with an account of its own, `NT SERVICE\siem-agent`. That account is in the group Event Log Readers
+and may write only to its state directory. Run `make build-all`, write an `agent.json`, and copy both to a folder on the host together with
+`deploy/install-agent.ps1`. The program is `dist/windows-amd64/siem-agent.exe`.
+
+```json
+{
+  "server_url": "https://siem.example:8443",
+  "state_dir": "C:\\ProgramData\\siem-agent",
+  "inputs": [
+    {"type": "eventlog", "channel": "Security"},
+    {"type": "eventlog", "channel": "System"},
+    {"type": "eventlog", "channel": "Windows PowerShell"},
+    {"type": "eventlog", "channel": "Microsoft-Windows-PowerShell/Operational"},
+    {"type": "eventlog", "channel": "Microsoft-Windows-Sysmon/Operational"}
+  ]
+}
+```
+
+Create a token on the server. Then run this in PowerShell as administrator, in that folder, and paste the token when you are asked for it:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install-agent.ps1 -Server https://siem.example:8444 -CaFingerprint sha256:...
+```
+
+- **Messages.** The agent writes them to the channel Application, with the source `siem-agent`.
+- **If the script stops half-way,** it says why. If only the enrolment failed, run `siem-agent.exe enroll` in `C:\Program Files\siem-agent` with a new token and start the service.
+  Otherwise remove everything and start again, which also works for removing the agent:
+
+  ```powershell
+  Stop-Service siem-agent
+  Remove-LocalGroupMember -SID S-1-5-32-573 -Member "NT SERVICE\siem-agent"   # Event Log Readers
+  sc.exe delete siem-agent
+  Remove-Item -Recurse "$env:ProgramFiles\siem-agent", "$env:ProgramData\siem-agent"
+  ```
+
+- **Windows doesn't record everything by itself.** `auditpol /get /category:*` shows what it does. Failed logins need "Logon", 4688 needs "Process Creation" and 4697 needs "Security
+  System Extension". The command line in 4688 needs a policy of its own, "Include command line in process creation events".
+- **Sysmon** is a separate download from Microsoft. If its channel is missing, the agent says so in its log and keeps looking for it.
+- **First start.** The agent reads the last 24 hours.
+- **Log files** work as on Linux, with an input that has a `path`.
+- **Forwarded events.** The channel ForwardedEvents is refused, because its events have the numbers of other computers. Install the agent there.
+- **Faked events.** Any program can write to the channel Application, also in the name of another one. The SIEM therefore takes an event as a login or a cleared log only if it is in the
+  right channel. Only Windows and programs with a special privilege can write to Security.
+
 ## How the agent avoids losing logs
 
 - **Disk buffer.** Events are saved in `agent.db` in the `state_dir` together with the position in the
@@ -540,6 +599,9 @@ It takes no other setting, and it works with the installation above.
   rotated before.
 - **The journal.** The position is journald's name for the last entry, its cursor. journald numbers its entries, so the agent notices if some
   were deleted before it could read them.
+- **The Windows Event Log.** The position is a bookmark of Windows, with the number and the time of the last event. The numbers of a channel go on after it was
+  cleared, so the agent also notices if events were cleared or overwritten before it could read them. If the numbers start again, because someone deleted the
+  channel's file, the agent reads the new one from its beginning.
 - **Heartbeat.** Every 30 seconds each agent reports its version, buffer usage and last event time to
   the `agents` table in PostgreSQL.
 
@@ -553,7 +615,7 @@ while Slack is down, and checks that the health alert comes within 2 minutes and
 
 Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
 truncated before the agent is known to have read all of it), `agent_journal_gaps_total` (entries of the journal were deleted
-before the agent had read them, or couldn't be read), `agent_events_truncated_total` and
+before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total` (the same for Windows), `agent_events_truncated_total` and
 `agent_events_quarantined_total`.
 
 ## Known limits
@@ -568,6 +630,7 @@ before the agent had read them, or couldn't be read), `agent_events_truncated_to
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
+- The agent for Windows, its service, the install script and the reading of the event log haven't been tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There

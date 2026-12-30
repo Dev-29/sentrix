@@ -302,3 +302,35 @@ second arrived completely. At 80,000 per second a third was dropped, all of it c
 
 Measured on the development laptop, in a container with systemd 257: 200,000 entries from journalctl into the disk buffer at 18,000 per second. An entry of 20 MB from an ordinary user was cut to 256 KB with its
 message intact, and the agent needed less than 30 MB of memory.
+
+## Phase 8: Windows
+
+- **Not tested on a real Windows.** There was none, so acceptance points 1 and 2 are open for Windows. What was done instead:
+  - The logic around the bookmarks (gaps, a cleared or replaced channel, the first start) has unit tests with a stand-in for the event log, which run everywhere.
+  - The Windows program ran under Wine 10 in a container: enrolment, following and rotating a log file, starting and stopping as a service, and the exit code that makes Windows restart it.
+    One line had to be changed for that, because Wine runs services in another session than Windows does.
+  - Wine has no event log. The calls to it were tested with an imitation of `wevtapi.dll`, written after Microsoft's documentation. With it, the chaos test passed 6 out of 6 times: 100,000 events each, 67 kills of the agent in total,
+    and the oldest events dropped from the channel 45 times. Each event was stored once, under one ID, and no gap was reported.
+  - The install script ran in PowerShell 7 on Linux with stand-ins for the Windows commands, so only its order and its quoting are tested.
+
+  All this can't show whether Windows behaves as its documentation says, nor whether the rights of the account are enough.
+- **Position in a channel:** the bookmark of Windows, and with it the number (`EventRecordID`) and the time of the last event. The bookmark alone isn't enough: if the channel's file was deleted, the new
+  file can have another event with the same number. So the agent looks up the last event at each start and compares the time.
+- **The event ID comes from the agent, the channel, the generation and the number.** A new generation starts when the numbers do. Clearing a channel doesn't restart them, as Microsoft's
+  example of event 1102 shows with the number 1087729.
+- **Gaps are found by the numbers.** An event that Windows can't render is left out and counts as one, because trying again would stop the channel forever.
+- **The bookmark is strict.** If its event disappears between the check and the subscription, Windows reports an error and the agent checks again, instead of starting somewhere near.
+- **journald and the event log share the code** for batches, bookmarks and the full buffer. An error that stays the same is now logged once an hour for both, not every 10 seconds, because a channel such as Sysmon's
+  can be missing forever.
+- **One input for each channel,** without a filter. ForwardedEvents is refused.
+- **Raw is the XML that Windows renders,** in UTF-8. The text of the Event Viewer isn't collected: it depends on the language of the host and can be made from the values.
+- **The parser replaces characters that XML forbids.** Other collectors had to do the same, because Windows leaves them in. A failed login with such a character in the user name would otherwise be unreadable. `raw` keeps them.
+- **Provider, channel and ID decide what an event is.** Any program can write to Application with the name of another provider.
+- **`log_cleared` has the category `configuration`,** as have installed services. The rule "Windows event log cleared" needs one event and covers all channels, not only Security, because clearing
+  one of the others hides as much.
+- **"SSH brute force followed by successful login" is now "Brute force followed by successful login".** The rule never looked at the program, so it also finds this on Windows. Its ID stays.
+- **The service has an account of its own,** `NT SERVICE\siem-agent`, in the group Event Log Readers, instead of LocalSystem. The install script refuses a state directory that exists already,
+  because any user can create one in `C:\ProgramData`, and allows only the one that it protects.
+- **`golang.org/x/sys` is now a direct dependency.** It was there already for other libraries. It has the functions for services, but none to read the event log, so the agent calls `wevtapi.dll` itself.
+
+Measured on the development laptop: the parser takes 59 µs for a login with 27 values, which is 17,000 events per second on one core.
