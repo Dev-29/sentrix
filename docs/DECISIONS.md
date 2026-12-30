@@ -402,4 +402,11 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **Running a package again updates the agent.** It keeps the settings and the identity. It changes the server's address only while the agent has no identity, which means that an earlier try failed. An agent that works isn't moved to another server by accident.
 - **`siem-admin` reads `siem.json` too,** which it names in `SIEM_CONFIG`. Before, it saw only the credentials in `siem.env`, and would have made packages for a gateway that listens only on the server itself.
 - **Installing an agent no longer raises an alert by itself.** The steps by hand ran `sudo useradd`, which the rule "Account or access changed with sudo" reports. The package creates the user inside its script, and `sudo` logs only the script.
+- **The package for Windows was tested on the same laptop** with Windows 11, also on 30 December 2026.
+  - Windows warned before it started `Install.cmd`, and "Run anyway" went on.
+  - Over the agent 1.1.1 that was installed by hand, it said "Updated" and asked for no token. That agent couldn't connect afterwards, because the server had got another address and an update keeps the settings. So nothing shows yet that an updated agent goes on sending on Windows.
+  - After the agent was removed, the package installed it again. The first token was wrong, the same window asked again, and the page said that the laptop has joined.
+  - 8,613 events arrived at first, without a gap in the numbers of the four channels. Six were `partial`, as in the first test.
+  - The Wi-Fi was bad: at times, two thirds of the data to the laptop had to be sent again. A download took too long, but the agent enrolled and delivered.
+  - What was open after the first test still is, and so is a computer where a group policy forbids scripts.
 - **Packages aren't signed.** That needs a certificate that is paid for, and Windows would still warn at first. The checksum is in the audit log.

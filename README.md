@@ -564,10 +564,10 @@ It takes no other setting, and it works with the installation above.
 
 ## Install the agent on a Windows host
 
-**So far this has run on one real Windows,** a laptop with Windows 11. [docs/DECISIONS.md](docs/DECISIONS.md#after-100) says what was tested there and what wasn't. Try it on a host that you can do without first.
+**So far this has run on one real Windows,** a laptop with Windows 11, also the package. [docs/DECISIONS.md](docs/DECISIONS.md#after-100) says what was tested there and what wasn't. Try it on a host that you can do without first.
 
 Download the package for Windows on the page "Agents", or make it with `siem admin agent package windows`. Unpack the whole ZIP file on the host, and start `Install.cmd`. It asks for the rights of an administrator and then for the token.
-Windows may warn about an unknown publisher, because the package isn't signed.
+Windows warns first, because the package isn't signed: choose "More info", then "Run anyway".
 
 The agent runs as the service `siem-agent` with an account of its own, `NT SERVICE\siem-agent`. That account is in the group Event Log Readers
 and may write only to its state directory. These are the settings in `C:\Program Files\siem-agent\agent.json`. Restart the service after a change:

@@ -267,6 +267,9 @@ sudo systemctl restart siem
 
 Agents don't notice, because the CA is the same.
 
+If the host got another name or address, new packages have it, but agents that are already installed go on using the old one. On each host, change `server_url` in the agent's settings, which are in `/etc/siem-agent/agent.json` or
+`C:\Program Files\siem-agent\agent.json`, and restart the service `siem-agent`. A name in the DNS spares you this, because only its address changes.
+
 ### Replace the CA
 
 Do this if someone may have got hold of `ca.key`, or before the CA ends. Every agent has to enrol again. The old certificates are worthless from the restart on:

@@ -140,7 +140,7 @@ In the web interface, open the page "Agents" and choose "Add a computer". It lea
    sudo sh sentrix-agent-linux.sh
    ```
 
-   On Windows, right-click the ZIP file, choose "Extract All", and start `Install.cmd` in the new folder. Windows may warn about an unknown publisher, because the package isn't signed.
+   On Windows, right-click the ZIP file, choose "Extract All", and start `Install.cmd` in the new folder. Windows warns first, because the package isn't signed: choose "More info", then "Run anyway".
 3. **Create a token** on the page, and paste it on the computer when it asks. A token works once and for 15 minutes, so each computer needs its own. If you mistype it, you are asked again.
 
 **Check:** the page says that the computer has joined, within half a minute.
