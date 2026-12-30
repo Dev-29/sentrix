@@ -13,25 +13,34 @@ The server is one program that runs as the user `siem`. NATS, ClickHouse and Pos
 make release
 ```
 
-**2. Install it on the server.** Replace the name and the address at the end with those by which agents and browsers reach this host. They go into its certificate:
+**2. Install it on the server:**
 
 ```sh
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose openssl
 tar -xzf sentrix-*.tar.gz
 cd sentrix-*/
-sudo deploy/install-server.sh siem.example 192.0.2.10
+sudo ./install.sh
 ```
 
-**3. Import the starter rules and create the first user.** The second command prints a password that works until the first login:
+It looks at the host first, and changes nothing if something is missing. Then it asks three questions:
 
-```sh
-sudo siem-admin rule import rules
-sudo siem-admin user create alice --role admin
+| Question | Your answer |
+|---|---|
+| Name or address of this server | the one by which agents and browsers reach this host, such as `siem.example`. It goes into the server's certificate |
+| Name of the first admin | any name, such as `alice` |
+| May other computers open the web interface? | `y`: everyone in your network reaches its login page. `n`: only this host does, and others need an SSH tunnel |
+
+It installs Docker, if that is missing, the databases, the server and the starter rules, and ends with the address of the web interface and a password that works until the first login. If it stops half-way, it says why.
+Run it again then: it goes on where it stopped. All messages are in `/var/log/sentrix-install.log`.
+
+**3. Open the web interface** at the address that it printed. The browser warns you, because it doesn't know the SIEM's CA. Before you go on, compare the fingerprint of the certificate with the one that the installation printed.
+[Open the web interface to your network](#open-the-web-interface-to-your-network) says how to get rid of the warning. If you answered `n`, `ssh -L 8445:127.0.0.1:8445 siem.example` brings it to
+<https://127.0.0.1:8445> on your own computer.
+
+To install without questions, give the answers as options. `--address` can be there several times:
+
 ```
-
-**4. Open the web interface.** It listens on `127.0.0.1:8445` only. From your own computer, `ssh -L 8445:127.0.0.1:8445 siem.example` brings it to <https://127.0.0.1:8445>. The browser warns you, because it
-doesn't know the SIEM's CA. [Open the web interface to your network](#open-the-web-interface-to-your-network) says how to use it without the tunnel and the warning.
+sudo ./install.sh --address siem.example --address 192.0.2.10 --admin alice --web local
+```
 
 ### Check that it works
 
@@ -93,7 +102,7 @@ The server listens on these ports. Open only those that you need in your firewal
 |---|---|---|
 | 8443 | agents | all addresses |
 | 8444 | enrolling new agents | all addresses |
-| 8445 | browsers | `127.0.0.1`, until you change `api.addr` |
+| 8445 | browsers | `127.0.0.1`, or all addresses if you allowed that during the installation |
 | 6514 | syslog over TLS | `127.0.0.1`, once `syslog.sources` is set. See [the README](../README.md#receive-syslog) |
 | 9464 | metrics, without authentication | `127.0.0.1` |
 
@@ -136,7 +145,7 @@ any website.
 
 1. Copy the certificate and its key to `/etc/siem/certs/web.pem` and `/etc/siem/certs/web.key`, and let the server read them: `sudo chown root:siem /etc/siem/certs/web.*` and `sudo chmod 640 /etc/siem/certs/web.*`.
 2. In `/etc/siem/siem.env`, change `SIEM_API_CERT_FILE` and `SIEM_API_KEY_FILE` to these files.
-3. In `/etc/siem/siem.json`, change `api.addr` to `":8445"`, or to the address of one network card. For port 443, write `":443"`.
+3. If you didn't allow it during the installation: in `/etc/siem/siem.json`, change `api.addr` to `":8445"`, or to the address of one network card. For port 443, write `":443"`.
 4. Run `sudo systemctl restart siem`, and open the port in your firewall only for the network that needs it.
 
 A new certificate from the same CA only needs a restart. The alert "Certificate of the server expires soon" also watches this one.
@@ -221,13 +230,13 @@ Nothing is lost if you do it in this order:
 
 ## Upgrade
 
-Make a backup first. Then unpack the new release on the server and run its installation again, without names. Write its version instead of `NEW`:
+Make a backup first. Then unpack the new release on the server and run its installation. It asks nothing this time. Write its version instead of `NEW`:
 
 ```
 sudo /usr/local/lib/siem/backup.sh /var/backups/siem
 tar -xzf sentrix-NEW.tar.gz
 cd sentrix-NEW/
-sudo deploy/install-server.sh
+sudo ./install.sh
 ```
 
 It keeps the settings, certificates and data, updates the tables, and starts the new version. The server is away for less than a minute, and the agents keep their events meanwhile. Rules that a release brings are only imported if you run
@@ -332,6 +341,6 @@ This deletes all events, alerts, users and keys, but not your backups:
 ```
 sudo systemctl disable --now siem
 sudo docker compose --env-file /etc/siem/siem.env -f /usr/local/lib/siem/compose.yaml down --volumes
-sudo rm -r /etc/siem /usr/local/lib/siem /etc/systemd/system/siem.service /usr/local/bin/siem /usr/local/bin/siem-admin
+sudo rm -r /etc/siem /usr/local/lib/siem /etc/systemd/system/siem.service /usr/local/bin/siem /usr/local/bin/siem-admin /var/log/sentrix-install.log
 sudo userdel siem
 ```

@@ -85,31 +85,28 @@ cp ~/sentrix/dist/sentrix-*.tar.gz ~
 
 ## 3. Install the server
 
-On the server, with your own name and address in the last line:
+On the server:
 
 ```sh
 cd ~
-sudo apt-get update
-sudo apt-get install -y docker.io docker-compose openssl
 tar -xzf sentrix-*.tar.gz
 cd sentrix-*/
-sudo deploy/install-server.sh siem.example 192.0.2.10
+sudo ./install.sh
 ```
 
-This creates random passwords and certificates, starts the databases, and installs the server as the service `siem`.
+It asks three questions:
 
-**Check:** it ends with `siem ... is running`.
+1. **Name or address of this server:** your value for `siem.example`, or your value for `192.0.2.10` if the server has no name.
+2. **Name of the first admin:** your own name. This guide uses `alice`.
+3. **May other computers open the web interface?** Answer `y` if you trust your network, for example at home. With `n`, you need a tunnel in step 4.
 
-Import the detection rules and create your user. Use your own name instead of `alice`:
+Then it installs Docker, the databases, the server and the detection rules, which takes some minutes.
 
-```sh
-sudo siem-admin rule import rules
-sudo siem-admin user create alice --role admin
-```
+**Check:** it ends with `Web interface`, `User` and `First password`. Copy the password now, because it isn't shown again.
 
-**Check:** the first command says `imported 13 rules`. The second one prints a password. Copy it now, because it isn't shown again.
+If it stops with `PROBLEM`, it hasn't changed anything yet. If it stops later, run `sudo ./install.sh` again when the cause is gone.
 
-If the server has a firewall, open the ports 8443 and 8444 for the hosts that you want to watch, and nothing else. For example with `ufw`:
+If the server has a firewall, open the ports 8443 and 8444 for the hosts that you want to watch, and 8445 for your own computer if you answered `y`. For example with `ufw`:
 
 ```
 sudo ufw allow from 192.0.2.0/24 to any port 8443,8444 proto tcp
@@ -117,20 +114,20 @@ sudo ufw allow from 192.0.2.0/24 to any port 8443,8444 proto tcp
 
 ## 4. Log in
 
-At first, the web interface can only be reached on the server itself. Open a tunnel **from your own computer**, and leave it open:
+If you answered `n` to the third question, open a tunnel **from your own computer** first, and leave it open:
 
 ```
 ssh -L 8445:127.0.0.1:8445 you@siem.example
 ```
 
-1. Open <https://127.0.0.1:8445> in your browser. It warns you, because it doesn't know the certificate that the server made for itself. Through this tunnel you can accept it.
+1. Open the address after `Web interface` in your browser. It warns you, because it doesn't know the certificate that the server made for itself. Look at the certificate: if its SHA-256 fingerprint is the one that the installation printed, you can accept it.
 2. Log in as `alice` with the password from step 3.
 3. Choose your own password, with at least 15 characters. A few random words are easy to remember.
 4. Scan the QR code with your authenticator app, and type the code that it shows.
 
 **Check:** you see the page "Alerts", which is still empty.
 
-To use it without a tunnel and a warning, see [Open the web interface to your network](OPERATIONS.md#open-the-web-interface-to-your-network).
+To use it without the warning, see [Open the web interface to your network](OPERATIONS.md#open-the-web-interface-to-your-network).
 
 ## 5. Install an agent on each host
 
@@ -306,7 +303,7 @@ The backup holds everything, also all keys and passwords, and it isn't encrypted
 
 1. Make a backup.
 2. Get the new code with `git pull` in the directory `sentrix`, build it again as in step 2, and copy the new file to the server.
-3. Unpack it there, and run `sudo deploy/install-server.sh` in the new directory, this time without a name. Your data and settings stay.
+3. Unpack it there, and run `sudo ./install.sh` in the new directory. It asks nothing this time, and your data and settings stay.
 4. Run `sudo siem-admin rule import rules` there to get new rules. This replaces the included rules that you have edited, but not your own.
 5. On each host, replace the agent: `sudo install -m 0755 bin/siem-agent /usr/local/bin/siem-agent` and `sudo systemctl restart siem-agent`. There is no hurry, because older agents work with a newer server.
 
@@ -327,11 +324,11 @@ sudo userdel siem-agent
 
 | What you see | What to do |
 |---|---|
-| `install-server.sh` stops | the last line says why. `sudo journalctl -u siem` shows more |
+| `install.sh` stops | the last lines say why. `/var/log/sentrix-install.log` and `sudo journalctl -u siem` show more |
 | `enroll` can't connect | does the name lead to the server? Try `getent hosts siem.example`. Is port 8444 open in the firewall? |
 | `enroll` says `status 403` | the token was used already or is older than 15 minutes. Create a new one |
 | The agent runs, but its host isn't on the page "Agents" | `sudo journalctl -u siem-agent` on the host says why. Often port 8443 is closed |
-| `certificate is valid for ..., not ...` | the agent uses a name that you didn't give to `install-server.sh`. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
+| `certificate is valid for ..., not ...` | the agent uses a name or address that you didn't give during the installation. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
 | No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 13 rules and more? Does the search find `event.action` = `sudo_command`? |
 | The code from the app is refused | the clocks of the phone and the server must agree within 30 seconds |
 | You lost your password or phone | `sudo siem-admin user reset alice` prints a new password |

@@ -33,6 +33,8 @@ run() { # machine
   vm "$1" 'bash -s' <"$VM_DIR/commands" 2>&1 | tee "$VM_DIR/output"
   grep -qx 'that was all' "$VM_DIR/output" || fail "not all commands ran"
 }
+# Answers the questions of the installation on a terminal. Three answers are wrong at first.
+answers='s/^sudo \.\/install\.sh$/printf "%s\\n" https:\/\/siem.example siem.example "Al ice" alice maybe n | script -qec "sudo .\/install.sh" \/dev\/null/'
 # Fills in the token and the fingerprint that were printed before.
 fill='s/^sudo siem-admin token create$/& | tee \/tmp\/token/
 s/^\(bin\/siem-agent enroll .*\)sha256:\.\.\.$/sed -n "s,^Token: ,,p" \/tmp\/token | \1"$(sed -n "s,^CA fingerprint: ,,p" \/tmp\/token)" | tee \/tmp\/enrolled/'
@@ -48,9 +50,12 @@ step "install the server"
 {
   # At the end, it stops the agent as the text says. ssh would wait for it otherwise.
   blocks '## Install the server' '### What is where'; echo 'kill %1; sed -n "s/.*enrolled as //p" /tmp/enrolled >/tmp/first-agent'
-} | sed -e "$fill" \
+} | sed -e "$fill" -e "$answers" \
   -e 's/^sudo siem-admin alert list$/for _ in $(seq 45); do sudo siem-admin alert list | tee \/tmp\/alerts; grep -q "#" \/tmp\/alerts \&\& break; sleep 2; done/' | run server
 grep -q '#1 new risk=65 high "Brute force followed by successful login".* events=21 ' "$VM_DIR/output" || fail "no alert"
+for text in '"https://siem.example" is neither' '"Al ice" can.t be' 'Answer y or n' 'ssh -L 8445:127.0.0.1:8445 debian@siem.example' 'User:  *alice'; do
+  grep -q "$text" "$VM_DIR/output" || fail "the installation didn't say: $text"
+done
 
 step "check the installed server"
 run server <<'CHECK'

@@ -44,7 +44,7 @@ make vuln              # govulncheck and npm audit
 make e2e               # real binaries on their own throwaway stack, and the interface in Chromium
 make load              # 50 agents, 5,000 lines per second, 10 minutes (LOAD_DURATION=30s for a try), about 13 minutes
 make release           # programs, scripts, rules and docs in dist/sentrix-VERSION.tar.gz
-make test-install      # follow docs/OPERATIONS.md on fresh Debian machines under KVM, about 6 minutes
+make test-install      # follow docs/OPERATIONS.md on fresh Debian machines under KVM, then what install.sh does when something is wrong, about 10 minutes
 make test-atomic       # attacks from Atomic Red Team in an isolated virtual machine, about 4 minutes
 make chaos             # 5 runs with random faults for files and 5 for journald, 3 at once, about 6 minutes (CHAOS_RUNS=1 for one)
 ```

@@ -390,3 +390,8 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - Six events of an audio driver are `partial`, because they have several values with the same name. `raw` has all of them.
   - Still open: the chaos test, clearing the Security channel itself, a brute force, Sysmon, following log files, Windows 10 and Windows Server.
 - **If a part of the server fails during the start, its error is the one shown.** Before, a port in use could appear as "context canceled", from another part that was still starting.
+- **`install.sh` asks three questions and does the rest,** so that a server needs one command. It looks for everything that could be missing before it changes anything. `install-server.sh` stays for the restore and for scripts.
+- **The installation asks whether other computers may open the web interface,** and suggests no answer. Before, it was always closed and needed a tunnel. Open, everyone in the network reaches its login page, and browsers warn
+  about the certificate. So the installation prints its fingerprint.
+- **Docker is installed only on Debian 13,** because nothing else was tested. On other systems the installation goes on if Docker is there already, with a note.
+- **The programs for agents are kept on the server** in `/usr/local/lib/siem/agents`, for the packages that the web interface is going to offer.

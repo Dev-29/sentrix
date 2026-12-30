@@ -23,10 +23,11 @@ install -d -m 0750 -g siem $config $config/certs
 CERT_DIR=$config/certs RESTART_POLICY=unless-stopped "$deploy/secrets.sh" $config/siem.env
 [[ -e $config/certs/gateway.pem ]] || "$deploy/certs.sh" $config/certs "$@"
 if [[ ! -e $config/siem.json ]]; then
-  # Agents on other hosts have to reach the gateway. The web interface stays local.
+  # Agents on other hosts have to reach the gateway. The web interface stays local,
+  # unless WEB_ADDR says otherwise.
   echo '{
   "gateway": {"addr": ":8443", "enrolment_addr": ":8444"},
-  "api": {"addr": "127.0.0.1:8445"}
+  "api": {"addr": "'"${WEB_ADDR:-127.0.0.1:8445}"'"}
 }' >$config/siem.json
 fi
 # siem.env stays with root: systemd reads it and hands the values to the server.
@@ -39,6 +40,10 @@ if systemctl is-active --quiet siem; then systemctl stop siem; fi
 install -D -m 0755 -t $lib "$deploy"/{certs,secrets,backup,restore}.sh
 install -m 0644 -t $lib "$deploy"/{compose.yaml,nats.conf,clickhouse.xml}
 install -m 0755 "$siem" /usr/local/bin/siem
+# The programs for the hosts to watch. A build from the source has only some of them.
+for agent in "$deploy"/../bin/siem-agent{,.exe}; do
+  if [[ -e "$agent" ]]; then install -D -m 0755 -t $lib/agents "$agent"; fi
+done
 install -m 0755 "$deploy/siem-admin" /usr/local/bin/siem-admin
 install -m 0644 "$deploy/siem.service" /etc/systemd/system/siem.service
 docker compose --env-file $config/siem.env -f $lib/compose.yaml up --detach --wait --wait-timeout 300

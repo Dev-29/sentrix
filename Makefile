@@ -80,7 +80,7 @@ release: build-all ## Pack the programs, scripts, rules and docs into dist/sentr
 	scripts/notices.sh >dist/THIRD_PARTY_LICENSES.txt
 	tar --sort=name --owner=0 --group=0 --numeric-owner \
 	  --transform 's,^dist/[a-z0-9-]*/,bin/,;s,^dist/,,;s,^,sentrix-$(VERSION)/,' -czf $(RELEASE) \
-	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe README.md LICENSE dist/THIRD_PARTY_LICENSES.txt $$(git ls-files deploy docs rules)
+	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe install.sh README.md LICENSE dist/THIRD_PARTY_LICENSES.txt $$(git ls-files deploy docs rules)
 	cd dist && sha256sum $(notdir $(RELEASE)) | tee $(notdir $(RELEASE)).sha256
 
 FUZZ_TIME ?= 60s
@@ -123,8 +123,9 @@ load: build ## Run 50 agents at 5,000 lines per second together for 10 minutes (
 	TMPDIR=/var/tmp go test -count=1 -tags load -timeout 60m -v ./test/loggen
 
 .PHONY: test-install
-test-install: release ## Follow docs/OPERATIONS.md on fresh Debian machines under KVM
+test-install: release ## Install the server on fresh Debian machines under KVM, as docs/OPERATIONS.md says and with difficulties
 	test/install/docs.sh
+	test/install/installer.sh
 
 .PHONY: test-atomic
 test-atomic: release ## Run attacks from Atomic Red Team in an isolated virtual machine, and show which raise an alert

@@ -2,6 +2,7 @@
 package docs
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"regexp"
@@ -123,5 +124,45 @@ func TestWindowsScriptFindsItsFolder(t *testing.T) {
 		if !strings.Contains(body, "Join-Path $PSScriptRoot '"+file+"'") {
 			t.Errorf("the script doesn't look for %s in its own folder", file)
 		}
+	}
+}
+
+// The installer checks what it is told before it looks at the computer or changes it.
+func TestInstallerRefusesWrongAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		name, args, want string
+		code             int
+	}{
+		{"help", "--help", "Usage: sudo ./install.sh", 0},
+		{"unknown option", "--force", "--force", 2},
+		{"option without an answer", "--admin", "--admin", 2},
+		{"address with a scheme", "--address https://siem.example", "without https://", 2},
+		{"address with a port", "--address 192.0.2.10:8443", "without https:// or a port", 2},
+		{"address that doesn't exist", "--address 192.0.2.300", "192.0.2.300", 2},
+		{"address with too few numbers", "--address 192.0.2", "192.0.2", 2},
+		{"address of this computer itself", "--address 127.0.0.1", "itself", 2},
+		{"this computer's own name for itself", "--address localhost", "itself", 2},
+		{"name with a command", "--address $(id)", "$(id)", 2},
+		{"name that looks like an option", "--address -siem", "-siem", 2},
+		{"user with a wrong name", "--admin Ma/ya", "Ma/ya", 2},
+		{"neither open nor local", "--web maybe", "--web", 2},
+		// These are right, so the next thing it notices is that this isn't root.
+		{"right answers", "--address siem.example --address 192.0.2.10 --address 2001:db8::7 --admin Maya --web open", "sudo", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if os.Geteuid() == 0 {
+				t.Fatal("run the tests as an ordinary user: as root, this would install the server")
+			}
+			out, err := exec.CommandContext(t.Context(), "../../install.sh", strings.Fields(tc.args)...).CombinedOutput()
+			code := 0
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if code != tc.code || !strings.Contains(string(out), tc.want) {
+				t.Errorf("exit code %d, want %d, and output with %q:\n%s", code, tc.code, tc.want, out)
+			}
+		})
 	}
 }
