@@ -129,6 +129,28 @@ func TestLoadSyslogRejects(t *testing.T) {
 	}
 }
 
+func TestLoadArchive(t *testing.T) {
+	keys := map[string]string{"SIEM_ARCHIVE_ACCESS_KEY": "a", "SIEM_ARCHIVE_SECRET_KEY": "s"}
+	for url, want := range map[string]string{
+		"":                                "",
+		"https://s3.example/logs/siem":    "",
+		"http://10.0.0.5:9000/logs":       "",
+		"s3://logs/siem":                  "archive.url must look like",
+		"https://user:pw@s3.example/logs": "archive.url must look like",
+		"https://s3.example/logs/*":       "archive.url must look like",
+		"https://s3.example/{a,b}":        "archive.url must look like",
+		"https://s3.example/logs?x=1":     "archive.url must look like",
+	} {
+		keys["SIEM_ARCHIVE_URL"] = url
+		if _, err := LoadServer("", env(keys)); (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", url, err, want)
+		}
+	}
+	if _, err := LoadServer("", env(map[string]string{"SIEM_ARCHIVE_URL": "https://s3.example/logs", "SIEM_ARCHIVE_ACCESS_KEY": "a"})); err == nil {
+		t.Error("a missing key wasn't noticed")
+	}
+}
+
 const agentFile = `{
 	"server_url": "https://siem.example:8443",
 	"state_dir": "/var/lib/siem-agent",

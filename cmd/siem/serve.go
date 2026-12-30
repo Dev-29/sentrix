@@ -157,10 +157,22 @@ func (c cli) serve(ctx context.Context, args []string) int {
 			log.Info("no notification channel is configured; alerts are only stored")
 		}
 		d := detect.New(events, alerts, log)
-		h := health.New(alerts, postgres.NewAgents(db), events, q.Pending, log)
+		h := health.New(health.Options{
+			Alerts: alerts, Agents: postgres.NewAgents(db), Events: events, Archive: postgres.NewArchive(db), Pending: q.Pending, Log: log,
+			Certificates: []string{cfg.Gateway.ClientCAFile, cfg.Gateway.CertFile, cfg.API.CertFile, cfg.Syslog.CertFile},
+		})
 		group.Go(func() error { d.Run(ctx); return nil })
 		group.Go(func() error { h.Run(ctx); return nil })
 		group.Go(func() error { sender.Run(ctx, alerts); return nil })
+		if cfg.Archive.URL == "" {
+			log.Info("archive.url isn't set, so events are deleted after 30 days without a copy")
+		} else {
+			if strings.HasPrefix(cfg.Archive.URL, "http://") {
+				log.Warn("archive.url isn't encrypted: whoever can listen on the way to the storage can read all events")
+			}
+			a := newArchiver(cfg, events, db, log)
+			group.Go(func() error { a.Run(ctx); return nil })
+		}
 	}
 	if runsAPI {
 		server, closeAPI, err := newAPI(cfg, db, q, log)

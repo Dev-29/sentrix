@@ -4,9 +4,17 @@ package health
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +33,7 @@ type env struct {
 	monitor *Monitor
 	events  *clickhouse.Events
 	agents  *postgres.Agents
+	archive *postgres.Archive
 	exec    func(string, ...any)
 	pending uint64
 	broken  error
@@ -53,7 +62,11 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	e.monitor = New(postgres.NewDetections(db), e.agents, e.events, func(context.Context) (uint64, error) { return e.pending, e.broken }, log)
+	e.archive = postgres.NewArchive(db)
+	e.monitor = New(Options{
+		Alerts: postgres.NewDetections(db), Agents: e.agents, Events: e.events, Archive: e.archive, Log: log,
+		Pending: func(context.Context) (uint64, error) { return e.pending, e.broken },
+	})
 	return e
 }
 
@@ -214,4 +227,64 @@ func TestMonitorRuns(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+func TestDaysThatCannotBeArchived(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	day := func(ago int) time.Time { return time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -ago) }
+	fail := func(ago int, since string) {
+		t.Helper()
+		if err := e.archive.Failed(t.Context(), day(ago), errors.New("the bucket is gone")); err != nil {
+			t.Fatal(err)
+		}
+		e.exec(`UPDATE archived_days SET failed_since = now() - $1::interval WHERE day = $2`, since, day(ago).Format(time.DateOnly))
+	}
+	fail(2, "23 hours")
+	fail(40, "10 days") // its events are gone
+	e.want("a short failure", postgres.RuleArchive, longAgo)
+	fail(3, "25 hours")
+	fail(4, "26 hours")
+	e.want("a long failure of two days", postgres.RuleArchive, longAgo, "")
+	all, err := e.monitor.alerts.Alerts(t.Context(), 1, postgres.StatusNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("2 days; the oldest is %s, whose events are deleted from %s on: the bucket is gone",
+		day(4).Format(time.DateOnly), day(-26).Format(time.DateOnly))
+	if all[0].Detail != want {
+		t.Errorf("detail %q, want %q", all[0].Detail, want)
+	}
+}
+
+func TestExpiringCertificates(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	path := filepath.Join(t.TempDir(), "server.pem")
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expiresIn := func(d time.Duration) {
+		t.Helper()
+		template := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(d)}
+		der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.monitor.certs = []string{path}
+	expiresIn(31 * 24 * time.Hour)
+	e.want("31 days left", postgres.RuleCertificate, longAgo)
+	expiresIn(29 * 24 * time.Hour)
+	e.want("29 days left", postgres.RuleCertificate, longAgo, path)
+}
+
+func TestCertificatesAreCheckedOnce(t *testing.T) {
+	if got := New(Options{Certificates: []string{"b", "", "a", "b"}}).certs; !slices.Equal(got, []string{"a", "b"}) {
+		t.Errorf("certificates: %q", got)
+	}
 }

@@ -15,6 +15,8 @@ const (
 	RuleSourceSilent  = "5e000000-0000-4000-8000-000000000002"
 	RuleParseFailures = "5e000000-0000-4000-8000-000000000003"
 	RuleQueueLag      = "5e000000-0000-4000-8000-000000000004"
+	RuleArchive       = "5e000000-0000-4000-8000-000000000005"
+	RuleCertificate   = "5e000000-0000-4000-8000-000000000006"
 )
 
 // Finding is trouble that a health check sees right now.

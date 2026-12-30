@@ -98,7 +98,7 @@ func TestReferenceScenario(t *testing.T) {
 	if slack, webhook := len(receiver.Slack()), len(receiver.Webhook()); slack != 1 || webhook != 1 {
 		t.Errorf("%d messages to Slack and %d to the webhook, want one each", slack, webhook)
 	}
-	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 15 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
+	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 17 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
 		t.Errorf("rules:\n%s", out)
 	}
 }

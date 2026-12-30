@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs "siem admin" with the settings and credentials of the installed server.
+# Usage: sudo siem-admin alert list
+set -eu
+set -a
+. /etc/siem/siem.env
+set +a
+exec /usr/local/bin/siem admin "$@"

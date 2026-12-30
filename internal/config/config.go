@@ -32,6 +32,7 @@ type Server struct {
 	API         API        `json:"api"`
 	Enrichment  Enrichment `json:"enrichment"`
 	Notify      Notify     `json:"notify"`
+	Archive     Archive    `json:"archive"`
 }
 
 // Postgres locates the PostgreSQL database.
@@ -164,11 +165,35 @@ type Notify struct {
 	AllowedNetworks string `json:"allowed_networks"`
 }
 
+// Archive names the S3-compatible storage that gets a copy of all events. Without
+// one, they are deleted after 30 days.
+type Archive struct {
+	URL       string `json:"url"` // with the name of the bucket, such as https://s3.example/logs/siem
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
+
+func (c *Archive) check() error {
+	if c.URL == "" {
+		return nil
+	}
+	// ClickHouse would take *, ? and braces for a pattern.
+	u, err := url.Parse(c.URL)
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" || u.User != nil || strings.ContainsAny(c.URL, "*?#{}") {
+		return errors.New("archive.url must look like https://s3.example/bucket/folder")
+	}
+	if c.AccessKey == "" || c.SecretKey == "" {
+		return errors.New("archive.url also needs archive.access_key and archive.secret_key")
+	}
+	return nil
+}
+
 // Settings each part of the server needs, for Require.
 var (
 	NeedsPostgres   = []string{"postgres.dsn"}
 	NeedsClickHouse = []string{"clickhouse.addr", "clickhouse.database", "clickhouse.user"}
 	NeedsNATS       = []string{"nats.url"}
+	NeedsArchive    = []string{"archive.url"}
 	NeedsCA         = []string{"gateway.client_ca_file"}
 	NeedsGateway    = []string{"gateway.addr", "gateway.enrolment_addr", "gateway.cert_file", "gateway.key_file",
 		"gateway.client_ca_file", "gateway.client_ca_key_file"}
@@ -215,6 +240,9 @@ func (c *Server) settings() []setting {
 		{"notify.webhook_url", "SIEM_NOTIFY_WEBHOOK_URL", &c.Notify.WebhookURL},
 		{"notify.webhook_secret", "SIEM_NOTIFY_WEBHOOK_SECRET", &c.Notify.WebhookSecret},
 		{"notify.allowed_networks", "SIEM_NOTIFY_ALLOWED_NETWORKS", &c.Notify.AllowedNetworks},
+		{"archive.url", "SIEM_ARCHIVE_URL", &c.Archive.URL},
+		{"archive.access_key", "SIEM_ARCHIVE_ACCESS_KEY", &c.Archive.AccessKey},
+		{"archive.secret_key", "SIEM_ARCHIVE_SECRET_KEY", &c.Archive.SecretKey},
 	}
 }
 
@@ -239,7 +267,7 @@ func LoadServer(path string, lookupEnv func(string) (string, bool)) (Server, err
 			*s.value = v
 		}
 	}
-	return cfg, errors.Join(checkLevel(cfg.LogLevel), cfg.Syslog.check())
+	return cfg, errors.Join(checkLevel(cfg.LogLevel), cfg.Syslog.check(), cfg.Archive.check())
 }
 
 // Require returns an error naming every listed setting that is empty.

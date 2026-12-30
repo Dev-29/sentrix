@@ -47,6 +47,8 @@ Commands:
   admin user reset <name>   Print a new password and remove the one-time codes
   admin user disable <name>  End all sessions and refuse new ones
   admin user enable <name>  Allow a disabled user to log in again
+  admin archive run         Copy finished days to the archive now
+  admin archive list        List the archived days of the last month
   version                   Print the version
 
 Configuration comes from --config (JSON) and SIEM_* environment variables.
@@ -132,6 +134,10 @@ func (c cli) run(ctx context.Context, args []string) int {
 		return c.disableUser(ctx, args, true)
 	case "admin user enable":
 		return c.disableUser(ctx, args, false)
+	case "admin archive run":
+		return c.runArchive(ctx, args)
+	case "admin archive list":
+		return c.listArchive(ctx, args)
 	case "version":
 		_, _ = fmt.Fprintln(c.stdout, buildinfo.String("siem"))
 		return 0

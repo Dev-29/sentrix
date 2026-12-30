@@ -1,11 +1,13 @@
 // Package health raises alerts about the SIEM itself: agents and sources that have
-// gone quiet, lines that can't be parsed, and a queue that isn't keeping up.
+// gone quiet, lines that can't be parsed, a queue that isn't keeping up, days that
+// can't be archived and certificates that are about to expire.
 package health
 
 import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,6 +15,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
 	"sentrix/internal/alert"
+	"sentrix/internal/archive"
+	"sentrix/internal/pki"
 	"sentrix/internal/store/clickhouse"
 	"sentrix/internal/store/postgres"
 )
@@ -26,6 +30,12 @@ const (
 
 	lagEvents = 10_000 // more than the processor has in hand when it keeps up
 	lagTime   = 5 * time.Minute
+
+	// Days are archived every hour. Storage may be away for a day without an alert,
+	// because there are 28 more to try again.
+	archiveFailure = 24 * time.Hour
+	// expiry is how long before the end of a certificate someone is told.
+	expiry = 30 * 24 * time.Hour
 )
 
 var checkFailures = promauto.NewCounter(prometheus.CounterOpts{
@@ -38,15 +48,32 @@ type Monitor struct {
 	alerts  *postgres.Detections
 	agents  *postgres.Agents
 	events  *clickhouse.Events
+	archive *postgres.Archive
+	certs   []string
 	pending func(context.Context) (uint64, error)
 	log     *slog.Logger
 	every   time.Duration
 	settle  time.Duration
 }
 
-// New returns a monitor. pending returns the number of events in the queue.
-func New(alerts *postgres.Detections, agents *postgres.Agents, events *clickhouse.Events, pending func(context.Context) (uint64, error), log *slog.Logger) *Monitor {
-	return &Monitor{alerts: alerts, agents: agents, events: events, pending: pending, log: log, every: every, settle: AgentSilence}
+// Options says what a monitor watches.
+type Options struct {
+	Alerts       *postgres.Detections
+	Agents       *postgres.Agents
+	Events       *clickhouse.Events
+	Archive      *postgres.Archive
+	Certificates []string                              // files; empty names and repetitions are ignored
+	Pending      func(context.Context) (uint64, error) // the number of events in the queue
+	Log          *slog.Logger
+}
+
+// New returns a monitor.
+func New(o Options) *Monitor {
+	certs := slices.DeleteFunc(slices.Compact(slices.Sorted(slices.Values(o.Certificates))), func(path string) bool { return path == "" })
+	return &Monitor{
+		alerts: o.Alerts, agents: o.Agents, events: o.Events, archive: o.Archive, certs: certs, pending: o.Pending, log: o.Log,
+		every: every, settle: AgentSilence,
+	}
 }
 
 type check struct {
@@ -80,6 +107,8 @@ func (m *Monitor) checks() []check {
 			}
 			return lag.add(now, pending), nil
 		}, false},
+		{postgres.RuleArchive, m.unarchivedDays, false},
+		{postgres.RuleCertificate, m.expiringCertificates, false},
 	}
 }
 
@@ -156,6 +185,41 @@ func (m *Monitor) unparsedSources(ctx context.Context, now time.Time) (found []p
 		})
 	}
 	return found, err
+}
+
+func (m *Monitor) unarchivedDays(ctx context.Context, now time.Time) ([]postgres.Finding, error) {
+	days, err := m.archive.Days(ctx, now.AddDate(0, 0, -archive.Retention))
+	if err != nil {
+		return nil, err
+	}
+	days = slices.DeleteFunc(days, func(d postgres.ArchivedDay) bool {
+		return d.FailedSince.IsZero() || now.Sub(d.FailedSince) < archiveFailure
+	})
+	if len(days) == 0 {
+		return nil, nil
+	}
+	// One alert for all, because they usually have the same cause.
+	oldest := days[0]
+	return []postgres.Finding{{
+		Since: slices.MinFunc(days, func(a, b postgres.ArchivedDay) int { return a.FailedSince.Compare(b.FailedSince) }).FailedSince,
+		Detail: fmt.Sprintf("%d days; the oldest is %s, whose events are deleted from %s on: %s", len(days), oldest.Day.Format(time.DateOnly),
+			oldest.Day.AddDate(0, 0, archive.Retention).Format(time.DateOnly), oldest.LastError),
+	}}, nil
+}
+
+func (m *Monitor) expiringCertificates(_ context.Context, now time.Time) (found []postgres.Finding, err error) {
+	for _, path := range m.certs {
+		cert, err := pki.ReadCertificate(path)
+		if err != nil {
+			return nil, err
+		}
+		if since := cert.NotAfter.Add(-expiry); now.After(since) {
+			found = append(found, postgres.Finding{
+				Group: []postgres.GroupValue{{Field: "file.path", Value: path}}, Since: since, Detail: "it is valid until " + stamp(cert.NotAfter),
+			})
+		}
+	}
+	return found, nil
 }
 
 func group(s clickhouse.Source) []postgres.GroupValue {
