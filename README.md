@@ -99,7 +99,23 @@ bin/siem admin alert show 1
 
 [Alerts](#alerts) explains how to work on it, and [Notifications](#notifications) how to have it sent to Slack.
 
-`make down` stops the services and keeps their data. Run `make help` for the other targets.
+### Start it again
+
+You do the steps above only once. After that, one command starts the databases, the server and the agent, and Ctrl+C stops them all:
+
+```sh
+scripts/start.sh ~/sentrix-settings
+```
+
+The folder can have two files. Without them, only the databases and the server start, with the default settings:
+
+- **`agent.json`** for the agent of this computer. Keep the file and its `state_dir` in a place that stays, not in `/tmp` as above, or the agent has to enrol again after a restart.
+- **`siem.json`** with [settings for the server](#configuration).
+
+What the programs print is in `logs` in that folder. The script also builds the programs and updates the databases, so it is all you need after a `git pull`.
+To start the server with the computer instead, install it as [docs/OPERATIONS.md](docs/OPERATIONS.md) describes.
+
+If you started the parts yourself, `make down` stops the services and keeps their data. Run `make help` for the other targets.
 
 The services listen on `127.0.0.1` only: NATS on 14222, ClickHouse on 19000, PostgreSQL on 15432.
 To use other ports, set them when you create the credentials:
