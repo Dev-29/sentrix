@@ -8,6 +8,7 @@
 set -euo pipefail
 
 (($# == 1)) || { sed -n 's/^# \(Usage:\)/\1/p' "$0" >&2; exit 2; }
+exec </dev/null # docker would swallow what follows in the terminal
 here="$(cd "$(dirname "$0")" && pwd)"
 config="$(cd "${SIEM_CONFIG_DIR:-/etc/siem}" && pwd)"
 mkdir -p "$1"

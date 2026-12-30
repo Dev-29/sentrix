@@ -176,14 +176,30 @@ func (s *Stack) envFile() string { return filepath.Join(s.Config, "siem.env") }
 // Cert returns the path of a file that certs.sh wrote.
 func (s *Stack) Cert(name string) string { return filepath.Join(s.Config, "certs", name) }
 
-// Script runs a script from deploy/ for this stack and returns what it printed.
+// Script runs a script from deploy/ for this stack and returns what it printed. The
+// script must leave its input alone: when someone pastes several commands into a
+// terminal, the next ones are there.
 func (s *Stack) Script(env []string, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, filepath.Join(s.repo, "deploy", name), args...)
 	cmd.Env = append(os.Environ(), "COMPOSE_PROJECT_NAME="+s.project, "SIEM_CONFIG_DIR="+s.Config)
 	cmd.Env = append(cmd.Env, env...)
+	const next = "the next command"
+	path := filepath.Join(s.Dir, "input")
+	if err := os.WriteFile(path, []byte(next), 0o600); err != nil {
+		return "", err
+	}
+	input, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer input.Close()
+	cmd.Stdin = input // the script moves the position of this very file
 	out, err := cmd.CombinedOutput()
+	if left, readErr := io.ReadAll(input); err == nil && string(left) != next {
+		err = fmt.Errorf("%s has read its input, %q is left (%v)", name, left, readErr)
+	}
 	return string(out), err
 }
 
