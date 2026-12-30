@@ -42,23 +42,38 @@ func setting(t *testing.T, name string, fallback uint64) uint64 {
 	return n
 }
 
-func TestNothingIsLost(t *testing.T) {
+func TestNothingIsLost(t *testing.T) { runs(t, newFileSource) }
+
+func TestNothingIsLostFromJournald(t *testing.T) { runs(t, newJournalSource) }
+
+func runs(t *testing.T, newSource func(*testing.T, *stack.Stack, func(uint64) *rand.Rand) source) {
 	t.Parallel()
 	seed := setting(t, "CHAOS_SEED", uint64(time.Now().Unix()))
 	lines := int(setting(t, "CHAOS_LINES", 100_000))
 	for i := range setting(t, "CHAOS_RUNS", 5) {
 		t.Run(fmt.Sprintf("run=%d,seed=%d", i+1, seed+i), func(t *testing.T) {
 			t.Parallel()
-			run(t, seed+i, lines)
+			run(t, seed+i, lines, newSource)
 		})
 	}
 }
 
-func run(t *testing.T, seed uint64, lines int) {
+// source is a log with the agent that reads it.
+type source interface {
+	// supervise keeps the agent running until alive ends, and kills it at random
+	// until faults ends.
+	supervise(alive, faults context.Context)
+	kills() int64
+	output() string // of the agent
+	metric(ctx context.Context, name string) (float64, bool)
+	// fill writes the lines with these numbers at about 2,500 per second. Meanwhile it
+	// rotates the log at random, and returns how often.
+	fill(t *testing.T, from, to int) (rotations int)
+}
+
+func run(t *testing.T, seed uint64, lines int, newSource func(*testing.T, *stack.Stack, func(uint64) *rand.Rand) source) {
 	began := time.Now()
 	s := stack.Start(t)
-	log := &logFile{path: filepath.Join(s.Dir, "auth.log")}
-	log.write(t, "")
 
 	// Everything runs until alive ends. Faults stop earlier, when the last line
 	// has been written.
@@ -70,8 +85,7 @@ func run(t *testing.T, seed uint64, lines int) {
 	defer stopAll()
 	random := func(stream uint64) *rand.Rand { return rand.New(rand.NewPCG(seed, stream)) }
 
-	agent := &service{name: "agent", start: func() *stack.Process { return s.Agent(t, log.path, "UTC") },
-		up: between{1000, 6000}, down: between{0, 2000}, random: random(1), kill: func(*rand.Rand) bool { return true }}
+	agent := newSource(t, s, random)
 	gateway := &service{name: "gateway", start: func() *stack.Process { return s.Role(t, "gateway") },
 		up: between{4000, 12000}, down: between{0, 5000}, random: random(2), kill: func(r *rand.Rand) bool { return r.IntN(2) == 0 }}
 	processor := &service{name: "processor", start: func() *stack.Process { return s.Role(t, "processor") }}
@@ -84,14 +98,14 @@ func run(t *testing.T, seed uint64, lines int) {
 	testenv.Eventually(t, 30*time.Second, "the agent has started", func() bool {
 		return strings.Contains(agent.output(), "agent started")
 	})
-	log.write(t, line(0))
+	agent.fill(t, 0, 1)
 	db := clickhouse.OpenDB(s.ClickHouse)
 	defer db.Close()
 	testenv.Eventually(t, 60*time.Second, "the first line has arrived", func() bool { return count(t, db, true).sequences == 1 })
 
 	group.Go(func() { nats.disturb(t, s, faults) })
 	group.Go(func() { clickHouse.disturb(t, s, faults) })
-	rotations := log.fill(t, random(5), 1, lines)
+	rotations := agent.fill(t, 1, lines)
 	written := time.Since(began)
 	stopFaults()
 
@@ -112,7 +126,7 @@ func run(t *testing.T, seed uint64, lines int) {
 	got := count(t, db, false)
 	t.Logf("seed %d: %d agent kills, %d gateway stops, %d NATS restarts, %d ClickHouse stops, %d rotations; "+
 		"written in %s, all stored after %s; %d rows, %d distinct sequence numbers, %d distinct event IDs",
-		seed, agent.faults.Load(), gateway.faults.Load(), nats.faults.Load(), clickHouse.faults.Load(), rotations,
+		seed, agent.kills(), gateway.faults.Load(), nats.faults.Load(), clickHouse.faults.Load(), rotations,
 		written.Round(time.Second), time.Since(began).Round(time.Second), got.rows, got.sequences, got.ids)
 	if got.sequences != lines || got.ids != lines || got.lines != lines || got.unparsed != 0 {
 		t.Errorf("stored %+v, want exactly %d sequence numbers, event IDs and different lines, all parsed", got, lines)
@@ -120,10 +134,12 @@ func run(t *testing.T, seed uint64, lines int) {
 	if first, final := fmt.Sprintf("seq%06d", 0), fmt.Sprintf("seq%06d", lines-1); got.first != first || got.last != final {
 		t.Errorf("sequence numbers from %s to %s, want %s to %s", got.first, got.last, first, final)
 	}
-	if strings.Contains(agent.output(), "lines may be lost") {
-		t.Error("the agent reported a gap, but every line has arrived")
+	for _, gap := range []string{"lines may be lost", "deleted before the agent", "no longer has the last entry", "isn't an entry"} {
+		if strings.Contains(agent.output(), gap) {
+			t.Errorf("the agent reported a gap (%s), but every line has arrived", gap)
+		}
 	}
-	for name, n := range map[string]int64{"agent": agent.faults.Load(), "gateway": gateway.faults.Load(),
+	for name, n := range map[string]int64{"agent": agent.kills(), "gateway": gateway.faults.Load(),
 		"nats": nats.faults.Load(), "clickhouse": clickHouse.faults.Load(), "rotation": int64(rotations)} {
 		if n == 0 && lines >= 100_000 {
 			t.Errorf("%s was never disturbed, so this run proves too little", name)
@@ -131,10 +147,29 @@ func run(t *testing.T, seed uint64, lines int) {
 	}
 }
 
-func line(n int) string {
-	return fmt.Sprintf("%s web01 sshd[811]: Failed password for seq%06d from 203.0.113.9 port 52144 ssh2\n",
-		time.Now().UTC().Format("Jan _2 15:04:05"), n)
+// text is what sshd writes about the attempt with this number.
+func text(n int) string {
+	return fmt.Sprintf("Failed password for seq%06d from 203.0.113.9 port 52144 ssh2\n", n)
 }
+
+// fileSource is a log file with an agent that is restarted as systemd would do it.
+type fileSource struct {
+	*service
+	log    *logFile
+	random *rand.Rand
+}
+
+func newFileSource(t *testing.T, s *stack.Stack, random func(uint64) *rand.Rand) source {
+	log := &logFile{path: filepath.Join(s.Dir, "auth.log")}
+	log.write(t, "")
+	agent := &service{name: "agent", start: func() *stack.Process { return s.Agent(t, log.path, "UTC") },
+		up: between{1000, 6000}, down: between{0, 2000}, random: random(1), kill: func(*rand.Rand) bool { return true }}
+	return &fileSource{service: agent, log: log, random: random(5)}
+}
+
+func (f *fileSource) kills() int64 { return f.faults.Load() }
+
+func (f *fileSource) fill(t *testing.T, from, to int) int { return f.log.fill(t, f.random, from, to) }
 
 // logFile is a log with a single writer that rotates it by renaming.
 type logFile struct{ path string }
@@ -151,24 +186,23 @@ func (l *logFile) write(t *testing.T, s string) {
 	}
 }
 
-// fill writes numbered lines at about 2,500 per second, often in two pieces, and
-// rotates the file at random. It returns the number of rotations.
+// fill often writes a line in two pieces.
 func (l *logFile) fill(t *testing.T, random *rand.Rand, from, to int) (rotations int) {
 	t.Helper()
 	rotateAt := time.Now().Add(between{500, 5000}.pick(random))
 	began := time.Now()
 	for n := from; n < to; {
-		var text strings.Builder
+		var lines strings.Builder
 		for range min(1+random.IntN(100), to-n) {
-			text.WriteString(line(n))
+			lines.WriteString(time.Now().UTC().Format("Jan _2 15:04:05") + " web01 sshd[811]: " + text(n))
 			n++
 		}
-		cut := random.IntN(text.Len())
-		l.write(t, text.String()[:cut])
+		cut := random.IntN(lines.Len())
+		l.write(t, lines.String()[:cut])
 		if random.IntN(4) == 0 {
 			time.Sleep(between{0, 50}.pick(random))
 		}
-		l.write(t, text.String()[cut:])
+		l.write(t, lines.String()[cut:])
 		if time.Now().After(rotateAt) {
 			rotations++
 			for i := rotations; i > 1; i-- {
@@ -308,7 +342,8 @@ func count(t *testing.T, db *sql.DB, retry bool) (n totals) {
 	defer cancel()
 	var rows, sequences, ids, lines, unparsed uint64
 	err := db.QueryRowContext(ctx, `SELECT count(), uniqExact(user_name), uniqExact(event_id), uniqExact(raw),
-		countIf(parse_status != 'ok'), min(user_name), max(user_name) FROM events`).
+		countIf(parse_status != 'ok'), min(user_name), max(user_name) FROM events
+		WHERE source_type != 'journald' OR process_name = 'sshd'`). // the journal also has entries of other programs
 		Scan(&rows, &sequences, &ids, &lines, &unparsed, &n.first, &n.last)
 	if err != nil && !retry {
 		t.Fatal(err)

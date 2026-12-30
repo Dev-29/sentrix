@@ -3,7 +3,6 @@
 package e2e
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"net"
@@ -23,16 +22,13 @@ import (
 // read the log.
 func TestSyslog(t *testing.T) {
 	t.Parallel()
-	const image = "siem-systemd-test"
 	docker := func(args ...string) string {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		out, err := stack.Docker("", args...)
 		if err != nil {
-			t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+			t.Fatal(err)
 		}
-		return strings.TrimSpace(string(out))
+		return out
 	}
 	s := stack.Start(t)
 	siem := func(args ...string) string {
@@ -47,7 +43,7 @@ func TestSyslog(t *testing.T) {
 	// The example in the README, with other addresses. 127.0.0.2 is the firewall.
 	udp, tcp, overTLS := stack.FreeAddr(t), stack.FreeAddr(t), stack.FreeAddr(t)
 	s.Configure(t, strings.NewReplacer("192.0.2.10:514", udp, "192.0.2.10:6514", overTLS, "10.1.2.1", "127.0.0.2", "10.1.3.0/24", "127.0.0.1").
-		Replace(strings.TrimPrefix(readmeBlock(t, `"udp_addr"`), "json\n")))
+		Replace(stack.ReadmeBlock(t, `"udp_addr"`)))
 	s.Setenv("SIEM_SYSLOG_TCP_ADDR", tcp)
 	siem("admin", "rule", "import", "../../rules")
 	const roles = "syslog,processor"
@@ -61,9 +57,9 @@ func TestSyslog(t *testing.T) {
 	_, port, _ := net.SplitHostPort(overTLS)
 	conf := strings.NewReplacer(`target="siem.example"`, `target="127.0.0.1"`, "6514", port, `Peers="siem.example"`, `Peers="localhost"`,
 		"queue.type", `action.resumeInterval="1" queue.type`).
-		Replace(readmeBlock(t, "omfwd"))
-	docker("build", "--quiet", "--tag", image, "../systemd")
-	host := docker("run", "--detach", "--network=host", "--volume="+s.Cert("ca.pem")+":/etc/ssl/siem-ca.pem:ro", image,
+		Replace(stack.ReadmeBlock(t, "omfwd"))
+	docker("build", "--quiet", "--tag", stack.HostImage, "../systemd")
+	host := docker("run", "--detach", "--network=host", "--volume="+s.Cert("ca.pem")+":/etc/ssl/siem-ca.pem:ro", stack.HostImage,
 		"sh", "-euc", `printf '%s' "$0" > /etc/rsyslog.d/90-siem.conf; rsyslogd -N1; exec rsyslogd -n`, conf)
 	t.Cleanup(func() {
 		if t.Failed() {
