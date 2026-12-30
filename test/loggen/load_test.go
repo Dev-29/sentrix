@@ -357,14 +357,17 @@ func (d *delays) probe(ctx context.Context, t *testing.T, db *sql.DB, h *host) {
 // reportDelay shows the time from writing a line until its insert began, for all events.
 func reportDelay(t *testing.T, db *sql.DB) {
 	t.Helper()
+	const delay = `WITH if(source_type = 'nginx.access', toInt64(extract(raw, '[?]t=([0-9]+)&')), toUnixTimestamp64Milli(timestamp)) AS written
+		SELECT (toUnixTimestamp64Milli(ingested_at) - written) / 1000 AS delay, intDiv(written - min(written) OVER (), 60000) AS minute FROM events`
 	var p50, p99, longest float64
-	if err := db.QueryRowContext(t.Context(), `
-		WITH if(source_type = 'nginx.access', toInt64(extract(raw, '[?]t=([0-9]+)&')), toUnixTimestamp64Milli(timestamp)) AS written
-		SELECT quantileExact(0.5)(delay), quantileExact(0.99)(delay), max(delay)
-		FROM (SELECT (toUnixTimestamp64Milli(ingested_at) - written) / 1000 AS delay FROM events)`).Scan(&p50, &p99, &longest); err != nil {
+	if err := db.QueryRowContext(t.Context(), "SELECT quantileExact(0.5)(delay), quantileExact(0.99)(delay), max(delay) FROM ("+delay+")").Scan(&p50, &p99, &longest); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("from writing a line until the server inserted it: p50 %.2f s, p99 %.2f s, longest %.2f s (all events)", p50, p99, longest)
+	var minutes []float64 // shows whether it was slow all the time or only once
+	if err := db.QueryRowContext(t.Context(), "SELECT groupArray(p99) FROM (SELECT round(quantileExact(0.99)(delay), 1) AS p99 FROM ("+delay+") GROUP BY minute ORDER BY minute)").Scan(&minutes); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("from writing a line until the server inserted it: p50 %.2f s, p99 %.2f s, longest %.2f s (all events); p99 in each minute: %v", p50, p99, longest, minutes)
 }
 
 // reportDisk shows how much space the events take, as they are and after ClickHouse

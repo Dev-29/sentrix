@@ -104,14 +104,16 @@ and an Intel SSDPEKNU010TZ NVMe SSD, also the 50 agents, which would normally ha
 
 | | |
 |---|---|
-| Rate | 5,000 events per second for 10 minutes, 3,000,030 in total |
+| Rate | 5,000 events per second for 10 minutes, 3 million in total, four times |
 | Lost, stored twice | none, none |
-| From writing a line until a search finds it | 2.0 s in the middle (p50), 3.1 s at most for 99% (p99) |
-| From the last line of an attack until its alert | up to a minute, because the rules run once a minute |
-| Memory at most | server 180 MB, ClickHouse 770 MB, NATS 690 MB, PostgreSQL 45 MB, each agent 40 MB |
+| From writing a line until it is stored | 2 s in the middle (p50). 3 to 5 s at most for 99% (p99), but 40 s while the SSD was slow, see below |
+| From the last line of an attack until its alert | up to a minute, because the rules run once a minute, and 92 s while the SSD was slow |
+| Memory at most | server 190 MB, ClickHouse 1.5 GB, NATS 860 MB, PostgreSQL 50 MB, each agent 40 MB |
 | Processor on average | 1 core for all parts of the server together, less than 0.01 for each agent |
 | Disk | 144 MB for a million events, whose lines were 201 MB in the logs |
-| Most that it could do | about 9,900 events per second. More than that waits in the agents' buffers |
+| Most that it could do | 9,300 to 9,900 events per second for 40 seconds. More than that waits in the agents' buffers |
+
+**This SSD, which is made for laptops, became about ten times slower for half a minute to a minute, in at least two of the four runs.** The agents then keep their events, and catch up afterwards. Once that happened just before the end, and the server was 18 seconds behind. An SSD for servers should not do that.
 
 So the disk decides. Events are kept for 30 days:
 
@@ -123,7 +125,8 @@ So the disk decides. Events are kept for 30 days:
 
 - **Your own logs** can take more or less than these. After a day, look at the size of ClickHouse with `sudo docker system df -v`, and multiply it by 30.
 - **Add room** for merging in ClickHouse, for the queue, which can take up to 10 GB, and for backups if you keep them on the same disk. Twice the size in the table is safe.
-- **Use an SSD.** Every batch of events is written to disk before the agent may delete it. With a slow disk, the rate is much lower.
+- **Use an SSD that is made for servers.** Every batch of events is flushed to disk before the agent may delete it. In the test, 37 MB were written per second at 5,000 events, and still 16 MB at 500, together with what the 50 agents wrote.
+  That is 1 to 3 TB a day, which wears out an SSD for laptops within months or a few years. Compare it with the TBW that the manufacturer promises.
 - **Memory:** 4 GB are enough for a small installation, and 8 GB for the rate above. A search over many events takes up to 2 GB more.
 
 ## Open the web interface to your network

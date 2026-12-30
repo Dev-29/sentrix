@@ -1,10 +1,18 @@
 # Sentrix SIEM
 
-A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, more log sources. The agent for Windows hasn't run on a real Windows yet.** An agent
+A self-hosted SIEM for a single node and up to 50 agents. It was built in the phases that [docs/SPEC.md](docs/SPEC.md) describes.
+**Status: all phases are built. The agent for Windows hasn't run on a real Windows yet.** An agent
 enrols with a single-use token, follows log files through rotation, the journal of systemd and the Windows Event Log, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
 alerts with detection rules and sends them to Slack or a webhook. Other devices can send syslog. You search and handle alerts in the browser or on the command line.
+
+| Read | for |
+|---|---|
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | installing the server on a host, backups, upgrades, certificates, the archive and troubleshooting |
+| [docs/RULES.md](docs/RULES.md) | writing detection rules, and what the starter rules find |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | how the SIEM protects itself, and which risks remain |
+
+The quick start below runs everything from the source code on one computer, to try it or to work on it.
 
 ## Quick start
 
@@ -148,6 +156,9 @@ win. `siem-agent` reads only its JSON file. Unknown keys are errors.
 | `notify.webhook_url` | `SIEM_NOTIFY_WEBHOOK_URL` | none |
 | `notify.webhook_secret` | `SIEM_NOTIFY_WEBHOOK_SECRET` | |
 | `notify.allowed_networks` | `SIEM_NOTIFY_ALLOWED_NETWORKS` | none |
+| `archive.url` | `SIEM_ARCHIVE_URL` | none, see [the archive](docs/OPERATIONS.md#keep-events-for-longer-than-30-days) |
+| `archive.access_key` | `SIEM_ARCHIVE_ACCESS_KEY` | |
+| `archive.secret_key` | `SIEM_ARCHIVE_SECRET_KEY` | |
 
 Each command asks only for the settings it needs. `siem serve` runs the gateway, the syslog receiver, the processor, the detector and the API, or those
 that you name with `--roles`. The gateway uses PostgreSQL for agents, the processor
@@ -445,7 +456,7 @@ bin/siem admin suppression end 1
 
 ### Health alerts
 
-The SIEM also watches itself, with four built-in rules that check every 15 seconds:
+The SIEM also watches itself, with six built-in rules that check every 15 seconds:
 
 | Rule | Level | Raised when |
 |---|---|---|
@@ -453,6 +464,8 @@ The SIEM also watches itself, with four built-in rules that check every 15 secon
 | Log source went silent | medium | a source has sent nothing for over an hour and for over twice its longest pause in the last 7 days |
 | Many lines of a source cannot be parsed | medium | over 5% of a source's events in the last hour failed to parse, and at least 10 |
 | Events are not stored as fast as they arrive | high | at least 10,000 events have been waiting for 5 minutes and they aren't getting fewer |
+| Events cannot be archived | high | a day couldn't be copied to the archive for 24 hours |
+| Certificate of the server expires soon | high | the certificate of the CA, the gateway, the web interface or syslog ends within 30 days |
 
 - Trouble that goes on stays one alert, even after you close it. `alert list` shows when it was last seen.
 - A source is judged once it has sent logs for a day. If its agent has stopped, only that is reported.
@@ -512,9 +525,9 @@ sudo systemctl enable --now siem-agent
 The unit gives the agent no privileges and lets it write only to its state directory. It can't read home
 directories. `journalctl -u siem-agent` shows its messages.
 
-`make dev-certs` creates a gateway certificate for `localhost` and `127.0.0.1` only. For agents on other
-hosts you need one from the same CA that names the server, and `gateway.addr` and `gateway.enrolment_addr`
-must listen on an address they can reach.
+On a server that was installed as [docs/OPERATIONS.md](docs/OPERATIONS.md) describes, agents on other hosts can connect. For the quick start, run
+`deploy/certs.sh deploy/certs` with the names and addresses of your computer, and set `gateway.addr` and `gateway.enrolment_addr` to an
+address that the hosts can reach.
 
 ### Read the journal of systemd
 
@@ -635,9 +648,9 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There
   is no command to inspect or remove them yet.
-- Throughput has only been measured in short runs: about 23,000 events per second on a laptop. The
-  10-minute load test is still to come. The figures are in [docs/DECISIONS.md](docs/DECISIONS.md).
-- There is no command yet that replaces the CA or creates a certificate for a real host name.
+- The load was measured on one laptop, which also ran all agents. The figures are in [docs/OPERATIONS.md](docs/OPERATIONS.md#plan-the-size).
+- The installation was tested on Debian 13 only, and the archive only with the Versity S3 gateway, not with Amazon S3.
+- Replacing the CA means that every agent has to enrol again. There is no command that changes the databases' passwords.
 - Messages of programs other than sshd, sudo and su in `auth.log`, such as `useradd`, are stored as `partial`.
 - Syslog has been tested with rsyslog, `logger` and Python, not with real firewalls or switches. Many of them send variants of their own, which are stored as `partial`
   with the time of arrival.

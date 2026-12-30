@@ -46,7 +46,7 @@ choices the spec leaves open.
 ### Throughput
 
 One agent, one file, everything on one laptop: Intel i7-1255U, 15 GiB RAM, Intel SSDPEKNU010TZ NVMe
-SSD. These are short single runs, not the 10-minute load test, which is still to come in Phase 9.
+SSD. These are short single runs. The [10-minute load test](#load-test) with 50 agents is in Phase 9.
 
 | What | Events per second |
 |---|---|
@@ -334,3 +334,42 @@ message intact, and the agent needed less than 30 MB of memory.
 - **`golang.org/x/sys` is now a direct dependency.** It was there already for other libraries. It has the functions for services, but none to read the event log, so the agent calls `wevtapi.dll` itself.
 
 Measured on the development laptop: the parser takes 59 µs for a login with 27 values, which is 17,000 events per second on one core.
+
+## Phase 9
+
+- **The stored event ID also depends on the agent and the line.** It is the hash of the agent's ID, the ID that the agent sent, and the raw line. ClickHouse keeps only the newest
+  of the events with the same ID, and an agent chooses its IDs. So an intruder with an agent's key could have replaced stored events, such as the login that let them in. Now a changed line is stored next to the original. The ID that the agent makes is still
+  the one from the spec, and the same bytes still get the same ID. If an event is sent once before and once after the upgrade, because the answer got lost, it is stored twice.
+- **An agent can have 4 batches in progress, of 32 for all.** Otherwise one agent that sends slowly could have kept all others out.
+- **A batch waits up to 5 seconds for a free place,** in the order of arrival. Before, the gateway refused it at once, and the agent came back after up to a minute, when others with a backlog had taken every free place again.
+  In the load test, a slow minute of the disk grew into 2 minutes of delay for some agents that way.
+- **The server is a systemd service, its databases stay in containers.** The spec asks for one binary, and the databases' own images are the simplest way to pin their versions. `install-server.sh` also upgrades.
+- **A backup is one directory with everything,** also the keys and passwords, because without them it is worth nothing. It isn't encrypted, because the key would have to be on the same host. OPERATIONS.md shows how to encrypt it before it leaves the server.
+  Events are copied in ClickHouse's own format, not by its `BACKUP` command, which needs a directory that the server can write to and can't be read without a server.
+- **The archive runs in the role `detector`,** which exists once and already does the work that isn't about single events. ClickHouse writes the files itself, so the events don't pass through the server.
+- **A day is archived two hours after its end, and again if more events of it arrive.** Two days before the end of the 30 days there would be little time to repair a storage that fails. A copy is replaced only by one with at least as many events.
+- **`archive.url` may start with `http://`,** with a warning, for storage on the same host or in a protected network.
+- **The Parquet files have groups of 100,000 events,** not of a million. ClickHouse keeps a whole group in memory: 1.8 GB became 0.6 GB for a day of 10 million events, and the files got 3% larger.
+- **There are two new health alerts,** for days that can't be archived and for certificates that end within 30 days. Without the second one, all agents would stop a year after the installation.
+- **ClickHouse's logs about itself are limited** to one week of queries and parts. By default they took about 1 GB a day without a single event.
+- **The tests use the Versity S3 gateway as storage.** MinIO's repository was archived in April 2026.
+- **The installation, the backup, the certificates and the restore are tested on whole virtual machines** with the commands from OPERATIONS.md, so that the text and the scripts can't drift apart. This needs KVM.
+- **Sigma rules for Linux also find events from the journal.** They had only looked at `linux.auth`, so the rules about `sudo` never raised an alert on a host whose agent reads the journal. The tests with Atomic Red Team showed it.
+  The type `syslog` stays out, because it stands for devices of any kind. Linux hosts that send syslog get the type `linux.auth` in the settings.
+- **The results of Atomic Red Team are written down as they are.** The rules weren't changed to catch more of these tests, so that the figure says something about attacks that nobody prepared for. What was missed is in RULES.md, and ideas are in BACKLOG.md.
+- **The threat model names a test or an accepted risk for each threat,** and a test checks that these tests exist. It can't check that they prove enough.
+
+### Load test
+
+`make load` on one laptop, with the 50 agents: Intel i7-1255U (10 cores), 15 GiB RAM, Intel SSDPEKNU010TZ NVMe SSD (QLC, 77% full) with ext4, Kali Linux with kernel 7.3. Each run had 50 agents and 5,000 lines per second for 10 minutes.
+
+| Run | Lost, twice | Attacks, alerts | Written until stored: p50, p99, longest | All stored after the end | |
+|---|---|---|---|---|---|
+| 1 | 0, 0 | 10, 10 | 1.96 s, 4.4 s, 23 s | 3.5 s | before the changes to the event ID and the places; other programs were running |
+| 2 | 0, 0 | 13, 13 | 2.14 s, 71 s, 127 s | 3.3 s | 739 batches were refused as busy |
+| 3 | 0, 0 | 13, 13 | 2.01 s, 39 s, 43 s | 18.4 s | batches wait for a place. **The test failed,** because the server was more than 10 s behind |
+| 4 | 0, 0 | 13, 13 | 2.17 s, 39 s, 43 s | 3.3 s | the same code, passed. Without minutes 6 and 7, p99 was 3.1 to 4.5 s |
+
+In run 4 the disk was watched. For about a minute its writes took 2 to 20 ms instead of 0.3 ms, while the amount written halved, and no other program was busy. So this is the SSD itself, probably when its fast cache is full.
+A large merge in ClickHouse was the first suspicion, but one of 350 MB delayed flushes by 60 ms at most. At 20,000 lines per second for 40 seconds, the server stored 9,863 (before) and 9,278 (after the change) events per second and lost none.
+With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The programs account for less than half of that. The rest is probably the journal of ext4, which every flush writes to.
