@@ -176,6 +176,7 @@ func TestLoadAgentRejects(t *testing.T) {
 		"unknown type":          change(`"path"`, `"type": "journal", "path"`),
 		"journald and path":     change(`"path"`, `"type": "journald", "path"`),
 		"journald twice":        change(`{"path"`, `{"type": "journald"}, {"type": "journald"}, {"path"`),
+		"file and channel":      change(`"path"`, `"channel": "Security", "path"`),
 		"no inputs":             change(`{"path": "/var/log/auth.log", "source_type": "linux.auth", "timezone": "Asia/Dubai"}`, ``),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -183,5 +184,37 @@ func TestLoadAgentRejects(t *testing.T) {
 				t.Errorf("LoadAgent accepted %s", content)
 			}
 		})
+	}
+}
+
+func TestEventlogInput(t *testing.T) {
+	for _, channel := range []string{"Security", "Windows PowerShell", "Microsoft-Windows-Sysmon/Operational"} {
+		in := Input{Type: InputEventlog, Channel: channel}
+		if err := in.check("windows"); err != nil {
+			t.Errorf("%s: %v", channel, err)
+		}
+		if err := in.check("linux"); err == nil {
+			t.Errorf("%s is accepted on Linux", channel)
+		}
+	}
+	for name, in := range map[string]Input{
+		"no channel":     {},
+		"path":           {Channel: "Security", Path: `C:\log.txt`},
+		"source type":    {Channel: "Security", SourceType: "linux.auth"},
+		"timezone":       {Channel: "Security", Timezone: "UTC"},
+		"too long":       {Channel: strings.Repeat("x", 256)},
+		"NUL":            {Channel: "Security\x00"},
+		"query":          {Channel: "Security' or '1"},
+		"foreign events": {Channel: "forwardedevents"},
+	} {
+		in.Type = InputEventlog
+		if err := in.check("windows"); err == nil {
+			t.Errorf("%s: accepted %+v", name, in)
+		}
+	}
+	twice := Agent{LogLevel: "info", ServerURL: "https://siem.example", StateDir: "x", BufferMaxMB: 500,
+		Inputs: []Input{{Type: InputEventlog, Channel: "Security"}, {Type: InputEventlog, Channel: "System"}, {Type: InputEventlog, Channel: "security"}}}
+	if err := twice.check(); err == nil || strings.Count(err.Error(), "listed twice") != 1 || !strings.Contains(err.Error(), "inputs[2] is listed twice") {
+		t.Errorf("the same channel twice: %v", err)
 	}
 }

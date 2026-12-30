@@ -22,6 +22,9 @@ linters:
     rules:
       - path: (_test\.go|^test/)
         linters: [errcheck, gosec]
+      - path: open_windows\.go # Windows wants pointers as numbers
+        linters: [gosec]
+        text: G103
 formatters:
   enable: [gofmt, goimports]
   settings:

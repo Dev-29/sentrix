@@ -11,6 +11,7 @@ import (
 
 	"sentrix/internal/agent/buffer"
 	"sentrix/internal/agent/enroll"
+	"sentrix/internal/agent/eventlog"
 	"sentrix/internal/agent/sender"
 	"sentrix/internal/buildinfo"
 	"sentrix/internal/config"
@@ -42,6 +43,10 @@ var (
 	journalGaps = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "agent_journal_gaps_total",
 		Help: "Times that entries of the journal were deleted before the agent had read them, or couldn't be read.",
+	})
+	eventlogGaps = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "agent_eventlog_gaps_total",
+		Help: "Times that events of a Windows channel were deleted before the agent had read them, or couldn't be read.",
 	})
 	bufferBytes = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "agent_buffer_bytes",
@@ -76,6 +81,17 @@ func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 			records.sourceType, records.sourceID = journald, journald
 			records.source = &journalSource{command: "journalctl", log: log, gaps: journalGaps}
 			group.Go(func() error { records.run(ctx); return nil })
+		case config.InputEventlog:
+			group.Go(func() error {
+				events, err := eventlog.Open(in.Channel)
+				if err != nil {
+					return err
+				}
+				records.sourceType, records.sourceID = windowsEventlog, in.Channel
+				records.source = &eventlogSource{channel: in.Channel, events: events, log: log, gaps: eventlogGaps}
+				records.run(ctx)
+				return nil
+			})
 		default:
 			f := &follower{agentID: identity.AgentID, hostName: cfg.HostName, input: in, store: store, log: log, gaps: gaps, timing: normalTiming}
 			group.Go(func() error { f.run(ctx); return nil })

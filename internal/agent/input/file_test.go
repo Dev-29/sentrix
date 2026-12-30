@@ -15,17 +15,20 @@ import (
 func tempLog(t *testing.T) (path string, write func(string)) {
 	t.Helper()
 	path = filepath.Join(t.TempDir(), "test.log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { f.Close() })
-	return path, func(s string) {
+	write = func(s string) {
 		t.Helper()
-		if _, err := f.WriteString(s); err != nil {
+		// Not left open: Windows would refuse to rename it.
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.WriteString(s)
+		if err := errors.Join(err, f.Close()); err != nil {
 			t.Fatal(err)
 		}
 	}
+	write("")
+	return path, write
 }
 
 // start returns a bookmark for the beginning of the file at path.
@@ -246,7 +249,12 @@ func TestOpenNoticesAnotherFile(t *testing.T) {
 
 func TestOpenRefusesSpecialFiles(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := Open(dir, start(t, dir)); err == nil {
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := pathID(dir, info) // on Windows this fails already
+	if _, err := Open(dir, buffer.Bookmark{GenerationID: "g", FileID: id}); err == nil {
 		t.Error("a directory was opened as a log")
 	}
 }

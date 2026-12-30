@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -276,12 +277,15 @@ const minBufferMB = 4
 const (
 	InputFile     = "file"
 	InputJournald = "journald"
+	InputEventlog = "eventlog"
 )
 
-// Input is one source of logs: a file to follow, or the journal of systemd, which
-// needs no other setting than its type.
+// Input is one source of logs: a file to follow, the journal of systemd, which needs
+// no other setting than its type, or a channel of the Windows Event Log, which needs
+// only its name.
 type Input struct {
 	Type       string `json:"type"` // InputFile if it is empty
+	Channel    string `json:"channel"`
 	Path       string `json:"path"`
 	SourceType string `json:"source_type"`
 	// Timezone is the IANA zone the file's timestamps are written in. Classic
@@ -290,6 +294,9 @@ type Input struct {
 }
 
 var sourceType = regexp.MustCompile(`^[a-z0-9_]+(\.[a-z0-9_]+)*$`)
+
+// channelName fits names such as Microsoft-Windows-Sysmon/Operational.
+var channelName = regexp.MustCompile(`^[\pL\pN _./()-]{1,255}$`)
 
 func validSourceType(s string) bool { return len(s) <= 64 && sourceType.MatchString(s) }
 
@@ -332,24 +339,28 @@ func (c *Agent) check() error {
 	if len(c.Inputs) == 0 {
 		errs = append(errs, errors.New("inputs needs at least one entry"))
 	}
-	seen := map[string]bool{}
+	seen := map[[2]string]bool{}
 	for i, in := range c.Inputs {
-		if err := in.check(); err != nil {
+		if err := in.check(runtime.GOOS); err != nil {
 			errs = append(errs, fmt.Errorf("inputs[%d]%w", i, err))
 		}
-		if seen[in.Path] { // the journal has no path
+		key := [2]string{in.Path, strings.ToLower(in.Channel)} // the journal has neither
+		if seen[key] {
 			errs = append(errs, fmt.Errorf("inputs[%d] is listed twice", i))
 		}
-		seen[in.Path] = true
+		seen[key] = true
 	}
 	return errors.Join(errs...)
 }
 
-func (in Input) check() error {
+func (in Input) check(system string) error {
 	switch in.Type {
 	case "", InputFile:
 		if !filepath.IsAbs(in.Path) || len(in.Path) > 4096 {
 			return errors.New(".path must be an absolute path")
+		}
+		if in.Channel != "" {
+			return errors.New(".channel is only for the type eventlog")
 		}
 		if !validSourceType(in.SourceType) {
 			return errors.New(".source_type must look like linux.auth")
@@ -359,13 +370,27 @@ func (in Input) check() error {
 		}
 	case InputJournald:
 		if in != (Input{Type: InputJournald}) {
-			return errors.New(": journald takes no path, source_type or timezone")
+			return errors.New(": journald takes no path, channel, source_type or timezone")
 		}
-		if runtime.GOOS != "linux" {
+		if system != "linux" {
 			return errors.New(".type journald needs Linux")
 		}
+	case InputEventlog:
+		if in != (Input{Type: InputEventlog, Channel: in.Channel}) {
+			return errors.New(": eventlog takes a channel, but no path, source_type or timezone")
+		}
+		if !channelName.MatchString(in.Channel) {
+			return errors.New(".channel must be a name such as Security")
+		}
+		if strings.EqualFold(in.Channel, "ForwardedEvents") {
+			// Its events keep the numbers that they had on the computers they are from.
+			return errors.New(".channel can't be ForwardedEvents: install the agent on the computers that forward them")
+		}
+		if system != "windows" {
+			return errors.New(".type eventlog needs Windows")
+		}
 	default:
-		return errors.New(".type must be file or journald")
+		return errors.New(".type must be file, journald or eventlog")
 	}
 	return nil
 }

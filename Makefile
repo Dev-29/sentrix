@@ -93,6 +93,7 @@ $(GOLANGCI):
 .PHONY: lint
 lint: $(GOLANGCI) web/node_modules/.package-lock.json ## Run the linters for Go and for the web interface
 	$(GOLANGCI) run ./...
+	GOOS=windows $(GOLANGCI) run ./cmd/... ./internal/...
 	cd web && npm run --silent lint
 
 .PHONY: vuln
