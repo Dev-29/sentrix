@@ -72,6 +72,16 @@ $(PLATFORMS:%=build-%): build-%: web
 test: ## Run unit tests with the race detector
 	go test -race ./...
 
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null)
+RELEASE := dist/sentrix-$(VERSION).tar.gz
+
+.PHONY: release
+release: build-all ## Pack the programs, scripts, rules and docs into dist/sentrix-VERSION.tar.gz
+	tar --sort=name --owner=0 --group=0 --numeric-owner \
+	  --transform 's,^dist/[a-z0-9-]*/,bin/,;s,^,sentrix-$(VERSION)/,' -czf $(RELEASE) \
+	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe README.md $$(git ls-files deploy docs rules)
+	cd dist && sha256sum $(notdir $(RELEASE)) | tee $(notdir $(RELEASE)).sha256
+
 FUZZ_TIME ?= 60s
 
 .PHONY: fuzz
@@ -105,6 +115,10 @@ vuln: ## Check dependencies for known vulnerabilities
 .PHONY: e2e
 e2e: build ## Run the end-to-end tests on their own throwaway stack
 	go test -count=1 -tags e2e -v ./test/e2e
+
+.PHONY: test-install
+test-install: release ## Follow the installation in docs/OPERATIONS.md on a fresh Debian machine under KVM
+	test/install/docs.sh
 
 CHAOS_RUNS     ?= 5
 CHAOS_PARALLEL ?= 3
