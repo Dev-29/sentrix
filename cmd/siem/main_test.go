@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -150,5 +151,17 @@ func TestReadRules(t *testing.T) {
 	cli{stderr: &stderr}.newCommand("x").fail(err)
 	if strings.Contains(stderr.String(), "\x1b") || strings.Count(stderr.String(), "\n") < 2 {
 		t.Errorf("the error isn't safe or readable: %q", stderr.String())
+	}
+}
+
+func TestNameBehindSudo(t *testing.T) {
+	root, alice := &user.User{Uid: "0", Username: "root"}, &user.User{Uid: "1000", Username: "alice"}
+	for _, c := range []struct {
+		user           *user.User
+		sudoUser, want string
+	}{{root, "alice", "alice"}, {root, "", "root"}, {alice, "", "alice"}, {alice, "bob", "alice"}} {
+		if got := behindSudo(c.user, c.sudoUser); got != c.want {
+			t.Errorf("%s with SUDO_USER=%q is %q, want %q", c.user.Username, c.sudoUser, got, c.want)
+		}
 	}
 }

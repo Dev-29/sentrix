@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"os/user"
 	"strings"
 	"time"
@@ -16,10 +17,20 @@ import (
 
 // osUser returns the name of whoever runs the command, or an empty text.
 func osUser() string {
-	if u, err := user.Current(); err == nil {
-		return u.Username
+	u, err := user.Current()
+	if err != nil {
+		return ""
 	}
-	return ""
+	return behindSudo(u, os.Getenv("SUDO_USER"))
+}
+
+// behindSudo returns the user who ran sudo, because "root" would say nothing. Only
+// root is believed: others could claim to be anyone.
+func behindSudo(u *user.User, sudoUser string) string {
+	if u.Uid == "0" && sudoUser != "" {
+		return sudoUser
+	}
+	return u.Username
 }
 
 // change does something that the audit log records first. It returns the exit code.
