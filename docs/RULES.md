@@ -164,6 +164,35 @@ match high "Brute force followed by successful login" source.ip=203.0.113.9 host
 Rules in this repository have two samples in `test/testdata/rules`: `<rule>.match.ndjson`, whose lines are all part of exactly one
 alert, and `<rule>.other.ndjson`, with similar events that must not cause one. `make test-integration` checks both.
 
+## What the starter rules find
+
+`make test-atomic` runs 20 tests in a virtual machine that can reach nothing but the server, whose agent reads the journal. They are 18
+attacks from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team), and two of them again with `sudo` in front of each command.
+**The rules caught 8 of the 20, or 6 of the 18 unchanged ones.** Each test is a file in [test/atomic/tests](../test/atomic/tests) that you can read.
+
+| Caught | Alert |
+|---|---|
+| Create an account, or reactivate a locked one, with `sudo` (T1136.001, T1078.003) | Account or access changed with sudo |
+| View the `sudo` rules, or weaken them in two ways (T1087.001, T1548.003) | Account or access changed with sudo |
+| Stop journald, delete the journal, delete another log (T1685) | Logging stopped or logs deleted with sudo |
+
+| Missed, but the events are there | Why |
+|---|---|
+| Read `/etc/shadow` with `sudo` (T1003.008) | no rule. Search for the command, or write one |
+| Change `journald.conf` with `sudo` (T1685) | the rule knows commands that stop logging, not changes to its settings |
+| Stop the service cron with `sudo` (T1489) | no rule, because administrators do that every day |
+| Guess the password of `sudo` (T1110.001) | no rule counts the failures of `sudo`. The one for `su` doesn't fit |
+| Guess passwords over SSH (T1110.004) | **OpenSSH ended it after 6 failures.** Since version 9.8 it drops the connections of such an address for a while, so the 50 failures of "SSH brute force" are only reached on hosts with an older version or without `PerSourcePenalties` |
+| Create an account, or reactivate a locked one, as root without `sudo` (T1136.001, T1078.003) | `useradd` and `usermod` say so in the log, but the SIEM doesn't parse them yet |
+| Install a service (T1543.002) | systemd logs only its name when it starts |
+
+| Missed without a trace | Why |
+|---|---|
+| Write a file into `/etc/cron.d`, change `authorized_keys`, delete the shell's history, delete logs as root without `sudo` (T1053.003, T1098.004, T1070.003, T1685) | nothing logs them. This needs a watch on files, for example with auditd |
+
+So the rules see mostly what goes through `sudo`, SSH, `su` and the web server. **They miss what an intruder does in a root shell.** Only a small part of Atomic Red Team was tried,
+and nothing of it on Windows.
+
 ## Limits
 
 A rule file can have 64 KB and 500 comparisons. One query may take 30 seconds. One search of a rule leads to at most 1,000 alerts;

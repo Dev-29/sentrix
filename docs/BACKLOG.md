@@ -2,13 +2,13 @@
 
 Ideas that are out of the current phase's scope. Nothing here is approved.
 
-- Give the server its own PostgreSQL role. The local stack uses the image's superuser.
-- Limit how long ClickHouse keeps its own `system.*_log` tables, which grow without limit.
+- Give the server its own roles in PostgreSQL and ClickHouse. It uses the administrators that the images create.
 - Support TLS from the server to ClickHouse and NATS, for installs where they run on another host.
 - Add a `siem-agent` command to list, resend and delete quarantined events.
 - Give each log its own share of the agent's disk buffer, so that one noisy log can't stop the others.
 - Add `siem admin agent list` with host name, version, last heartbeat and certificate end.
-- Add a command that creates the CA and a gateway certificate for real host names, and one to replace the CA.
+- Replace the CA without enrolling every agent again, by trusting the old and the new one for a while.
+- Add a command that changes the passwords of the databases.
 - Warn an operator when a used or expired token is tried, and when an agent's certificate is about to expire.
 - Parse other programs in `auth.log` (`useradd`, `passwd`, `systemd-logind`) and Apache's access log.
 - Support domains and file hashes as threat indicators, and let indicators expire.
@@ -48,3 +48,11 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Support ForwardedEvents, whose events need the name of the computer they are from in their IDs.
 - Support `product: windows` in Sigma rules, with their usual field names such as `CommandLine`.
 - Build an installer for Windows (MSI), and sign the program.
+- Limit how many events an agent may send in an hour, so that one intruder can't fill the queue or the disk.
+- Sign the releases, and check the packages in the container images for known vulnerabilities.
+- Put a list of revoked agents and disabled users outside the backup, so that a restore can apply it.
+- Sign the archive's files, so that a change in the storage can be noticed.
+- Send several of an agent's small batches with one flush to disk. With 50 agents the flushes limit the rate to about 10,000 events per second.
+- Parse sshd's message that it drops the connections of an address after failed logins, and add a rule for it. Since OpenSSH 9.8, an address rarely gets to 50 failures.
+- Add rules for what the tests with Atomic Red Team missed, first for failed passwords of `sudo`, reading `/etc/shadow` and changes to `journald.conf`.
+- Read the log of auditd, to see changes to files such as `authorized_keys` and `/etc/cron.d`.

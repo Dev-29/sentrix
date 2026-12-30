@@ -29,7 +29,7 @@ there before starting work. Decisions are in `docs/DECISIONS.md`, ideas in `docs
 
 ```sh
 make dev-secrets       # write local credentials to deploy/.env (git-ignored), or add missing ones
-make dev-certs         # local CA (once) and a new gateway certificate in deploy/certs (git-ignored)
+make dev-certs         # local CA (once) and a new certificate for localhost in deploy/certs (git-ignored)
 make up                # start NATS, ClickHouse and PostgreSQL, wait until healthy
 make migrate           # apply migrations
 make serve             # run the server in the foreground
@@ -42,13 +42,19 @@ make fuzz              # fuzz every parser for 60 seconds, all at once (FUZZ_TIM
 make lint              # golangci-lint, TypeScript and oxlint
 make vuln              # govulncheck and npm audit
 make e2e               # real binaries on their own throwaway stack, and the interface in Chromium
+make load              # 50 agents, 5,000 lines per second, 10 minutes (LOAD_DURATION=30s for a try), about 13 minutes
+make release           # programs, scripts, rules and docs in dist/sentrix-VERSION.tar.gz
+make test-install      # follow docs/OPERATIONS.md on fresh Debian machines under KVM, about 6 minutes
+make test-atomic       # attacks from Atomic Red Team in an isolated virtual machine, about 4 minutes
 make chaos             # 5 runs with random faults for files and 5 for journald, 3 at once, about 6 minutes (CHAOS_RUNS=1 for one)
 ```
 
 ## Conventions
 
 - Integration tests use the `integration` build tag and `internal/testenv`, which gives each test its
-  own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, both with `test/stack`.
+  own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, the load test `load`, all with `test/stack`.
+- `make test-install` runs every `sh` block of the chapters it tests in `docs/OPERATIONS.md`, exactly as written. Each threat in
+  `docs/THREAT_MODEL.md` needs a test that exists or an accepted risk; `make test` checks that.
 - Parser samples and golden files are in `test/testdata/parsers`. After a wanted change, run
   `go test ./internal/processor/parsers -run TestGolden -update` and read the whole diff.
 - Every rule in `rules/` has two samples in `test/testdata/rules`: `<rule>.match.ndjson` is all evidence of

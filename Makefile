@@ -122,8 +122,12 @@ load: build ## Run 50 agents at 5,000 lines per second together for 10 minutes (
 	TMPDIR=/var/tmp go test -count=1 -tags load -timeout 60m -v ./test/loggen
 
 .PHONY: test-install
-test-install: release ## Follow the installation in docs/OPERATIONS.md on a fresh Debian machine under KVM
+test-install: release ## Follow docs/OPERATIONS.md on fresh Debian machines under KVM
 	test/install/docs.sh
+
+.PHONY: test-atomic
+test-atomic: release ## Run attacks from Atomic Red Team in an isolated virtual machine, and show which raise an alert
+	test/atomic/run.sh
 
 CHAOS_RUNS     ?= 5
 CHAOS_PARALLEL ?= 3
