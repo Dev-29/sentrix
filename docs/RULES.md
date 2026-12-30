@@ -123,7 +123,7 @@ A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `i
 
 | `logsource` | Events |
 |---|---|
-| `product: linux`, `service: auth` | all of `linux.auth` |
+| `product: linux`, `service: auth` | all of `linux.auth`, and those of `journald` with the facility `auth` or `authpriv` |
 | `product: linux`, `service: sshd` or `sudo` | those of that program |
 | `category: webserver`, with or without `product: nginx` | `nginx.access` |
 

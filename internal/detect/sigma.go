@@ -72,11 +72,18 @@ func both(a, b clickhouse.Condition) clickhouse.Condition {
 	return clickhouse.Condition{Op: clickhouse.All, Args: []clickhouse.Condition{a, b}}
 }
 
+// The messages that Linux keeps in auth.log. The journal has them too, next to all
+// others, and says so with the facility.
+var linuxAuth = clickhouse.Condition{Op: clickhouse.Any, Args: []clickhouse.Condition{
+	is("source_type", "linux.auth"),
+	both(is("source_type", "journald"), is("attributes.log.syslog.facility.name", "auth", "authpriv")),
+}}
+
 // logSources maps category, product and service to the events they stand for.
 var logSources = map[[3]string]clickhouse.Condition{
-	{"", "linux", "auth"}:      is("source_type", "linux.auth"),
-	{"", "linux", "sshd"}:      both(is("source_type", "linux.auth"), is("process.name", "sshd", "sshd-session", "sshd-auth")),
-	{"", "linux", "sudo"}:      both(is("source_type", "linux.auth"), is("process.name", "sudo")),
+	{"", "linux", "auth"}:      linuxAuth,
+	{"", "linux", "sshd"}:      both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")),
+	{"", "linux", "sudo"}:      both(linuxAuth, is("process.name", "sudo")),
 	{"webserver", "", ""}:      is("source_type", "nginx.access"),
 	{"webserver", "nginx", ""}: is("source_type", "nginx.access"),
 }

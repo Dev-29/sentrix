@@ -571,3 +571,40 @@ func TestStarterRules(t *testing.T) {
 		})
 	}
 }
+
+// The messages of sshd and sudo come from auth.log or from the journal. A rule for
+// Linux has to find them in both, but nothing else in the journal, and nothing from
+// other devices.
+func TestLinuxLogSources(t *testing.T) {
+	t.Parallel()
+	cfg := newEnv(t).cfg.ClickHouse
+	sample, err := ReadSample(strings.NewReader(`
+{"source_type": "linux.auth", "host.name": "h", "user.name": "file", "raw": "2026-12-29T10:00:00Z h sshd[1]: Failed password for file from 203.0.113.9 port 1 ssh2"}
+{"source_type": "linux.auth", "host.name": "h", "user.name": "file", "raw": "2026-12-29T10:00:01Z h sudo:    file : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/ls"}
+{"source_type": "syslog", "host.name": "h", "user.name": "device", "raw": "<86>1 2026-12-29T10:00:02Z h sshd 1 - - Failed password for device from 203.0.113.9 port 1 ssh2"}
+{"source_type": "journald", "host.name": "h", "user.name": "journal", "raw": "{\"_UID\":\"0\",\"_TRANSPORT\":\"syslog\",\"SYSLOG_FACILITY\":\"4\",\"SYSLOG_IDENTIFIER\":\"sshd-session\",\"__REALTIME_TIMESTAMP\":\"1798538405000000\",\"MESSAGE\":\"Failed password for journal from 203.0.113.9 port 1 ssh2\"}"}
+{"source_type": "journald", "host.name": "h", "user.name": "journal", "raw": "{\"_UID\":\"0\",\"_TRANSPORT\":\"syslog\",\"SYSLOG_FACILITY\":\"10\",\"SYSLOG_IDENTIFIER\":\"sudo\",\"__REALTIME_TIMESTAMP\":\"1798538406000000\",\"MESSAGE\":\"   journal : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/ls\"}"}
+{"source_type": "journald", "host.name": "h", "user.name": "kernel", "raw": "{\"_TRANSPORT\":\"kernel\",\"SYSLOG_FACILITY\":\"0\",\"SYSLOG_IDENTIFIER\":\"kernel\",\"__REALTIME_TIMESTAMP\":\"1798538407000000\",\"MESSAGE\":\"x\"}"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for service, want := range map[string]int{"auth": 4, "sshd": 2, "sudo": 2} {
+		rule, err := Parse(fmt.Appendf(nil, "title: T\nid: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\nlevel: low\nlogsource: {product: linux, service: %s}\n"+
+			"detection: {s: {host.name: h}, condition: s}\n", service))
+		if err != nil {
+			t.Fatal(err)
+		}
+		matches, err := Test(t.Context(), cfg, rule, sample)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := 0
+		for _, m := range matches {
+			got += len(m.Evidence)
+		}
+		if got != want {
+			t.Errorf("service %s: %d events, want %d", service, got, want)
+		}
+	}
+}
