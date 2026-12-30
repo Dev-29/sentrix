@@ -335,10 +335,34 @@ func TestRejects(t *testing.T) {
 	}
 }
 
+// An agent that is refused comes back much later, and the places are taken again
+// by then. So it is better to wait for a moment.
+func TestWaitsForItsTurn(t *testing.T) {
+	ca := testenv.NewCA(t)
+	g := newGateway(t, ca, &fakeQueue{}, &fakeAgents{})
+	g.slots = make(chan struct{}, 1)
+	url := serve(t, ca, g) + "/v1/batches"
+	g.slots <- struct{}{} // another agent has the only place
+	answer := make(chan int, 1)
+	go func() {
+		status, _ := post(t, client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth), url, batch(t, "x"))
+		answer <- status
+	}()
+	testenv.Eventually(t, 5*time.Second, "the agent's request", func() bool {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		return g.batches["agent-7"] == 1 || len(answer) == 1
+	})
+	<-g.slots
+	if status := <-answer; status != http.StatusOK {
+		t.Errorf("status %d, want 200", status)
+	}
+}
+
 func TestRefusesWhenBusy(t *testing.T) {
 	ca := testenv.NewCA(t)
 	g := newGateway(t, ca, &fakeQueue{}, &fakeAgents{})
-	g.slots = make(chan struct{})
+	g.slots, g.patience = make(chan struct{}), 10*time.Millisecond
 	status, err := post(t, client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth), serve(t, ca, g)+"/v1/batches", batch(t, "x"))
 	if err != nil || status != http.StatusTooManyRequests {
 		t.Errorf("status %d, %v; want 429", status, err)

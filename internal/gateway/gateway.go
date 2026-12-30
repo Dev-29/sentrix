@@ -21,6 +21,7 @@ const (
 	// JetStream's limit of 50 open atomic batches per stream.
 	maxInFlight    = 32
 	maxPerAgent    = 4 // an agent sends one at a time, but an interrupted one can still be running
+	slotPatience   = 5 * time.Second
 	publishTimeout = 15 * time.Second
 	recordTimeout  = 5 * time.Second
 )
@@ -57,6 +58,7 @@ type Gateway struct {
 	log        *slog.Logger
 	revoked    revocations
 	slots      chan struct{}
+	patience   time.Duration // how long a batch waits for a slot
 	enrolments chan struct{}
 
 	mu      sync.Mutex
@@ -67,7 +69,7 @@ type Gateway struct {
 func New(pub Publisher, agents Agents, ca *pki.CA, log *slog.Logger) *Gateway {
 	return &Gateway{
 		pub: pub, agents: agents, ca: ca, log: log,
-		slots: make(chan struct{}, maxInFlight), enrolments: make(chan struct{}, maxEnrolments), batches: map[string]int{},
+		slots: make(chan struct{}, maxInFlight), enrolments: make(chan struct{}, maxEnrolments), batches: map[string]int{}, patience: slotPatience,
 	}
 }
 
@@ -169,6 +171,19 @@ func (g *Gateway) end(agentID string) {
 	}
 }
 
+// waitForSlot takes the next free slot. Agents get theirs in the order in which they
+// came. One that is refused comes back much later, when others have the slots again.
+func (g *Gateway) waitForSlot(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, g.patience)
+	defer cancel()
+	select {
+	case g.slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
 func (g *Gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string) {
 	if !g.begin(agentID) {
 		g.log.Warn("batch refused, the agent has too many in progress", "agent_id", agentID)
@@ -176,13 +191,11 @@ func (g *Gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string)
 		return
 	}
 	defer g.end(agentID)
-	select {
-	case g.slots <- struct{}{}:
-		defer func() { <-g.slots }()
-	default:
+	if !g.waitForSlot(r.Context()) {
 		g.reject(w, http.StatusTooManyRequests, "busy", "too many batches in progress")
 		return
 	}
+	defer func() { <-g.slots }()
 
 	if r.Header.Get("Content-Encoding") != "zstd" {
 		g.reject(w, http.StatusBadRequest, "malformed", "Content-Encoding must be zstd")
