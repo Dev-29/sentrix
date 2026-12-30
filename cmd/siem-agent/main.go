@@ -31,6 +31,11 @@ Commands:
 `
 
 func main() {
+	if code, ok := asService(func(ctx context.Context, messages io.Writer) int {
+		return run(ctx, os.Args[1:], strings.NewReader(""), messages, messages)
+	}); ok {
+		os.Exit(code)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
