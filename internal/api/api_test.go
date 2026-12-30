@@ -1,7 +1,10 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -10,6 +13,8 @@ import (
 	"testing/fstest"
 	"time"
 	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"sentrix/internal/schema"
 	"sentrix/internal/store/clickhouse"
@@ -179,6 +184,22 @@ func TestSearchRequests(t *testing.T) {
 			t.Errorf("%s is accepted", what)
 		} else if status, _, _ := describe(err); status != http.StatusBadRequest {
 			t.Errorf("%s: %d %v", what, status, err)
+		}
+	}
+}
+
+// Users learn from an error what they can do. The rest is only in the server's log.
+func TestErrorsHideDetails(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		errors.New(`connect to 10.0.0.5: password authentication failed for user "siem"`),
+		fmt.Errorf("find user: %w", &pgconn.PgError{Message: `relation "users" does not exist`, Detail: "SELECT password_hash FROM users"}),
+		fmt.Errorf("search: %w", context.DeadlineExceeded),
+	} {
+		w := httptest.NewRecorder()
+		writeError(w, err)
+		if w.Code < 500 || w.Body.String() != `{"error":"`+errInternal.text+`"}` && w.Body.String() != `{"error":"`+errTimeout.text+`"}` {
+			t.Errorf("%v: %d %s", err, w.Code, w.Body)
 		}
 	}
 }

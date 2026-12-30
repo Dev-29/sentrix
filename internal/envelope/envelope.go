@@ -44,6 +44,15 @@ type Received struct {
 	Envelope   Envelope   `json:"envelope"`
 }
 
+// Accept returns an envelope as the server stores it. It makes the ID depend on the
+// agent and on the content too. The database keeps only the newest of the events with
+// the same ID, so whoever controls an agent could otherwise replace stored events with
+// changed ones. An event that is only delivered again still gets the same ID.
+func Accept(agentID string, at time.Time, e Envelope) Received {
+	e.EventID = eventID([]byte(agentID), []byte(e.EventID), e.Raw)
+	return Received{AgentID: agentID, ReceivedAt: at, Envelope: e}
+}
+
 // wire is the JSON form. JSON strings can't hold arbitrary bytes, so a record
 // that isn't valid UTF-8 travels in raw_base64 instead of raw.
 type wire struct {

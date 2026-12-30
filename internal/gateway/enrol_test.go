@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 
 	"sentrix/internal/envelope"
 	"sentrix/internal/pki"
+	"sentrix/internal/store/postgres"
 	"sentrix/internal/testenv"
 )
 
@@ -118,6 +120,29 @@ func TestEnrol(t *testing.T) {
 		if status, _, _ := ask(t, c, url+path, envelope.CertificateRequest{CSR: csr(t)}); status != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", path, status)
 		}
+	}
+}
+
+// Strangers can reach the port for enrolment. The answer doesn't tell them why a token
+// is refused, and they can keep only a few places busy.
+func TestEnrolmentTellsStrangersNothing(t *testing.T) {
+	ca, agents := testenv.NewCA(t), &fakeAgents{}
+	g := newGateway(t, ca, &fakeQueue{}, agents)
+	url := enrolmentURL(t, ca, g) + "/v1/enrol"
+	c := httpClient(&tls.Config{RootCAs: ca.Pool()})
+	answers := map[string]bool{}
+	for _, agents.err = range []error{postgres.ErrTokenUnknown, postgres.ErrTokenUsed, postgres.ErrTokenExpired} {
+		status, _, message := ask(t, c, url, envelope.CertificateRequest{Token: "x", CSR: csr(t)})
+		answers[fmt.Sprint(status, message)] = true
+	}
+	if len(answers) != 1 {
+		t.Errorf("the answers differ: %v", answers)
+	}
+	for range maxEnrolments {
+		g.enrolments <- struct{}{}
+	}
+	if status, _, _ := ask(t, c, url, envelope.CertificateRequest{Token: "x", CSR: csr(t)}); status != http.StatusTooManyRequests {
+		t.Errorf("status %d with all places taken, want 429", status)
 	}
 }
 

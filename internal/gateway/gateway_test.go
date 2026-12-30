@@ -196,6 +196,84 @@ func TestForgedAgentIDHasNoEffect(t *testing.T) {
 	}
 }
 
+// An agent chooses its event IDs, and the database keeps only the newest of the events
+// with the same ID. An intruder with the agent's key must not be able to use that to
+// replace what is stored, whether from the same agent or from another one.
+func TestStoredEventsCannotBeReplaced(t *testing.T) {
+	ca, q := testenv.NewCA(t), &fakeQueue{}
+	url := start(t, ca, q)
+	sentID := strings.Repeat("ab", 32)
+	send := func(agent, raw string) (storedID string) {
+		t.Helper()
+		body, err := envelope.EncodeBatch([]envelope.Envelope{{
+			EventID: sentID, SourceType: "linux.auth", SourceID: "/f", HostName: "h", Timezone: "UTC",
+			CollectedAt: time.Now(), Raw: []byte(raw),
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status, err := post(t, client(t, ca, ca, agent, x509.ExtKeyUsageClientAuth), url, body); err != nil || status != http.StatusOK {
+			t.Fatalf("status %d, %v", status, err)
+		}
+		return q.stored[len(q.stored)-1].Envelope.EventID
+	}
+	original := send("agent-7", "Accepted password for root from 203.0.113.9")
+	if again := send("agent-7", "Accepted password for root from 203.0.113.9"); again != original {
+		t.Errorf("a repeated event got another ID: %s, %s", original, again)
+	}
+	if changed := send("agent-7", "Accepted password for root from 10.0.0.5"); changed == original {
+		t.Error("a changed line replaces the original")
+	}
+	if other := send("agent-8", "Accepted password for root from 203.0.113.9"); other == original {
+		t.Error("an event of another agent replaces the original")
+	}
+	sentID = strings.Repeat("cd", 32)
+	if twin := send("agent-7", "Accepted password for root from 203.0.113.9"); twin == original {
+		t.Error("of two equal lines, only one is kept")
+	}
+}
+
+// One agent that sends many batches slowly must not keep the others out.
+func TestOneAgentCannotBlockTheOthers(t *testing.T) {
+	ca, q := testenv.NewCA(t), &fakeQueue{}
+	url := start(t, ca, q)
+	greedy := client(t, ca, ca, "agent-7", x509.ExtKeyUsageClientAuth)
+	for range maxPerAgent + 1 { // one after the other is fine
+		if status, err := post(t, greedy, url, batch(t, "x")); err != nil || status != http.StatusOK {
+			t.Fatalf("status %d, %v", status, err)
+		}
+	}
+	refused := make(chan int, 2*maxInFlight)
+	for range 2 * maxInFlight {
+		body, end := io.Pipe() // never sends anything
+		t.Cleanup(func() { end.Close() })
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Encoding", "zstd")
+		go func() {
+			if resp, err := greedy.Do(req); err == nil {
+				resp.Body.Close()
+				refused <- resp.StatusCode
+			}
+		}()
+	}
+	for range 2*maxInFlight - maxPerAgent {
+		select {
+		case status := <-refused:
+			if status != http.StatusTooManyRequests {
+				t.Fatalf("status %d, want 429", status)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("one agent has more batches in progress than it may")
+		}
+	}
+	if status, err := post(t, client(t, ca, ca, "agent-8", x509.ExtKeyUsageClientAuth), url, batch(t, "x")); err != nil || status != http.StatusOK {
+		t.Errorf("another agent: status %d, %v", status, err)
+	}
+}
+
 func TestRefusesClientsWithoutAValidCertificate(t *testing.T) {
 	ca, other, q := testenv.NewCA(t), testenv.NewCA(t), &fakeQueue{}
 	url := start(t, ca, q)

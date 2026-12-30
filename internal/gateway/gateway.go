@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -19,6 +20,7 @@ const (
 	// maxInFlight bounds memory: each request may hold 16 MB. It stays below
 	// JetStream's limit of 50 open atomic batches per stream.
 	maxInFlight    = 32
+	maxPerAgent    = 4 // an agent sends one at a time, but an interrupted one can still be running
 	publishTimeout = 15 * time.Second
 	recordTimeout  = 5 * time.Second
 )
@@ -56,13 +58,16 @@ type Gateway struct {
 	revoked    revocations
 	slots      chan struct{}
 	enrolments chan struct{}
+
+	mu      sync.Mutex
+	batches map[string]int // in progress, by agent
 }
 
 // New returns a gateway. Call LoadRevocations before running a server from it.
 func New(pub Publisher, agents Agents, ca *pki.CA, log *slog.Logger) *Gateway {
 	return &Gateway{
 		pub: pub, agents: agents, ca: ca, log: log,
-		slots: make(chan struct{}, maxInFlight), enrolments: make(chan struct{}, maxEnrolments),
+		slots: make(chan struct{}, maxInFlight), enrolments: make(chan struct{}, maxEnrolments), batches: map[string]int{},
 	}
 }
 
@@ -145,7 +150,32 @@ func (g *Gateway) heartbeat(w http.ResponseWriter, r *http.Request, agentID stri
 	w.WriteHeader(http.StatusOK)
 }
 
+// begin reserves one of the batches that an agent may have in progress.
+func (g *Gateway) begin(agentID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.batches[agentID] >= maxPerAgent {
+		return false
+	}
+	g.batches[agentID]++
+	return true
+}
+
+func (g *Gateway) end(agentID string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.batches[agentID]--; g.batches[agentID] == 0 {
+		delete(g.batches, agentID)
+	}
+}
+
 func (g *Gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string) {
+	if !g.begin(agentID) {
+		g.log.Warn("batch refused, the agent has too many in progress", "agent_id", agentID)
+		g.reject(w, http.StatusTooManyRequests, "agent_busy", "this agent has too many batches in progress")
+		return
+	}
+	defer g.end(agentID)
 	select {
 	case g.slots <- struct{}{}:
 		defer func() { <-g.slots }()
@@ -178,7 +208,7 @@ func (g *Gateway) ingest(w http.ResponseWriter, r *http.Request, agentID string)
 	now := time.Now().UTC()
 	received := make([]envelope.Received, len(events))
 	for i, e := range events {
-		received[i] = envelope.Received{AgentID: agentID, ReceivedAt: now, Envelope: e}
+		received[i] = envelope.Accept(agentID, now, e)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), publishTimeout)
 	defer cancel()

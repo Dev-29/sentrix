@@ -246,3 +246,39 @@ func TestDamagedIdentityIsNotReplaced(t *testing.T) {
 		t.Error("enrolment would replace it")
 	}
 }
+
+// An enrolled agent sends logs only to a server with a certificate from its own CA.
+func TestLogsAreSentOnlyToTheRightServer(t *testing.T) {
+	ca, attacker := testenv.NewCA(t), testenv.NewCA(t)
+	agent := issue(t, ca, "agent-7", time.Now())
+	for name, tc := range map[string]struct {
+		certificate tls.Certificate
+		host        string
+		right       bool
+	}{
+		"the gateway":                     {chain(t, ca, x509.ExtKeyUsageServerAuth), "127.0.0.1", true},
+		"an attacker's server":            {chain(t, attacker, x509.ExtKeyUsageServerAuth), "127.0.0.1", false},
+		"an attacker showing the real CA": {chain(t, attacker, x509.ExtKeyUsageServerAuth, ca), "127.0.0.1", false},
+		"a stolen agent certificate":      {chain(t, ca, x509.ExtKeyUsageClientAuth), "127.0.0.1", false},
+		"the gateway at another address":  {chain(t, ca, x509.ExtKeyUsageServerAuth), "127.0.0.2", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := startOn(t, tc.host, ca, tc.certificate)
+			client := &http.Client{Transport: &http.Transport{TLSClientConfig: agent.TLS()}, Timeout: 5 * time.Second}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, s.url+"/v1/batches", strings.NewReader("logs"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := client.Do(req)
+			if err == nil {
+				resp.Body.Close()
+			}
+			if reached := s.requests.Load() == 1; reached != tc.right || (err == nil) != tc.right {
+				t.Errorf("the server got %d requests, %v", s.requests.Load(), err)
+			}
+			if s.connections.Load() == 0 {
+				t.Error("the server was never reached, so this proves nothing")
+			}
+		})
+	}
+}
