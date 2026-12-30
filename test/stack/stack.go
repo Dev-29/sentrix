@@ -1,4 +1,4 @@
-//go:build e2e || chaos
+//go:build e2e || chaos || load
 
 // Package stack runs the real binaries against their own throwaway copy of the
 // Compose environment, with its own ports, credentials and certificates. It

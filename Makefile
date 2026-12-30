@@ -116,6 +116,11 @@ vuln: ## Check dependencies for known vulnerabilities
 e2e: build ## Run the end-to-end tests on their own throwaway stack
 	go test -count=1 -tags e2e -v ./test/e2e
 
+.PHONY: load
+# /tmp is often in memory. Logs and buffers belong on a disk, as on a real host.
+load: build ## Run 50 agents at 5,000 lines per second together for 10 minutes (LOAD_AGENTS, LOAD_RATE, LOAD_DURATION)
+	TMPDIR=/var/tmp go test -count=1 -tags load -timeout 60m -v ./test/loggen
+
 .PHONY: test-install
 test-install: release ## Follow the installation in docs/OPERATIONS.md on a fresh Debian machine under KVM
 	test/install/docs.sh

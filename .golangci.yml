@@ -1,6 +1,6 @@
 version: "2"
 run:
-  build-tags: [integration, e2e, chaos]
+  build-tags: [integration, e2e, chaos, load]
 linters:
   default: standard
   enable:
