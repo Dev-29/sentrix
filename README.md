@@ -671,3 +671,8 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - Most rules from the public Sigma collection need changes first: see [docs/RULES.md](docs/RULES.md).
 - Threat indicators can only be IP addresses and networks. Events that were stored before an import aren't
   checked again.
+
+## License
+
+Sentrix is under the [MIT License](LICENSE). The attacks in `test/atomic` come from Atomic Red Team and have
+[a license of their own](test/atomic/LICENSE), also MIT.

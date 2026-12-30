@@ -79,7 +79,7 @@ RELEASE := dist/sentrix-$(VERSION).tar.gz
 release: build-all ## Pack the programs, scripts, rules and docs into dist/sentrix-VERSION.tar.gz
 	tar --sort=name --owner=0 --group=0 --numeric-owner \
 	  --transform 's,^dist/[a-z0-9-]*/,bin/,;s,^,sentrix-$(VERSION)/,' -czf $(RELEASE) \
-	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe README.md $$(git ls-files deploy docs rules)
+	  dist/linux-amd64/siem dist/linux-amd64/siem-agent dist/windows-amd64/siem-agent.exe README.md LICENSE $$(git ls-files deploy docs rules)
 	cd dist && sha256sum $(notdir $(RELEASE)) | tee $(notdir $(RELEASE)).sha256
 
 FUZZ_TIME ?= 60s
