@@ -1,8 +1,8 @@
 # Sentrix SIEM
 
 A self-hosted SIEM for a single node and up to 50 agents. It is being built in phases, described in
-[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, syslog.** An agent
-enrols with a single-use token, follows log files through rotation, buffers them on disk and sends them
+[docs/SPEC.md](docs/SPEC.md). **Status: Phase 8, syslog and journald.** An agent
+enrols with a single-use token, follows log files through rotation and the journal of systemd, buffers them on disk and sends them
 over mTLS to the server, which parses and enriches the lines, stores everything searchably, raises
 alerts with detection rules and sends them to Slack or a webhook. Other devices can send syslog. You search and handle alerts in the browser or on the command line.
 
@@ -243,6 +243,8 @@ The `source_type` of an agent's input chooses the parser:
 | `nginx.access` | nginx's `combined` format, the common format, and `combined` followed by `"$http_x_forwarded_for"` |
 | `json` | one JSON object per line |
 | `syslog` | the header of any syslog message, from the network or from a file such as `/var/log/syslog`: time, program, process ID, facility, severity and the structured data of RFC 5424 |
+
+| `journald` | entries of systemd's journal, see [Read the journal of systemd](#read-the-journal-of-systemd): time, program, process, unit, user ID, facility and severity, and the messages that `linux.auth` knows |
 
 Each event has a `parse_status`. The metric `processor_events_total` counts them:
 
@@ -503,6 +505,26 @@ directories. `journalctl -u siem-agent` shows its messages.
 hosts you need one from the same CA that names the server, and `gateway.addr` and `gateway.enrolment_addr`
 must listen on an address they can reach.
 
+### Read the journal of systemd
+
+Some distributions have no `auth.log` any more, and services often log only to the journal. This input reads all of it:
+
+```json
+"inputs": [{"type": "journald"}]
+```
+
+It takes no other setting, and it works with the installation above.
+
+- **Don't collect the same messages twice.** On Debian and Ubuntu with rsyslog, `/var/log/auth.log` has a copy of what is in the journal.
+  With both inputs, each failed login counts double for the rules.
+- **Faked logins.** journald notes which program and user wrote an entry. The SIEM takes an entry as a login, `sudo` or `su` only if that fits.
+  Otherwise the event has the status `partial`, with the user's ID in `journald.uid` and the program in `process.executable`. In
+  `auth.log`, any local user can write such lines with `logger`. A skilled local user may still find a way to deceive journald.
+- **First start.** The agent reads the last 24 hours.
+- **Order of the fields.** `raw` is the entry as `journalctl -o json --all` prints it, but with the shortest fields first. journalctl changes
+  their order from run to run. If an entry is over 256 KB, its longest fields are cut, and the event is flagged.
+- **Other distributions.** If the agent logs that it lacks a permission, add its user to the group `systemd-journal`.
+
 ## How the agent avoids losing logs
 
 - **Disk buffer.** Events are saved in `agent.db` in the `state_dir` together with the position in the
@@ -516,18 +538,22 @@ must listen on an address they can reach.
   `auth-20261228.log`.
 - **First start.** The agent reads the current file from its beginning, and skips files that were
   rotated before.
+- **The journal.** The position is journald's name for the last entry, its cursor. journald numbers its entries, so the agent notices if some
+  were deleted before it could read them.
 - **Heartbeat.** Every 30 seconds each agent reports its version, buffer usage and last event time to
   the `agents` table in PostgreSQL.
 
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
-one event ID. It does so 5 times, 3 at once, and takes about 3 minutes. At the same time it kills NATS and ClickHouse while a device sends
+one event ID. It does the same with a real journald, whose files it rotates and which it restarts. Each happens 5 times, 3 at once, which
+takes about 6 minutes together. At the same time it kills NATS and ClickHouse while a device sends
 syslog over TCP, and stops ClickHouse or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. Another test kills an agent
 while Slack is down, and checks that the health alert comes within 2 minutes and is sent later. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
 `CHAOS_SEED` and `CHAOS_LINES` change that.
 
 Watch these agent metrics: `agent_buffer_bytes`, `agent_file_gaps_total` (a log file disappeared or was
-truncated before the agent is known to have read all of it), `agent_events_truncated_total` and
+truncated before the agent is known to have read all of it), `agent_journal_gaps_total` (entries of the journal were deleted
+before the agent had read them, or couldn't be read), `agent_events_truncated_total` and
 `agent_events_quarantined_total`.
 
 ## Known limits
@@ -537,6 +563,11 @@ truncated before the agent is known to have read all of it), `agent_events_trunc
 - A rotated file that is compressed, deleted or moved to another directory before the agent has read it
   is lost. The agent counts a gap if it knew the file. It can't know about one that was created and
   removed while it was stopped.
+- journald has limits of its own. If a service writes very much, by default from 10,000 entries in 30 seconds on, it drops the rest and says so in
+  the journal (`RateLimitBurst=`). Units with `LogNamespace=` have a journal of their own, which the agent doesn't read.
+- In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
+  stay `partial`, and rules about them find nothing.
+- Reading the journal was tested with systemd 257 on Debian 13 only.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There

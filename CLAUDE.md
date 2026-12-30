@@ -42,7 +42,7 @@ make fuzz              # fuzz every parser for 60 seconds, all at once (FUZZ_TIM
 make lint              # golangci-lint, TypeScript and oxlint
 make vuln              # govulncheck and npm audit
 make e2e               # real binaries on their own throwaway stack, and the interface in Chromium
-make chaos             # 5 runs with random faults, 3 at once, about 3 minutes (CHAOS_RUNS=1 for one)
+make chaos             # 5 runs with random faults for files and 5 for journald, 3 at once, about 6 minutes (CHAOS_RUNS=1 for one)
 ```
 
 ## Conventions

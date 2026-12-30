@@ -37,4 +37,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Ask syslog senders for a client certificate, as RFC 5425 describes.
 - Give each syslog sender its own share of the memory, so that a noisy one can't cause drops for others.
 - Raise a health alert when syslog messages are dropped.
+- Choose which units or priorities of the journal the agent reads, and read journal namespaces.
+- Notice in the detector if a file and the journal deliver the same message.
+- Parse other messages in the journal, such as those of `systemd-logind`, `unix_chkpwd` and the kernel.
 - Parse the messages of common firewalls and switches, such as Cisco ASA and IOS with their own time formats.
