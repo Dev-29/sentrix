@@ -182,7 +182,7 @@ attacks from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team), 
 | Change `journald.conf` with `sudo` (T1685) | the rule knows commands that stop logging, not changes to its settings |
 | Stop the service cron with `sudo` (T1489) | no rule, because administrators do that every day |
 | Guess the password of `sudo` (T1110.001) | no rule counts the failures of `sudo`. The one for `su` doesn't fit |
-| Guess passwords over SSH (T1110.004) | **OpenSSH ended it after 6 failures.** Since version 9.8 it drops the connections of such an address for a while, so the 50 failures of "SSH brute force" are only reached on hosts with an older version or without `PerSourcePenalties` |
+| Guess passwords over SSH (T1110.004) | **OpenSSH ended it after 6 to 8 failures.** Since version 9.8 it drops the connections of such an address for a while, so the 50 failures of "SSH brute force" are only reached on hosts with an older version or without `PerSourcePenalties` |
 | Create an account, or reactivate a locked one, as root without `sudo` (T1136.001, T1078.003) | `useradd` and `usermod` say so in the log, but the SIEM doesn't parse them yet |
 | Install a service (T1543.002) | systemd logs only its name when it starts |
 
