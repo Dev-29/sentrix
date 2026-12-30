@@ -1,0 +1,339 @@
+# Sentrix, step by step
+
+This guide takes you from an empty server to your first real alert, and then through daily use. Do the steps in order. Each one ends with
+a check, so you notice at once if something is wrong.
+
+1. [What you need](#1-what-you-need)
+2. [Build the release](#2-build-the-release)
+3. [Install the server](#3-install-the-server)
+4. [Log in](#4-log-in)
+5. [Install an agent on each host](#5-install-an-agent-on-each-host)
+6. [Raise your first alert](#6-raise-your-first-alert)
+7. [Daily use](#7-daily-use)
+8. [Collect more](#8-collect-more)
+9. [Get alerts in Slack](#9-get-alerts-in-slack)
+10. [Back up and upgrade](#10-back-up-and-upgrade)
+11. [Remove it](#11-remove-it)
+12. [If something doesn't work](#12-if-something-doesnt-work)
+
+**How it works:** an *agent* on each host reads its logs and sends them, encrypted, to the *server*. The server stores them, compares them with
+*rules*, and raises an *alert* if one fits. You work with it in the browser.
+
+If you only want to try it on one computer or change the code, use the [quick start](../README.md#quick-start) instead.
+
+## 1. What you need
+
+| | |
+|---|---|
+| A server | Debian 13 on x86-64, with 4 GB of memory or more, and root rights with `sudo`. Other Linux systems with systemd and Docker should work, but weren't tested |
+| Disk | 20 GB is enough to start. [Plan the size](OPERATIONS.md#plan-the-size) shows how much your logs need. Use an SSD |
+| Hosts to watch | Linux with systemd, on x86-64. The agent for Windows [hasn't run on a real Windows yet](../README.md#install-the-agent-on-a-windows-host) |
+| Your phone | an authenticator app, such as Google Authenticator or Aegis. Admins have to use one |
+
+The commands use these two values. **Replace them with your own everywhere:**
+
+| In this guide | Your value |
+|---|---|
+| `siem.example` | the name by which the other hosts reach the server |
+| `192.0.2.10` | its IP address |
+
+If your server has no name in the DNS, add this line to `/etc/hosts` on each host: `192.0.2.10 siem.example`
+
+## 2. Build the release
+
+You can do this on the server or on any other Debian computer. First install the tools. Debian's own Go and Node.js are too old:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git make curl ca-certificates xz-utils
+cd /tmp
+curl -fsSLO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+curl -fsSLO https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz
+sha256sum --check <<'SUMS'
+174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  go1.27.5.linux-amd64.tar.gz
+e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17  node-v24.24.0-linux-x64.tar.xz
+SUMS
+sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
+sudo tar -C /usr/local --strip-components=1 -xJf node-v24.24.0-linux-x64.tar.xz
+export PATH="$PATH:/usr/local/go/bin"
+```
+
+**Check:** `sha256sum` prints `OK` twice. If it doesn't, stop: the download is damaged or was changed.
+
+Then get the code and build it:
+
+```sh
+cd ~
+git clone https://github.com/Dev-29/sentrix.git
+cd sentrix
+make release
+ls dist/sentrix-*.tar.gz
+```
+
+**Check:** the last command shows one file, such as `dist/sentrix-v1.1.0.tar.gz`. It has everything that the server and the agents need. If you built
+it on another computer, copy it to your home directory on the server:
+
+```
+scp dist/sentrix-*.tar.gz you@siem.example:
+```
+
+If you built it on the server itself, use this instead:
+
+```sh
+cp ~/sentrix/dist/sentrix-*.tar.gz ~
+```
+
+## 3. Install the server
+
+On the server, with your own name and address in the last line:
+
+```sh
+cd ~
+sudo apt-get update
+sudo apt-get install -y docker.io docker-compose openssl
+tar -xzf sentrix-*.tar.gz
+cd sentrix-*/
+sudo deploy/install-server.sh siem.example 192.0.2.10
+```
+
+This creates random passwords and certificates, starts the databases, and installs the server as the service `siem`.
+
+**Check:** it ends with `siem ... is running`.
+
+Import the detection rules and create your user. Use your own name instead of `alice`:
+
+```sh
+sudo siem-admin rule import rules
+sudo siem-admin user create alice --role admin
+```
+
+**Check:** the first command says `imported 13 rules`. The second one prints a password. Copy it now, because it isn't shown again.
+
+If the server has a firewall, open the ports 8443 and 8444 for the hosts that you want to watch, and nothing else. For example with `ufw`:
+
+```
+sudo ufw allow from 192.0.2.0/24 to any port 8443,8444 proto tcp
+```
+
+## 4. Log in
+
+At first, the web interface can only be reached on the server itself. Open a tunnel **from your own computer**, and leave it open:
+
+```
+ssh -L 8445:127.0.0.1:8445 you@siem.example
+```
+
+1. Open <https://127.0.0.1:8445> in your browser. It warns you, because it doesn't know the certificate that the server made for itself. Through this tunnel you can accept it.
+2. Log in as `alice` with the password from step 3.
+3. Choose your own password, with at least 15 characters. A few random words are easy to remember.
+4. Scan the QR code with your authenticator app, and type the code that it shows.
+
+**Check:** you see the page "Alerts", which is still empty.
+
+To use it without a tunnel and a warning, see [Open the web interface to your network](OPERATIONS.md#open-the-web-interface-to-your-network).
+
+## 5. Install an agent on each host
+
+**On the server,** create a token. It works once and for 15 minutes, so you need a new one for each host:
+
+```sh
+sudo siem-admin token create
+```
+
+It prints a `Token` and a `CA fingerprint`. The button "Create token" on the page "Agents" does the same.
+
+**On the host that you want to watch,** copy the release there as in step 2 and unpack it. You need only the agent from it:
+
+```sh
+cd ~
+tar -xzf sentrix-*.tar.gz
+cd sentrix-*/
+```
+
+Write the agent's settings. This one reads the journal of systemd, which has the logins, `sudo` and the messages of all services:
+
+```sh
+cat > agent.json <<'JSON'
+{
+  "server_url": "https://siem.example:8443",
+  "state_dir": "/var/lib/siem-agent",
+  "inputs": [{"type": "journald"}]
+}
+JSON
+```
+
+Install it. It runs as a user of its own, without root rights:
+
+```sh
+sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin --groups adm siem-agent
+sudo install -d -m 0700 -o siem-agent -g siem-agent /var/lib/siem-agent
+sudo install -D -m 0755 bin/siem-agent /usr/local/bin/siem-agent
+sudo install -D -m 0644 agent.json /etc/siem-agent/agent.json
+sudo install -D -m 0644 deploy/siem-agent.service /etc/systemd/system/siem-agent.service
+sudo systemctl daemon-reload
+```
+
+Enrol it with the fingerprint from the server, and paste the token when you are asked for it:
+
+```sh
+sudo -u siem-agent siem-agent enroll --config /etc/siem-agent/agent.json --server https://siem.example:8444 --ca-fingerprint sha256:...
+```
+
+**Check:** it says `enrolled as` and a long ID. Now start it:
+
+```sh
+sudo systemctl enable --now siem-agent
+```
+
+**Check:** the host is on the page "Agents" within half a minute.
+
+## 6. Raise your first alert
+
+Do something on that host that an attacker would do: read the file with the password hashes. The output is thrown away, so nothing is shown or changed:
+
+```sh
+sudo cat /etc/shadow > /dev/null
+```
+
+**Check:** after a minute or two, the page "Alerts" has "Password hashes read with sudo". You see it on the server too:
+
+```sh
+sudo siem-admin alert list
+```
+
+There is probably a second alert, "Account or access changed with sudo". It is real as well: in step 5 you created the user `siem-agent` with `sudo`.
+
+**You are done with the setup.** Repeat step 5 for each host.
+
+## 7. Daily use
+
+### Work on an alert
+
+1. Open "Alerts". Sort by "highest risk first" if there are many.
+2. Click on an alert. You see why it was raised, and each event behind it.
+3. Click on an address, a user or a host to see everything else it did in the last 30 days.
+4. Click on "Start to investigate", so that others know someone is on it. Write down what you find with "Add note".
+5. Close it with one of three reasons: a real attack, a false alarm, or real but harmless.
+
+An attack that goes on is added to its open alert. You don't get a new one for each event.
+
+### Search
+
+On the page "Search", choose a time range and add filters. All times are in UTC. Some useful ones:
+
+| To find | Filter |
+|---|---|
+| failed logins | `event.category` must be `authentication`, and `event.outcome` must be `failure` |
+| everything from one address | `source.ip` must be the address |
+| commands run with `sudo` | `event.action` must be `sudo_command` |
+| everything from one host | `host.name` must be its name |
+
+"Export as CSV" saves the result. On the server, the same works without a browser:
+
+```sh
+sudo siem-admin search --last 24h --field event.action=sudo_command
+```
+
+### Stop alerts that you expect
+
+If a rule is right, but one case is normal for you, such as a backup that reads `/etc/shadow` each night, don't turn the rule off. Open it on the page "Rules" and
+use "Add suppression" to describe only that case. A suppression ends by itself, so that somebody checks it again.
+
+### Let others in
+
+On the page "Users", "Add user" creates one and shows the first password:
+
+| Role | May |
+|---|---|
+| viewer | read and search |
+| analyst | also work on alerts and add suppressions |
+| admin | also change rules, agents and users |
+
+### Look after the SIEM itself
+
+The page "Health" shows agents that stopped, logs that went quiet, and anything that waits. The most important of these raise alerts by themselves.
+If the whole server is down it can't tell you, so [watch it from another system](OPERATIONS.md#watch-the-siem) too.
+
+### Write your own rules
+
+[RULES.md](RULES.md) explains the format, how to test a rule before you use it, and what the included rules don't find.
+
+## 8. Collect more
+
+**Log files.** Add them to `inputs` in `/etc/siem-agent/agent.json` on the host, for example for nginx:
+
+```json
+"inputs": [
+  {"type": "journald"},
+  {"path": "/var/log/nginx/access.log", "source_type": "nginx.access", "timezone": "UTC"}
+]
+```
+
+`timezone` is the zone in which the log writes its times, such as `Europe/Berlin`. Then restart the agent:
+
+```sh
+sudo systemctl restart siem-agent
+```
+
+[Log formats](../README.md#log-formats) lists all that it understands. Don't read `/var/log/auth.log` next to the journal: it has the same logins again, and they would count twice.
+
+**Firewalls, switches and other devices** can send [syslog](../README.md#receive-syslog).
+
+## 9. Get alerts in Slack
+
+1. In Slack, create an [incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks) for a channel.
+2. On the server, open the settings with `sudo nano /etc/siem/siem.env`, and add its address as a new line:
+
+   ```
+   SIEM_NOTIFY_SLACK_URL=https://hooks.slack.com/services/...
+   ```
+
+3. Restart the server with `sudo systemctl restart siem`.
+
+Each new alert is now sent once. Keep the address secret: whoever has it can write to your channel. Other programs can get a [webhook](../README.md#notifications).
+
+## 10. Back up and upgrade
+
+**Back up** while the server runs:
+
+```sh
+sudo /usr/local/lib/siem/backup.sh /var/backups/siem
+```
+
+The backup holds everything, also all keys and passwords, and it isn't encrypted. [OPERATIONS.md](OPERATIONS.md#back-up) shows how to do it every night, how to encrypt it, and how to restore it.
+
+**Upgrade** in this order:
+
+1. Make a backup.
+2. Get the new code with `git pull` in the directory `sentrix`, build it again as in step 2, and copy the new file to the server.
+3. Unpack it there, and run `sudo deploy/install-server.sh` in the new directory, this time without a name. Your data and settings stay.
+4. Run `sudo siem-admin rule import rules` there to get new rules. This replaces the included rules that you have edited, but not your own.
+5. On each host, replace the agent: `sudo install -m 0755 bin/siem-agent /usr/local/bin/siem-agent` and `sudo systemctl restart siem-agent`. There is no hurry, because older agents work with a newer server.
+
+## 11. Remove it
+
+**An agent:** revoke it on the page "Agents" first, or you get an alert that it stopped. Then on the host:
+
+```sh
+sudo systemctl disable --now siem-agent
+sudo rm -r /etc/siem-agent /var/lib/siem-agent /usr/local/bin/siem-agent /etc/systemd/system/siem-agent.service
+sudo systemctl daemon-reload
+sudo userdel siem-agent
+```
+
+**The server,** with all its events, alerts and keys: see [Remove the server](OPERATIONS.md#remove-the-server). This can't be undone.
+
+## 12. If something doesn't work
+
+| What you see | What to do |
+|---|---|
+| `install-server.sh` stops | the last line says why. `sudo journalctl -u siem` shows more |
+| `enroll` can't connect | does the name lead to the server? Try `getent hosts siem.example`. Is port 8444 open in the firewall? |
+| `enroll` says `status 403` | the token was used already or is older than 15 minutes. Create a new one |
+| The agent runs, but its host isn't on the page "Agents" | `sudo journalctl -u siem-agent` on the host says why. Often port 8443 is closed |
+| `certificate is valid for ..., not ...` | the agent uses a name that you didn't give to `install-server.sh`. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
+| No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 13 rules and more? Does the search find `event.action` = `sudo_command`? |
+| The code from the app is refused | the clocks of the phone and the server must agree within 30 seconds |
+| You lost your password or phone | `sudo siem-admin user reset alice` prints a new password |
+
+More is in [Troubleshooting](OPERATIONS.md#troubleshooting).

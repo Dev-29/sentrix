@@ -8,6 +8,7 @@ alerts with detection rules and sends them to Slack or a webhook. Other devices 
 
 | Read | for |
 |---|---|
+| **[docs/GUIDE.md](docs/GUIDE.md)** | **setting everything up step by step, and using it. Start here** |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | installing the server on a host, backups, upgrades, certificates, the archive and troubleshooting |
 | [docs/RULES.md](docs/RULES.md) | writing detection rules, and what the starter rules find |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | how the SIEM protects itself, and which risks remain |
