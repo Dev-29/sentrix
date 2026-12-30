@@ -20,6 +20,7 @@ var bySourceType = map[string]parser{
 	"nginx.access": nginxAccess,
 	"json":         jsonLine,
 	"syslog":       syslogRecord,
+	"journald":     journaldEntry,
 }
 
 var (

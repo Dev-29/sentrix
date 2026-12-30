@@ -26,7 +26,9 @@ const samples = "../../../test/testdata/parsers"
 // Ubuntu 18.04 (OpenSSH 7.6, su from shadow). nginx was 1.30. The lines in
 // json.log were written by hand in the formats of common loggers. The first seven
 // lines in syslog.log were sent by logger, Python and rsyslog, five others are
-// examples from RFC 3164 and RFC 5424, and the rest were written by hand.
+// examples from RFC 3164 and RFC 5424, and the rest were written by hand. In
+// journald.log the entries with a cursor are from systemd 257 on Debian 13, where
+// logger and a copy of it called sudo wrote the forged ones.
 var golden = []struct{ file, sourceType, timezone string }{
 	{"sshd", "linux.auth", "UTC"},
 	{"sudo", "linux.auth", "UTC"},
@@ -34,6 +36,7 @@ var golden = []struct{ file, sourceType, timezone string }{
 	{"nginx_access", "nginx.access", "UTC"},
 	{"json", "json", "Asia/Dubai"},
 	{"syslog", "syslog", "UTC"},
+	{"journald", "journald", "UTC"},
 }
 
 func TestGolden(t *testing.T) {

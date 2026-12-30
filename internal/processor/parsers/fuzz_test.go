@@ -15,6 +15,8 @@ func FuzzSu(f *testing.F)    { fuzzMessage(f, "su") }
 func FuzzNginx(f *testing.F) { fuzzLine(f, "nginx_access", "nginx.access") }
 func FuzzJSON(f *testing.F)  { fuzzLine(f, "json", "json") }
 
+func FuzzJournald(f *testing.F) { fuzzLine(f, "journald", "journald") }
+
 // FuzzSyslog gives each parser what stands behind a syslog header. Both the header and
 // the message can have attributes.
 func FuzzSyslog(f *testing.F) {
