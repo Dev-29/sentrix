@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,6 +99,8 @@ func (n sysmonNode) fits(t *testing.T, ev schema.Event) bool {
 	switch n.Condition {
 	case "is":
 		return value == text
+	case "is any":
+		return slices.Contains(strings.Split(text, ";"), value)
 	case "begin with":
 		return strings.HasPrefix(value, text)
 	case "end with":
@@ -123,18 +126,15 @@ func (n sysmonNode) fits(t *testing.T, ev schema.Event) bool {
 	return false
 }
 
+func fitsOne(t *testing.T, lines []sysmonNode, ev schema.Event) bool {
+	t.Helper()
+	return slices.ContainsFunc(lines, func(n sysmonNode) bool { return n.fits(t, ev) })
+}
+
 // A rule is blind if the settings for Sysmon leave out what it looks for. Nobody would
 // notice, so this checks each event of Sysmon in the samples that raise an alert.
 func TestSysmonRecordsWhatRulesNeed(t *testing.T) {
 	filters := sysmonFilters(t)
-	fitsOne := func(lines []sysmonNode, ev schema.Event) bool {
-		for _, n := range lines {
-			if n.fits(t, ev) {
-				return true
-			}
-		}
-		return false
-	}
 	files, err := filepath.Glob("../../test/testdata/rules/*.match.ndjson")
 	if err != nil {
 		t.Fatal(err)
@@ -157,16 +157,61 @@ func TestSysmonRecordsWhatRulesNeed(t *testing.T) {
 			}
 			filter := filters[sysmonTags[id]]
 			included, some := filter["include"]
-			if filter == nil || some && !fitsOne(included, ev) || fitsOne(filter["exclude"], ev) {
+			if filter == nil || some && !fitsOne(t, included, ev) || fitsOne(t, filter["exclude"], ev) {
 				t.Errorf("%s: Sysmon doesn't record this event %s: %v", filepath.Base(path), id, ev.Attributes)
 			}
 			seen[sysmonTags[id]] = true
 		}
 	}
-	// Whatever is recorded has a rule, except DNS queries and connections, which are all recorded.
+	// Whatever is recorded has a rule, except DNS queries and connections, of which almost all are recorded.
 	for tag, filter := range filters {
 		if included, some := filter["include"]; (!some || len(included) > 0) && !seen[tag] {
 			t.Errorf("no sample of a rule has an event of the kind %s, which Sysmon records", tag)
+		}
+	}
+}
+
+// The search for devices in the network was most of the connections that Sysmon recorded on a real laptop.
+// Leaving it out must not give anyone a place to hide.
+func TestSysmonLeavesOutOnlyTheSearchForDevices(t *testing.T) {
+	const (
+		chrome     = `C:\Program Files\Google\Chrome\Application\chrome.exe`
+		edge       = `C:\Program Files (x86)\Microsoft\EdgeWebView\Application\159.0.0.1\msedgewebview2.exe`
+		service    = `C:\Windows\System32\svchost.exe`
+		powershell = `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`
+		download   = `C:\Users\alice\Downloads\svchost.exe`
+	)
+	exclude := sysmonFilters(t)["NetworkConnect"]["exclude"]
+	for _, c := range []struct {
+		name, image, address, port string
+		recorded                   bool
+	}{
+		{"asks all devices for a name", service, "224.0.0.252", "5355", false},
+		{"the same with IPv6", service, "ff02:0:0:0:0:0:1:3", "5355", false},
+		{"looks for devices", `C:\Windows\System32\dasHost.exe`, "239.255.255.250", "3702", false},
+		{"calls everyone in the network", `C:\Windows\System32\dasHost.exe`, "255.255.255.255", "22222", false},
+		{"a browser asks the router for a name", chrome, "192.168.1.1", "53", false},
+		{"a part of Edge does", edge, "10.0.0.1", "53", false},
+		{"Windows does, and names have an event of their own", `C:\Windows\system32\svchost.exe`, "192.168.1.1", "53", false},
+		{"Windows reads what a device can do", service, "192.168.1.1", "1900", false},
+		{"a device answers", service, "fe80:0:0:0:1c2b:3d4e:5f60:7182", "5353", false},
+
+		{"a browser opens a website", chrome, "203.0.113.9", "443", true},
+		{"a browser asks a server on the internet for a name", chrome, "203.0.113.53", "53", true},
+		{"Windows does", service, "203.0.113.53", "53", true},
+		{"PowerShell asks the router by itself", powershell, "192.168.1.1", "53", true},
+		{"a download does, with the name of a part of Windows", download, "192.168.1.1", "53", true},
+		{"a download talks to another computer", download, "192.168.1.20", "5353", true},
+		{"Windows opens a shared folder", service, "192.168.1.20", "445", true},
+		{"an address that only looks like one for everyone", download, "203.0.113.255", "443", true},
+		{"an address that only looks like the local network", service, "110.1.2.3", "53", true},
+		{"a port that only looks like one of them", service, "192.168.1.20", "53530", true},
+	} {
+		ev := schema.Event{Attributes: map[string]string{
+			"winlog.event_data.Image": c.image, "winlog.event_data.DestinationIp": c.address, "winlog.event_data.DestinationPort": c.port,
+		}}
+		if recorded := !fitsOne(t, exclude, ev); recorded != c.recorded {
+			t.Errorf("%s (%s to %s, port %s): recorded is %v, want %v", c.name, c.image, c.address, c.port, recorded, c.recorded)
 		}
 	}
 }

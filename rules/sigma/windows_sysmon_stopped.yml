@@ -20,7 +20,7 @@ detection:
     EventID: 16
   # deploy/sysmon.xml. A test checks that the number is right.
   ours:
-    ConfigurationFileHash|contains: 68E0CF5A3AEFA67B2C96CAF6F5ED23DCD2BC1A2575E244EF8156F69B3D711D4B
+    ConfigurationFileHash|contains: C863D9D26C4623F618863CF9D90B5FE0FFD979120EAFBBE128234B5A68D75868
   driver:
     EventID: 255
     ID: DriverCommunication

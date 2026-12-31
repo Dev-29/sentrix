@@ -30,12 +30,36 @@
     </RuleGroup>
 
     <!-- 3 and 22: connections and DNS queries of all programs, so also which websites people
-         visit. Without those inside the computer and those of the agent itself. -->
+         visit. Without those inside the computer and those of the agent itself.
+         Also without the search for printers, televisions and other devices, which was most
+         of the connections on a real laptop: packets to all devices of the local network at
+         once, which don't leave it, and what Windows and installed programs send to a device
+         there to ask for names (53, 5353) or what it can do (1900). Names that Windows looks
+         up are still recorded as DNS queries. -->
     <RuleGroup name="" groupRelation="or">
       <NetworkConnect onmatch="exclude">
         <Image condition="is">C:\Program Files\siem-agent\siem-agent.exe</Image>
         <DestinationIp condition="begin with">127.</DestinationIp>
         <DestinationIp condition="is">0:0:0:0:0:0:0:1</DestinationIp>
+        <DestinationIp condition="begin with">224.0.0.</DestinationIp>
+        <DestinationIp condition="is">239.255.255.250</DestinationIp>
+        <DestinationIp condition="is">255.255.255.255</DestinationIp>
+        <DestinationIp condition="begin with">ff02:</DestinationIp>
+        <Rule groupRelation="and">
+          <Image condition="contains any">C:\Program Files\;C:\Program Files (x86)\;C:\Windows\System32\svchost.exe;C:\Windows\System32\dasHost.exe</Image>
+          <DestinationIp condition="begin with">192.168.</DestinationIp>
+          <DestinationPort condition="is any">53;1900;5353</DestinationPort>
+        </Rule>
+        <Rule groupRelation="and">
+          <Image condition="contains any">C:\Program Files\;C:\Program Files (x86)\;C:\Windows\System32\svchost.exe;C:\Windows\System32\dasHost.exe</Image>
+          <DestinationIp condition="begin with">10.</DestinationIp>
+          <DestinationPort condition="is any">53;1900;5353</DestinationPort>
+        </Rule>
+        <Rule groupRelation="and">
+          <Image condition="contains any">C:\Program Files\;C:\Program Files (x86)\;C:\Windows\System32\svchost.exe;C:\Windows\System32\dasHost.exe</Image>
+          <DestinationIp condition="begin with">fe80:</DestinationIp>
+          <DestinationPort condition="is any">53;1900;5353</DestinationPort>
+        </Rule>
       </NetworkConnect>
     </RuleGroup>
     <RuleGroup name="" groupRelation="or">

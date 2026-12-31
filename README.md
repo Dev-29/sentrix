@@ -715,13 +715,23 @@ Copy `deploy/sysmon.xml` from the release to the host. Then run this in PowerShe
 ```powershell
 Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart
 sysmon -i sysmon.xml
-wevtutil set-log Microsoft-Windows-Sysmon/Operational /maxsize:134217728
+$log = Get-WinEvent -ListLog Microsoft-Windows-Sysmon/Operational
+$log.MaximumSizeInBytes = 128MB
+$log.SaveChanges()
 ```
 
-The agent finds the new log by itself within a minute. If Windows says that a restart is needed after the first command, restart before the second one.
+If Windows says that a restart is needed after the first command, restart before the second one. Then check that the log opens:
+
+```powershell
+Get-WinEvent -LogName Microsoft-Windows-Sysmon/Operational -MaxEvents 1
+```
+
+If that fails, restart Windows. The laptop of the test needed it, although Microsoft says that no restart is necessary. The agent finds the new log by itself within a minute.
 
 - **It also records which websites people visit,** because it sees the DNS queries and connections of all programs, also of browsers. Everyone who may search in the SIEM can see that. Tell the people who use the host, and check whether the law or a contract asks for more.
-- **There are many more events.** How many hasn't been measured yet. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
+- **Expect about twice as many events.** In 25 minutes of light use, a laptop sent 1,122 events without those of Sysmon, and Sysmon would have added 1,029 with these settings. That is calculated from the 1,744 it added with earlier ones. Right after a start of Windows there are many more. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
+- **The search for devices in the network is left out,** because it was most of the connections: packets to all devices at once, and what Windows and installed programs ask a device of the local network on the ports 53, 1900 and 5353. Other programs are recorded there too.
+- **While Windows starts, Sysmon can lose events,** because more happen than it can take. It then writes an event `sysmon_error` with the numbers. No rule reports that. On the laptop it lost about 66,000 in 10 seconds: almost all were changes in the registry, before the settings chose the few to keep, but 150 were started programs.
 - **If Sysmon is there already** with settings of its own, leave it as it is. The SIEM reads its log, and its rules find what those settings record.
 - **On other versions of Windows,** Sysmon is a separate [download from Microsoft](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), whose license doesn't allow Sentrix to include it. The two can't run on the same host.
 - **After a change of `sysmon.xml`,** load it with `sysmon -c sysmon.xml`. The SIEM reports that, unless they are the settings that came with it.
@@ -777,8 +787,9 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
-- The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
-  tested on a real Windows. What the SIEM does with events of Sysmon was tested with some that others recorded.
+- The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10 and a full or cleared Security channel haven't been
+  tested on a real Windows.
+- Sysmon was tried on that laptop only, for less than an hour, and five of its rules found what they should. The others were tried with invented events or some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
