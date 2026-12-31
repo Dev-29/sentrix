@@ -750,7 +750,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
-- `Install with more logging.cmd` was tested only with stand-ins for Windows. How many events it adds hasn't been measured yet.
+- `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There

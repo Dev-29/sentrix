@@ -496,4 +496,6 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - Newer rules name the stages of an attack as ATT&CK does since 2026, with "Stealth" and "Defense Impairment" instead of "Defense Evasion". The interface counts both under the old name, so that it doesn't mix two versions.
 - **The page "Rules" shows 25 rules at a time and has a search,** because the list had become too long for a phone. A test for the length of pages noticed it.
 - **52 rules take about 1 second a round.** In a load test of 2 minutes with 5,000 lines per second, on the laptop described above, each took 0.021 s on average. None of those lines came from Windows, so the 35 rules for Windows had nothing to look through.
-- **Not tested yet:** more logging on a real Windows, how many events it adds, and how often the new rules are wrong there.
+- **Tried on the laptop with Windows 11** on 31 December 2026: `Install with more logging.cmd` found its test script in both logs. Then harmless commands that look like attacks were run, and nine rules raised the alert they should, within a minute: five from the Sigma project, "Password database of Windows copied",
+  "Windows account created", "Account became administrator" and "Service with a suspicious command installed". No other alert came in that half hour.
+- **Not tested yet:** more logging on other computers, during a restart or while programs are installed, and with a group policy. How often the new rules are wrong over a longer time isn't known.

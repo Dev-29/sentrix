@@ -296,7 +296,7 @@ They were chosen because they work without Sysmon, cover what attackers do on al
 | Firewall Disabled via Netsh.EXE | medium |
 | Suspicious Download Via Certutil.EXE | medium |
 
-For 13 of them, the Sigma project has an event recorded during such an attack, and each finds its own. All 25 were also tried with invented events. How often they are wrong on ordinary computers hasn't been measured yet. Known limits:
+For 13 of them, the Sigma project has an event recorded during such an attack, and each finds its own. All 25 were also tried with invented events, and five of them with harmless commands on a real Windows 11. How often they are wrong on ordinary computers isn't known yet: on that laptop there was no false alert, but that was only within half an hour. Known limits:
 
 - **They look at names and command lines.** Whoever renames a tool or writes an option in another way gets past many of them.
 - **"HackTool - winPEAS Execution"** knows the file names and options of `winPEAS.exe`. The script `winPEAS.ps1` raises the two alerts described above.
