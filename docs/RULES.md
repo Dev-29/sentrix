@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The 52 rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 75 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -131,8 +131,8 @@ because any name is possible: test the rule.
 
 A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `id` are optional in Sigma, but not here.
 
-**Rules from the public Sigma collection:** those for Windows mostly work as they are, because the SIEM knows their names for fields. On 31 December 2026 it could read 1,090 of the 1,193 about program starts, 152 of the 165 about PowerShell scripts and 132 of the 146
-about the log Security. The others need changes before they work: their fields have other names, such as `cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know. Try each rule with your own events before you rely on it.
+**Rules from the public Sigma collection:** those for Windows mostly work as they are, because the SIEM knows their names for fields. On 31 December 2026 it could read 1,090 of the 1,193 about program starts, 152 of the 165 about PowerShell scripts, 132 of the 146
+about the log Security, and 535 of the 583 about what only Sysmon records, without those about loaded libraries (`image_load`). The others need changes before they work: their fields have other names, such as `cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know. Try each rule with your own events before you rely on it.
 
 | `logsource` | Events |
 |---|---|
@@ -142,7 +142,13 @@ about the log Security. The others need changes before they work: their fields h
 | `category: webserver`, with or without `product: nginx` | `nginx.access` |
 | `product: windows`, `category: process_creation` | started programs, from the event 4688 or from Sysmon |
 | `product: windows`, `category: ps_script` | PowerShell scripts, the event 4104 |
-| `product: windows`, `service: security`, `system`, `powershell` or `windefend` | all of that log |
+| `product: windows`, `service: security`, `system`, `powershell`, `windefend` or `sysmon` | all of that log |
+| `product: windows`, `category: network_connection` or `dns_query` | connections and DNS queries. **Only Sysmon records these and all that follow** |
+| the same with `file_event`, `file_delete`, `file_change` or `create_stream_hash` | files that were created or deleted, whose time was changed, or that got a named stream, such as the mark of a download |
+| the same with `registry_event`, `registry_set`, `registry_add` or `registry_delete` | all changes of the registry, or only values, new keys or deleted ones |
+| the same with `process_access`, `create_remote_thread` or `process_tampering` | what a program does to another one |
+| the same with `pipe_created`, `wmi_event` or `driver_load` | named pipes, commands that WMI runs by itself, and drivers |
+| the same with `sysmon_status` or `sysmon_error` | Sysmon itself |
 
 | Part | Supported | Refused |
 |---|---|---|
@@ -158,8 +164,13 @@ With `product: windows`, the usual names work next to the SIEM's own:
 | `Image`, `CommandLine`, `ProcessId` | `process.executable`, `process.command_line`, `process.pid` |
 | `ParentImage`, `IntegrityLevel` | `attributes.process.parent.executable`, `attributes.process.integrity_level` |
 | `OriginalFileName`, `Description`, `Product`, `Company`, `FileVersion`, `Hashes`, `CurrentDirectory`, `User`, `LogonId`, `ParentCommandLine`, `ParentProcessId`, `ParentUser` | `attributes.winlog.event_data.<name>`. **Only Sysmon records these.** Without it, a comparison with them never fits, so a rule that needs one finds nothing, and an exception with one doesn't work |
+| `SourceImage`, `TargetImage` | `process.executable`, `attributes.process.target.executable` |
+| `TargetFilename`, `ImageLoaded` | `attributes.file.path` |
+| `TargetObject`, `Details` | `attributes.registry.path`, `attributes.registry.data` |
+| `QueryName` | `attributes.dns.question.name` |
+| `SourcePort`, `DestinationPort`, and with `cidr` also `SourceIp` and `DestinationIp` | `source.port`, `destination.port`, `source.ip`, `destination.ip` |
 | `EventID`, `Channel`, `Provider_Name` | `attributes.winlog.event_id`, `attributes.winlog.channel`, `attributes.winlog.provider_name` |
-| any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error. With `service: windefend`, `NewValue` stands for `New Value`, and so on |
+| any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error. That is also true for the kinds of events that only Sysmon records. With `service: windefend`, `NewValue` stands for `New Value`, and so on |
 
 A selection that the condition doesn't use is refused too, unless its name starts with `_`.
 
@@ -265,8 +276,8 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 
 ### Rules from the Sigma project
 
-The 25 rules in [rules/sigmahq](../rules/sigmahq) are from the public collection, unchanged and under [a license of their own](../rules/sigmahq/LICENSE.md). They need the [recording of programs and scripts](../README.md#record-programs-and-scripts-on-windows), which `Install with more logging.cmd` turns on.
-They were chosen because they work without Sysmon, cover what attackers do on almost every host, and expect few false alerts.
+The 47 rules in [rules/sigmahq](../rules/sigmahq) are from the public collection, unchanged and under [a license of their own](../rules/sigmahq/LICENSE.md). 25 of them need the [recording of programs and scripts](../README.md#record-programs-and-scripts-on-windows), which `Install with more logging.cmd` turns on.
+These were chosen because they work without Sysmon, cover what attackers do on almost every host, and expect few false alerts.
 
 | Rule | Level |
 |---|---|
@@ -301,6 +312,40 @@ For 13 of them, the Sigma project has an event recorded during such an attack, a
 - **They look at names and command lines.** Whoever renames a tool or writes an option in another way gets past many of them.
 - **"HackTool - winPEAS Execution"** knows the file names and options of `winPEAS.exe`. The script `winPEAS.ps1` raises the two alerts described above.
 - **"Password database of Windows copied"** isn't from the collection. The public rule for it needs regular expressions, which the SIEM doesn't support.
+
+The other 22 need [Sysmon](../README.md#record-more-with-sysmon). Only "Uninstall Sysinternals Sysmon" also works without it, unless the program has another name:
+
+| Rule | Level |
+|---|---|
+| CobaltStrike Named Pipe | critical |
+| Hacktool Execution - Imphash | critical |
+| Sticky Key Like Backdoor Usage - Registry | critical |
+| DNS Query Tor .Onion Address - Sysmon | high |
+| Disable Windows Defender Functionalities Via Registry Keys | high |
+| HackTool - Potential CobaltStrike Process Injection | high |
+| LSASS Process Memory Dump Files | high |
+| Network Connection Initiated From Process Located In Potentially Suspicious Or Uncommon Location | high |
+| New RUN Key Pointing to Suspicious Folder | high |
+| Outbound Network Connection Initiated By Script Interpreter | high |
+| Potential ClickFix Execution Pattern - Registry | high |
+| Potential Defense Evasion Via Rename Of Highly Relevant Binaries | high |
+| PowerShell Logging Disabled Via Registry Key Tampering | high |
+| Service Binary in Suspicious Folder | high |
+| Suspicious Binaries and Scripts in Public Folder | high |
+| Suspicious Process Access of MsMpEng by WerFaultSecure - EDR-Freeze | high |
+| Suspicious Process Access to LSASS with Dbgcore/Dbghelp DLLs | high |
+| Suspicious Scripting in a WMI Consumer | high |
+| Suspicious Startup Folder Persistence | high |
+| Uncommon Network Connection Initiated By Certutil.EXE | high |
+| Uninstall Sysinternals Sysmon | high |
+| Wdigest Enable UseLogonCredential | high |
+
+"Sysmon stopped or its settings changed" isn't from the collection. For 9 of the 22, the Sigma project has a recorded event, and each finds its own. All were tried with invented events. **None has seen Sysmon on a real host yet.** Known limits:
+
+- **They see what [deploy/sysmon.xml](../deploy/sysmon.xml) records,** and nothing else. It would record 42 of the 49 attacks on the registry that the Sigma project has recorded, but only 10 of the 28 with new files: most of those write to places where ordinary programs write all the time.
+- **Names of computers in connections stay empty** (`DestinationHostname`), because Sysmon would have to ask for each one. Rules that need them find nothing. The names are in the DNS queries.
+- **"New RUN Key Pointing to Suspicious Folder"** also reports ordinary programs that start themselves from `AppData\Roaming`. Add a [suppression](../README.md#suppressions) for them.
+- **"HackTool - Potential CobaltStrike Process Injection"** looks at the end of an address. By chance, about one in 20,000 is the same.
 
 So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

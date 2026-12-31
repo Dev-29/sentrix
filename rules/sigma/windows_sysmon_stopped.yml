@@ -1,0 +1,30 @@
+title: Sysmon stopped or its settings changed
+id: 3c9ba91e-f85b-489a-8568-c3e25b47915c
+status: test
+description: >
+  Someone stopped Sysmon, gave it other settings, or its driver doesn't answer any more. Intruders do that to hide what comes next.
+  Loading the settings that come with Sentrix raises no alert. Removing Sysmon can delete its log before the agent has read the end.
+  The rule "Uninstall Sysinternals Sysmon" looks for the command that does it.
+date: 2026-12-31
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  stopped:
+    EventID: 4
+    State: Stopped
+  changed:
+    EventID: 16
+  # deploy/sysmon.xml. A test checks that the number is right.
+  ours:
+    ConfigurationFileHash|contains: 68E0CF5A3AEFA67B2C96CAF6F5ED23DCD2BC1A2575E244EF8156F69B3D711D4B
+  driver:
+    EventID: 255
+    ID: DriverCommunication
+  condition: stopped or (changed and not ours) or driver
+falsepositives:
+  - An administrator who changes the settings, or updates Sysmon
+level: high

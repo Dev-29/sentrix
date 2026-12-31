@@ -1,0 +1,236 @@
+<!--
+  What Sysmon records on Windows for Sentrix. README.md says how to turn it on.
+
+  It holds what the rules that come with Sentrix need, and other files and settings that
+  attackers often change and other programs seldom. Everything is written to the log only: Sysmon blocks nothing and
+  keeps no copies of deleted files.
+
+  "include" records only what fits a line, and "exclude" everything else. Comparisons
+  ignore upper and lower case. Sysmon reads only the first kind of event in a RuleGroup, so
+  each has its own. After a change, the rule "Sysmon stopped or its settings changed" needs
+  the new SHA-256 of this file, and a test checks that. Another test checks that everything
+  the rules look for is recorded.
+-->
+<Sysmon schemaversion="4.90">
+  <!-- IMPHASH recognises known tools for attacks, also after small changes. -->
+  <HashAlgorithms>SHA256,IMPHASH</HashAlgorithms>
+  <!-- Sysmon would ask for the name of each address, which causes even more queries. -->
+  <DnsLookup>False</DnsLookup>
+  <EventFiltering>
+
+    <!-- 1: each start of a program. Windows starts a conhost.exe next to every program in a
+         console, which would be a third of all starts. -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessCreate onmatch="exclude">
+        <Rule groupRelation="and">
+          <Image condition="is">C:\Windows\System32\conhost.exe</Image>
+          <CommandLine condition="is">\??\C:\Windows\system32\conhost.exe 0xffffffff -ForceV1</CommandLine>
+        </Rule>
+      </ProcessCreate>
+    </RuleGroup>
+
+    <!-- 3 and 22: connections and DNS queries of all programs, so also which websites people
+         visit. Without those inside the computer and those of the agent itself. -->
+    <RuleGroup name="" groupRelation="or">
+      <NetworkConnect onmatch="exclude">
+        <Image condition="is">C:\Program Files\siem-agent\siem-agent.exe</Image>
+        <DestinationIp condition="begin with">127.</DestinationIp>
+        <DestinationIp condition="is">0:0:0:0:0:0:0:1</DestinationIp>
+      </NetworkConnect>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <DnsQuery onmatch="exclude">
+        <Image condition="is">C:\Program Files\siem-agent\siem-agent.exe</Image>
+      </DnsQuery>
+    </RuleGroup>
+
+    <!-- 8: code started inside another program. The programs left out are parts of Windows
+         that do it all the time. -->
+    <RuleGroup name="" groupRelation="or">
+      <CreateRemoteThread onmatch="exclude">
+        <SourceImage condition="is">C:\Windows\System32\csrss.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\services.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\svchost.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\wininit.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\winlogon.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\wbem\WmiPrvSE.exe</SourceImage>
+      </CreateRemoteThread>
+    </RuleGroup>
+
+    <!-- 10: access to the memory of lsass.exe, which knows the passwords of those who are
+         logged in, and to Microsoft Defender by a program that can freeze it. -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <TargetImage condition="end with">\lsass.exe</TargetImage>
+        <Rule groupRelation="and">
+          <SourceImage condition="end with">\WerFaultSecure.exe</SourceImage>
+          <TargetImage condition="end with">\MsMpEng.exe</TargetImage>
+        </Rule>
+      </ProcessAccess>
+    </RuleGroup>
+    <!-- These rights don't allow to read memory. Many programs ask for them. -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="exclude">
+        <GrantedAccess condition="is">0x400</GrantedAccess>
+        <GrantedAccess condition="is">0x1000</GrantedAccess>
+        <GrantedAccess condition="is">0x1400</GrantedAccess>
+        <GrantedAccess condition="is">0x100000</GrantedAccess>
+        <GrantedAccess condition="is">0x101000</GrantedAccess>
+        <GrantedAccess condition="is">0x101400</GrantedAccess>
+      </ProcessAccess>
+    </RuleGroup>
+
+    <!-- 11: new files -->
+    <RuleGroup name="" groupRelation="or">
+      <FileCreate onmatch="include">
+        <!-- that start by themselves or change what other programs do -->
+        <TargetFilename condition="contains">\Start Menu\Programs\Startup\</TargetFilename>
+        <TargetFilename condition="contains">\Microsoft\Word\STARTUP\</TargetFilename>
+        <TargetFilename condition="contains">\Microsoft\Excel\XLSTART\</TargetFilename>
+        <TargetFilename condition="contains all">PowerShell;profile.ps1</TargetFilename>
+        <TargetFilename condition="contains">\apppatch\CustomSDB\</TargetFilename>
+        <TargetFilename condition="end with">\drivers\etc\hosts</TargetFilename>
+        <!-- programs where every user can write, and names that mislead -->
+        <TargetFilename condition="contains all">:\Users\Public\;.bat</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.cmd</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.dll</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.exe</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.hta</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.js</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.ps1</TargetFilename>
+        <TargetFilename condition="contains all">:\Users\Public\;.vb</TargetFilename>
+        <TargetFilename condition="contains">:\RECYCLER</TargetFilename>
+        <TargetFilename condition="contains">&#x202E;</TargetFilename>
+        <!-- copies of passwords, and tools that make them or run programs on other computers -->
+        <TargetFilename condition="contains">lsass</TargetFilename>
+        <TargetFilename condition="end with">.dmp</TargetFilename>
+        <TargetFilename condition="contains">SQLDmpr</TargetFilename>
+        <TargetFilename condition="end with">\sam</TargetFilename>
+        <TargetFilename condition="contains">\sam.</TargetFilename>
+        <TargetFilename condition="end with">\ntds.dit</TargetFilename>
+        <TargetFilename condition="end with">.kirbi</TargetFilename>
+        <TargetFilename condition="contains">\procdump</TargetFilename>
+        <TargetFilename condition="contains">\PSEXE</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+
+    <!-- 12, 13 and 14: settings in the registry -->
+    <RuleGroup name="" groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <!-- programs that start with Windows, with a login or instead of another program -->
+        <TargetObject condition="contains">\Windows\CurrentVersion\Run</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\Policies\Explorer\Run</TargetObject>
+        <TargetObject condition="contains all">\User Shell Folders\;Startup</TargetObject>
+        <TargetObject condition="end with">\Environment\UserInitMprLogonScript</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\Winlogon\Shell</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\Winlogon\Userinit</TargetObject>
+        <TargetObject condition="contains all">\Image File Execution Options\;\Debugger</TargetObject>
+        <TargetObject condition="contains all">\Image File Execution Options\;\GlobalFlag</TargetObject>
+        <TargetObject condition="contains">\CurrentVersion\SilentProcessExit\</TargetObject>
+        <TargetObject condition="contains all">\Schedule\TaskCache\Tree\;\SD</TargetObject>
+        <TargetObject condition="contains all">\Schedule\TaskCache\Tree\;\Index</TargetObject>
+        <TargetObject condition="contains">\shell\open\command</TargetObject>
+        <TargetObject condition="end with">\Environment\windir</TargetObject>
+        <TargetObject condition="contains all">\Services\;\ImagePath</TargetObject>
+        <TargetObject condition="contains all">\Services\;\Parameters\ServiceDll</TargetObject>
+        <Rule groupRelation="and">
+          <TargetObject condition="contains all">\Services\;\Start</TargetObject>
+          <Image condition="contains any">\Temp\;\Users\Public\;\Perflogs\;\ADMIN$\</Image>
+        </Rule>
+        <!-- libraries that parts of Windows load -->
+        <TargetObject condition="contains all">\W32Time\TimeProviders\;\DllName</TargetObject>
+        <TargetObject condition="end with">\WinSock2\Parameters\AutodialDLL</TargetObject>
+        <TargetObject condition="contains all">\Control\Print\Monitors\;\Driver</TargetObject>
+        <TargetObject condition="contains">\Control\NetworkProvider\Order</TargetObject>
+        <TargetObject condition="contains">\Control\Lsa\Security Packages</TargetObject>
+        <TargetObject condition="contains">\Control\Lsa\Notification Packages</TargetObject>
+        <!-- accounts and passwords -->
+        <TargetObject condition="contains">\SAM\Domains\Account\Users\Names\</TargetObject>
+        <TargetObject condition="contains">\Winlogon\SpecialAccounts\UserList</TargetObject>
+        <TargetObject condition="end with">\WDigest\UseLogonCredential</TargetObject>
+        <TargetObject condition="end with">\Control\Lsa\RunAsPPL</TargetObject>
+        <TargetObject condition="end with">\Control\Lsa\DisableRestrictedAdmin</TargetObject>
+        <TargetObject condition="end with">\Control\Lsa\NoLMHash</TargetObject>
+        <!-- access from other computers -->
+        <TargetObject condition="end with">\Control\Terminal Server\fDenyTSConnections</TargetObject>
+        <TargetObject condition="end with">\Control\Terminal Server\fAllowToGetHelp</TargetObject>
+        <TargetObject condition="end with">\WinStations\RDP-Tcp\PortNumber</TargetObject>
+        <TargetObject condition="contains">\LanmanServer\Parameters\AutoShare</TargetObject>
+        <TargetObject condition="contains all">\FirewallPolicy\;\EnableFirewall</TargetObject>
+        <TargetObject condition="contains all">\FirewallPolicy\;\DoNotAllowExceptions</TargetObject>
+        <TargetObject condition="contains">\AuthorizedApplications\List\</TargetObject>
+        <!-- less protection -->
+        <TargetObject condition="contains all">\Windows Defender;\Disable</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender;\DisallowExploitProtectionOverride</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\TamperProtection</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\MpEnablePus</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\PUAProtection</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\ForceUpdateFromMU</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\SpynetReporting</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\SubmitSamplesConsent</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\EnableControlledFolderAccess</TargetObject>
+        <TargetObject condition="contains all">\Windows Defender\;\Exclusions\</TargetObject>
+        <TargetObject condition="contains">\Microsoft\AMSI\Providers</TargetObject>
+        <TargetObject condition="end with">\Windows Script\Settings\AmsiEnable</TargetObject>
+        <TargetObject condition="end with">\VulnerableDriverBlocklistEnable</TargetObject>
+        <TargetObject condition="contains">\DeviceGuard\</TargetObject>
+        <TargetObject condition="end with">\Policies\System\EnableLUA</TargetObject>
+        <TargetObject condition="contains">\Policies\System\Disable</TargetObject>
+        <TargetObject condition="contains">\Control\SafeBoot\</TargetObject>
+        <TargetObject condition="contains">\SystemRestore\Disable</TargetObject>
+        <TargetObject condition="contains">\Root\Certificates\</TargetObject>
+        <!-- less to be seen -->
+        <TargetObject condition="contains">\Windows\PowerShell\ScriptBlockLogging\</TargetObject>
+        <TargetObject condition="contains">\Windows\PowerShell\ModuleLogging\</TargetObject>
+        <TargetObject condition="contains">\Windows\PowerShell\Transcription\</TargetObject>
+        <TargetObject condition="end with">\Windows\PowerShell\EnableScripts</TargetObject>
+        <TargetObject condition="contains">\Microsoft\PowerShellCore\</TargetObject>
+        <TargetObject condition="end with">\ProcessCreationIncludeCmdLine_Enabled</TargetObject>
+        <TargetObject condition="contains all">\WMI\Autologger\;\Start</TargetObject>
+        <!-- what someone typed under "Run", perhaps because they were tricked into it, a ransom note,
+             and the first start of a tool such as PsExec -->
+        <TargetObject condition="contains">\CurrentVersion\Explorer\RunMRU</TargetObject>
+        <TargetObject condition="contains">\Policies\System\LegalNotice</TargetObject>
+        <TargetObject condition="end with">\EulaAccepted</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+
+    <!-- 17 and 18: pipes with the names that known tools use to control a program, also on
+         another computer -->
+    <RuleGroup name="" groupRelation="or">
+      <PipeEvent onmatch="include">
+        <PipeName condition="begin with">\MSSE-</PipeName>
+        <PipeName condition="begin with">\postex_</PipeName>
+        <PipeName condition="begin with">\status_</PipeName>
+        <PipeName condition="begin with">\msagent_</PipeName>
+        <PipeName condition="begin with">\mojo_</PipeName>
+        <PipeName condition="begin with">\interprocess_</PipeName>
+        <PipeName condition="begin with">\samr_</PipeName>
+        <PipeName condition="begin with">\netlogon_</PipeName>
+        <PipeName condition="begin with">\srvsvc_</PipeName>
+        <PipeName condition="begin with">\lsarpc_</PipeName>
+        <PipeName condition="begin with">\wkssvc_</PipeName>
+        <PipeName condition="begin with">\PSEXESVC</PipeName>
+        <PipeName condition="begin with">\RemCom_</PipeName>
+      </PipeEvent>
+    </RuleGroup>
+
+    <!-- 19, 20 and 21: commands that WMI runs by itself. There are few, so all of them. -->
+    <WmiEvent onmatch="exclude" />
+
+    <!-- Nothing of these, because no rule needs them or there are too many: changed times of
+         files, ended programs, drivers, libraries, raw access to disks, streams of files,
+         deleted files, the clipboard and replaced programs -->
+    <FileCreateTime onmatch="include" />
+    <ProcessTerminate onmatch="include" />
+    <DriverLoad onmatch="include" />
+    <ImageLoad onmatch="include" />
+    <RawAccessRead onmatch="include" />
+    <FileCreateStreamHash onmatch="include" />
+    <FileDelete onmatch="include" />
+    <ClipboardChange onmatch="include" />
+    <ProcessTampering onmatch="include" />
+    <FileDeleteDetected onmatch="include" />
+    <FileExecutableDetected onmatch="include" />
+  </EventFiltering>
+</Sysmon>

@@ -65,11 +65,35 @@ function recorded(v: (name: string) => string): string {
   return `${v('process.name')}: ${verb} ${v('file.path')}${end}`
 }
 
+// What a program did, as Sysmon records it: the verb, and the field with the thing it did it to.
+const deeds: Record<string, { verb: string; field: string; noun: string; icon: LucideIcon }> = {
+  network_connection: { verb: 'connected to', field: 'destination.ip', noun: 'address', icon: Globe },
+  dns_query: { verb: 'asked for the address of', field: 'dns.question.name', noun: 'name', icon: Globe },
+  file_create: { verb: 'created', field: 'file.path', noun: 'file', icon: FileWarning },
+  file_delete: { verb: 'deleted', field: 'file.path', noun: 'file', icon: FileWarning },
+  file_time_change: { verb: 'changed the time of', field: 'file.path', noun: 'file', icon: FileWarning },
+  file_stream_create: { verb: 'attached data to', field: 'file.path', noun: 'file', icon: FileWarning },
+  registry_create: { verb: 'created the registry key', field: 'registry.path', noun: 'key', icon: Cog },
+  registry_delete: { verb: 'deleted from the registry', field: 'registry.path', noun: 'key', icon: Cog },
+  registry_rename: { verb: 'renamed in the registry', field: 'registry.path', noun: 'key', icon: Cog },
+  registry_set: { verb: 'changed the registry value', field: 'registry.path', noun: 'value', icon: Cog },
+  process_access: { verb: 'opened the running program', field: 'process.target.executable', noun: 'program', icon: Cpu },
+  remote_thread: { verb: 'started code inside', field: 'process.target.executable', noun: 'program', icon: Cpu },
+  pipe_create: { verb: 'opened the pipe', field: 'winlog.event_data.PipeName', noun: 'pipe', icon: Terminal },
+  pipe_connect: { verb: 'connected to the pipe', field: 'winlog.event_data.PipeName', noun: 'pipe', icon: Terminal },
+}
+
 // inWindows says what an event of Windows is about. Its raw text is XML.
 function inWindows(v: (name: string) => string): string {
   const program = v('process.name') || v('process.executable') || 'A program'
   const refused = v('event.outcome') === 'failure'
   const malware = [v('malware.name') || 'malware', v('file.path') && `in ${v('file.path')}`].filter(Boolean).join(' ')
+  const deed = deeds[v('event.action')]
+  if (deed && v(deed.field)) {
+    const port = v('destination.port') && `, port ${v('destination.port')}`
+    if (v('network.direction') === 'inbound') return `${v('source.ip')} connected to ${program}${port}`
+    return `${program} ${deed.verb} ${v(deed.field)}${port}${v('registry.data') && ` to ${v('registry.data')}`}${refused ? ', without success' : ''}`
+  }
   switch (v('event.action')) {
     case 'process_start':
       return v('process.command_line') || v('process.executable')
@@ -85,6 +109,18 @@ function inWindows(v: (name: string) => string): string {
       return `${program} asked who is in the group ${v('user.target.group.name')}`
     case 'audit_policy_changed':
       return 'Changed what Windows records'
+    case 'wmi_subscription_change':
+      return `Changed what WMI runs by itself: ${v('winlog.event_data.Destination') || v('winlog.event_data.Query') || v('winlog.event_data.Consumer')}`
+    case 'driver_load':
+      return `Loaded the driver ${v('file.path')}`
+    case 'process_tampering':
+      return `The running program ${program} was changed: ${v('winlog.event_data.Type')}`
+    case 'sysmon_state_change':
+      return `Sysmon: ${v('winlog.event_data.State')}`
+    case 'sysmon_config_change':
+      return `Sysmon has other settings: ${v('winlog.event_data.Configuration')}`
+    case 'sysmon_error':
+      return `Sysmon reports an error: ${v('winlog.event_data.Description')}`
     case 'powershell_script':
       return v('winlog.event_data.ScriptBlockText').trim()
     case 'malware_found':
@@ -300,6 +336,52 @@ export function tellStory(alert: Alert, evidence: Evidence[]): Story {
         </>
       ),
       steps: [...user, ...host, { label: 'Changed', value: 'What Windows records', icon: Eraser }],
+    }
+  }
+  const deed = actions.length === 1 ? deeds[actions[0] ?? ''] : undefined
+  if (windows && deed) {
+    const from = events.every((e) => valueOf(e, 'network.direction') === 'inbound')
+    const target = from ? step('From', 'source.ip', Globe, 'address') : step('To', deed.field, deed.icon, deed.noun, deed.field === 'destination.ip' ? deed.field : `attributes.${deed.field}`)
+    const program = all('process.name').length > 0 ? oneOf('process.name', 'program') : 'A program'
+    return {
+      sentence: from ? (
+        <>
+          {oneOf('source.ip', 'address')} connected to {program}
+          {onHost}
+          {often}
+        </>
+      ) : (
+        <>
+          {program} {deed.verb} {oneOf(deed.field, deed.noun)}
+          {all('registry.data').length === 1 && all(deed.field).length === 1 && <> to {oneOf('registry.data', 'value')}</>}
+          {onHost}
+          {all('user.name').length > 0 && <> as {oneOf('user.name', 'user')}</>}
+          {often}
+        </>
+      ),
+      steps: [...(from ? target : user), ...step('Program', 'process.name', Cpu, 'program'), ...host, ...(from ? [] : target)],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'wmi_subscription_change') {
+    return {
+      sentence: (
+        <>
+          {someone} changed what WMI runs by itself{onHost}
+          {often}
+        </>
+      ),
+      steps: [...user, ...host, ...attribute('Runs', 'winlog.event_data.Destination', Command, 'command')],
+    }
+  }
+  if (windows && actions.every((a) => a.startsWith('sysmon_'))) {
+    return {
+      sentence: (
+        <>
+          Sysmon was stopped, has other settings or doesn’t work{onHost}
+          {often}
+        </>
+      ),
+      steps: [...host, { label: 'Changed', value: 'What Sysmon records', icon: Eraser }],
     }
   }
   if (windows && actions.length === 1 && actions[0] === 'powershell_script') {

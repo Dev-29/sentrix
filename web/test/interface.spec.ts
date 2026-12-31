@@ -339,6 +339,7 @@ test('events of Windows and their alerts say what happened', async () => {
   const malware = { 'event.category': 'malware' }
   const tool = { 'malware.name': 'HackTool:PowerShell/WinPEAS', 'file.path': setup.hostile }
   const value = (name: string, text: string) => ({ [`winlog.event_data.${name}`]: text })
+  const byTool = { 'user.name': 'alice', 'process.name': 'tool.exe' }
   // The events of an alert, what each line says, and the sentence about all of them.
   const cases: [ReturnType<typeof event>[], string[], string][] = [
     [
@@ -379,6 +380,48 @@ test('events of Windows and their alerts say what happened', async () => {
       [event('n', 'antivirus_setting_changed', { 'event.outcome': 'failure' }, value('Value', 'z = 1'))],
       ['Defender refused a change: z = 1'],
       'Someone tried to weaken Microsoft Defender on win11-07, and it refused',
+    ],
+    // From here on, events of Sysmon
+    [
+      [event('s1', 'network_connection', { ...byTool, 'destination.ip': '203.0.113.9', 'destination.port': '443' }, { 'network.direction': 'outbound' })],
+      ['tool.exe connected to 203.0.113.9, port 443'],
+      'tool.exe connected to 203.0.113.9 on win11-07 as alice',
+    ],
+    [
+      [event('s2', 'network_connection', { ...byTool, 'source.ip': '203.0.113.9', 'destination.ip': '192.0.2.20', 'destination.port': '4444' }, { 'network.direction': 'inbound' })],
+      ['203.0.113.9 connected to tool.exe, port 4444'],
+      '203.0.113.9 connected to tool.exe on win11-07',
+    ],
+    [
+      [
+        event('s3', 'dns_query', { ...byTool, 'event.outcome': 'success' }, { 'dns.question.name': setup.hostile }),
+        event('s4', 'dns_query', { ...byTool, 'event.outcome': 'failure' }, { 'dns.question.name': 'b.onion' }),
+      ],
+      [`tool.exe asked for the address of ${setup.hostile}`, 'tool.exe asked for the address of b.onion, without success'],
+      'tool.exe asked for the address of 2 names on win11-07 as alice',
+    ],
+    [[event('s5', 'file_create', byTool, { 'file.path': setup.hostile })], [`tool.exe created ${setup.hostile}`], `tool.exe created ${setup.hostile} on win11-07 as alice`],
+    [
+      [event('s6', 'registry_set', byTool, { 'registry.path': String.raw`HKLM\Run\a`, 'registry.data': setup.hostile })],
+      [String.raw`tool.exe changed the registry value HKLM\Run\a to ${setup.hostile}`],
+      String.raw`tool.exe changed the registry value HKLM\Run\a to ${setup.hostile} on win11-07 as alice`,
+    ],
+    [
+      [event('s7', 'process_access', byTool, { 'process.target.executable': 'lsass.exe' })],
+      ['tool.exe opened the running program lsass.exe'],
+      'tool.exe opened the running program lsass.exe on win11-07 as alice',
+    ],
+    [[event('s8', 'remote_thread', byTool, { 'process.target.executable': 'explorer.exe' })], ['tool.exe started code inside explorer.exe'], 'tool.exe started code inside explorer.exe on win11-07 as alice'],
+    [[event('s9', 'pipe_create', byTool, value('PipeName', setup.hostile))], [`tool.exe opened the pipe ${setup.hostile}`], `tool.exe opened the pipe ${setup.hostile} on win11-07 as alice`],
+    [
+      [event('s10', 'wmi_subscription_change', alice, { ...value('Operation', 'Created'), ...value('Destination', setup.hostile) })],
+      [`Changed what WMI runs by itself: ${setup.hostile}`],
+      'alice changed what WMI runs by itself on win11-07',
+    ],
+    [
+      [event('s11', 'sysmon_state_change', {}, value('State', 'Stopped')), event('s12', 'sysmon_config_change', {}, value('Configuration', setup.hostile)), event('s13', 'sysmon_error', {}, value('Description', 'x'))],
+      ['Sysmon: Stopped', `Sysmon has other settings: ${setup.hostile}`, 'Sysmon reports an error: x'],
+      'Sysmon was stopped, has other settings or doesn’t work on win11-07',
     ],
   ]
   for (const [i, [events, lines, sentence]] of cases.entries()) {
@@ -568,7 +611,7 @@ test('an admin manages rules, agents and users', async ({ browser }) => {
   await page.goto('/rules')
   const listed = page.locator('.panel').filter({ hasText: 'What happens on your hosts' }).locator('tbody tr')
   await expect(listed).toHaveCount(25)
-  await page.getByRole('button', { name: 'Show more of the 53 rules' }).click()
+  await page.getByRole('button', { name: 'Show more of the 76 rules' }).click()
   await expect(listed).toHaveCount(50)
   await expect(page.locator('header.page')).toContainText('of the 14 attack stages')
   await page.getByLabel('Find a rule').fill('nothing like this')

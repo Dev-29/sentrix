@@ -95,6 +95,7 @@ func TestSigmaForWindows(t *testing.T) {
 	const (
 		started = "((source_type=windows.eventlog) and (event.action=process_start))"
 		channel = "((source_type=windows.eventlog) and (attributes.winlog.channel="
+		did     = "((source_type=windows.eventlog) and (event.action="
 	)
 	for name, tc := range map[string]struct{ source, detection, want string }{
 		"program": {"category: process_creation", `s: {Image|endswith: '\cmd.exe', CommandLine|contains|all: [' /c ', echo]}`,
@@ -117,6 +118,20 @@ func TestSigmaForWindows(t *testing.T) {
 			channel + `Microsoft-Windows-Windows Defender/Operational)) and attributes.winlog.event_data.New Value~a`},
 		"Defender's names without spaces": {"service: windefend", `s: {EventID: 5007, NewValue|contains: a, Feature_Name: b, Path: c, process.name: d}`,
 			channel + `Microsoft-Windows-Windows Defender/Operational)) and (attributes.winlog.event_id=5007 and attributes.winlog.event_data.New Value~a and attributes.winlog.event_data.Feature Name=b and attributes.winlog.event_data.Path=c and process.name=d)`},
+		"connection": {"category: network_connection", `s: {Image|endswith: '\a.exe', Initiated: 'true', DestinationPort: 443, DestinationIp|cidr: 10.0.0.0/8}`,
+			did + `network_connection)) and (process.executable$\a.exe and attributes.winlog.event_data.Initiated=true and destination.port=443 and destination.ipin10.0.0.0/8)`},
+		"address as text": {"category: network_connection", `s: {DestinationIp|startswith: '10.', DestinationHostname|endswith: .example}`,
+			did + `network_connection)) and (attributes.winlog.event_data.DestinationIp^10. and attributes.winlog.event_data.DestinationHostname$.example)`},
+		"DNS":            {"category: dns_query", `s: {QueryName|endswith: .onion}`, did + `dns_query)) and attributes.dns.question.name$.onion`},
+		"new file":       {"category: file_event", `s: {TargetFilename|contains: a}`, did + `file_create)) and attributes.file.path~a`},
+		"registry value": {"category: registry_set", `s: {TargetObject|endswith: '\Run\a', Details: DWORD (0x00000001)}`, did + `registry_set)) and (attributes.registry.path$\Run\a and attributes.registry.data=DWORD (0x00000001))`},
+		"registry": {"category: registry_event", `s: {EventType: SetValue}`,
+			`((source_type=windows.eventlog) and (event.action=registry_create or event.action=registry_delete or event.action=registry_set or event.action=registry_rename)) and attributes.winlog.event_data.EventType=SetValue`},
+		"memory": {"category: process_access", `s: {SourceImage|endswith: a, TargetImage|endswith: '\lsass.exe', GrantedAccess: '0x1010'}`,
+			did + `process_access)) and (process.executable$a and attributes.process.target.executable$\lsass.exe and attributes.winlog.event_data.GrantedAccess=0x1010)`},
+		"pipe": {"category: pipe_created", `s: {PipeName|startswith: '\a_'}`,
+			`((source_type=windows.eventlog) and (event.action=pipe_create or event.action=pipe_connect)) and attributes.winlog.event_data.PipeName^\a_`},
+		"all of Sysmon": {"service: sysmon", `s: {EventID: 16}`, channel + `Microsoft-Windows-Sysmon/Operational)) and attributes.winlog.event_id=16`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rule, err := Parse([]byte(windowsRule(tc.source, tc.detection)))
@@ -251,7 +266,7 @@ author: "a\nb"`, 1), "author must be one line"},
 		"ends early":          {sigmaRule("s: {raw: a}\ncondition: s and"), "ends too early"},
 		"deep nesting":        {sigmaRule("s: {raw: a}\ncondition: " + strings.Repeat("(", 60) + "s" + strings.Repeat(")", 60)), "levels of brackets"},
 		"logsource":           {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "category: webserver", "product: windows", 1), "no events of this logsource"},
-		"other logsource":     {windowsRule("category: registry_set", "s: {raw: a}"), "no events of this logsource"},
+		"other logsource":     {windowsRule("category: image_load", "s: {raw: a}"), "no events of this logsource"},
 		"Windows elsewhere":   {sigmaRule("s: {Image: a}\ncondition: s"), `unknown field "Image"`},
 		"other process value": {windowsRule("category: process_creation", "s: {Imgae: a}"), `unknown field "Imgae"`},
 		"unnamed values":      {windowsRule("service: security", "s: {Data: a}"), `unknown field "Data"`},

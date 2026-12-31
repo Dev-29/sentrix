@@ -101,10 +101,31 @@ var logSources = map[[3]string]eventSource{
 	{"", "windows", "system"}:           {windows("attributes.winlog.channel", "System"), windowsField},
 	{"", "windows", "powershell"}:       {windows("attributes.winlog.channel", "Microsoft-Windows-PowerShell/Operational"), windowsField},
 	{"", "windows", "windefend"}:        {windows("attributes.winlog.channel", "Microsoft-Windows-Windows Defender/Operational"), defenderField},
+
+	// Only Sysmon records these.
+	{"network_connection", "windows", ""}:   {windows("event.action", "network_connection"), sysmonField},
+	{"dns_query", "windows", ""}:            {windows("event.action", "dns_query"), sysmonField},
+	{"file_event", "windows", ""}:           {windows("event.action", "file_create"), sysmonField},
+	{"file_change", "windows", ""}:          {windows("event.action", "file_time_change"), sysmonField},
+	{"file_delete", "windows", ""}:          {windows("event.action", "file_delete"), sysmonField},
+	{"create_stream_hash", "windows", ""}:   {windows("event.action", "file_stream_create"), sysmonField},
+	{"registry_add", "windows", ""}:         {windows("event.action", "registry_create"), sysmonField},
+	{"registry_delete", "windows", ""}:      {windows("event.action", "registry_delete"), sysmonField},
+	{"registry_set", "windows", ""}:         {windows("event.action", "registry_set"), sysmonField},
+	{"registry_event", "windows", ""}:       {windows("event.action", "registry_create", "registry_delete", "registry_set", "registry_rename"), sysmonField},
+	{"process_access", "windows", ""}:       {windows("event.action", "process_access"), sysmonField},
+	{"process_tampering", "windows", ""}:    {windows("event.action", "process_tampering"), sysmonField},
+	{"create_remote_thread", "windows", ""}: {windows("event.action", "remote_thread"), sysmonField},
+	{"pipe_created", "windows", ""}:         {windows("event.action", "pipe_create", "pipe_connect"), sysmonField},
+	{"wmi_event", "windows", ""}:            {windows("event.action", "wmi_subscription_change"), sysmonField},
+	{"driver_load", "windows", ""}:          {windows("event.action", "driver_load"), sysmonField},
+	{"sysmon_status", "windows", ""}:        {windows("event.action", "sysmon_state_change", "sysmon_config_change"), sysmonField},
+	{"sysmon_error", "windows", ""}:         {windows("event.action", "sysmon_error"), sysmonField},
+	{"", "windows", "sysmon"}:               {windows("attributes.winlog.channel", "Microsoft-Windows-Sysmon/Operational"), sysmonField},
 }
 
-func windows(name, value string) clickhouse.Condition {
-	return both(is("source_type", "windows.eventlog"), is(name, value))
+func windows(name string, values ...string) clickhouse.Condition {
+	return both(is("source_type", "windows.eventlog"), is(name, values...))
 }
 
 // processFields are Sysmon's names for what is known about the start of a program. Public
@@ -181,6 +202,31 @@ func defenderField(name string) (schema.Field, bool) {
 	return windowsField(name)
 }
 
+// sysmonFields are Sysmon's names for values that have a field. All others keep the name
+// that windowsField gives them.
+var sysmonFields = map[string]string{
+	"Image":           "process.executable",
+	"SourceImage":     "process.executable",
+	"TargetImage":     "attributes.process.target.executable",
+	"TargetFilename":  "attributes.file.path",
+	"ImageLoaded":     "attributes.file.path",
+	"TargetObject":    "attributes.registry.path",
+	"Details":         "attributes.registry.data",
+	"QueryName":       "attributes.dns.question.name",
+	"SourcePort":      "source.port",
+	"DestinationPort": "destination.port",
+
+	"SourceIp|cidr":      "source.ip",
+	"DestinationIp|cidr": "destination.ip",
+}
+
+func sysmonField(name string) (schema.Field, bool) {
+	if own, ok := sysmonFields[name]; ok {
+		return schema.Lookup(own)
+	}
+	return windowsField(name)
+}
+
 func logSource(n *yaml.Node) (eventSource, error) {
 	keys, err := mapping(n, "category", "product", "service", "definition")
 	if err != nil {
@@ -195,7 +241,7 @@ func logSource(n *yaml.Node) (eventSource, error) {
 	c, ok := logSources[source]
 	if !ok {
 		return eventSource{}, at(n, errors.New("the SIEM has no events of this logsource; use product: linux with service: auth, sshd, sudo or auditd, "+
-			"product: windows with category: process_creation or ps_script or with service: security, system, powershell or windefend, or category: webserver"))
+			"product: windows with service: security, system, powershell, windefend or sysmon or with a category from docs/RULES.md, or category: webserver"))
 	}
 	return c, nil
 }

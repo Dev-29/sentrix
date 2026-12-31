@@ -302,6 +302,14 @@ Good to know when you search or write rules:
   |---|---|---|
   | Security 4624, 4625 | `windows_logon` | `winlog.logon.type` says how, such as `RemoteInteractive` for Remote Desktop, and `event.reason` why it failed. Windows also writes them for its own services, and sometimes two for one login |
   | Security 4688, Sysmon 1 | `process_start` | if both are on, each process has two events. `process.parent.executable` is the program that started it |
+  | Sysmon 3, 22 | `network_connection`, `dns_query` | `network.direction` is `outbound` or `inbound`, and `dns.question.name` the name. For outbound connections, `source.ip` is the host itself. `destination.ip` is compared with the threat lists |
+  | Sysmon 11, 2, 15, 23 and 26 | `file_create`, `file_time_change`, `file_stream_create`, `file_delete` | `file.path` |
+  | Sysmon 12, 13, 14 | `registry_create`, `registry_delete`, `registry_set`, `registry_rename` | `registry.path`, and `registry.data` for the new value |
+  | Sysmon 10, 8, 25 | `process_access`, `remote_thread`, `process_tampering` | `process.executable` did it to `process.target.executable`. For 25, it is the program that was changed |
+  | Sysmon 17, 18 | `pipe_create`, `pipe_connect` | `winlog.event_data.PipeName` |
+  | Sysmon 19, 20, 21 | `wmi_subscription_change` | commands that WMI runs by itself. `winlog.event_data.Destination` is the command |
+  | Sysmon 6 | `driver_load` | `file.path` |
+  | Sysmon 4, 16, 255 | `sysmon_state_change`, `sysmon_config_change`, `sysmon_error` | about Sysmon itself |
   | Security 4697, System 7045 | `service_installed` | `service.name`, `service.command_line`, `service.account` |
   | Security 4720 | `account_created` | `user.name` is who did it, `user.target.name` the new account |
   | Security 4728, 4732, 4756 | `group_member_added` | `user.target.group.name` is the group. For a local account, `user.target.name` is only its number (SID) |
@@ -662,7 +670,7 @@ and may write only to its state directory. These are the settings in `C:\Program
   ```
 
 - **Windows doesn't record everything by itself.** `auditpol /get /category:*` shows what it does. Failed logins need "Logon", and 4697 needs "Security System Extension". For programs and scripts, see [below](#record-programs-and-scripts-on-windows).
-- **Sysmon** is a separate download from Microsoft. If its channel is missing, the agent says so in its log and keeps looking for it.
+- **Sysmon** is part of Windows 11, but turned off. See [below](#record-more-with-sysmon). As long as its log is missing, the agent says so in its own log and keeps looking for it.
 - **First start.** The agent reads the last 24 hours, also of a log that is added later.
 - **Log files** work as on Linux, with an input that has a `path`.
 - **Forwarded events.** The channel ForwardedEvents is refused, because its events have the numbers of other computers. Install the agent there.
@@ -696,6 +704,28 @@ At the end it starts a small script and looks for it in both logs. If it isn't t
   ```
 
   The SIEM then reports "Windows records less than before", as it should.
+
+### Record more with Sysmon
+
+Sysmon is a monitoring program from Microsoft. It has been [a part of Windows 11](https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/overview) since 2026 that is turned off by default. It records what the logs above don't have: the connections and DNS queries of each program, changes in the registry, new files, access to the memory of other programs, and the hash and the original name of each program, so that a renamed one is still recognised.
+[deploy/sysmon.xml](deploy/sysmon.xml) says what it records for Sentrix. It only writes to its log, and blocks nothing.
+
+Copy `deploy/sysmon.xml` from the release to the host. Then run this in PowerShell as administrator, in the same folder:
+
+```powershell
+Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart
+sysmon -i sysmon.xml
+wevtutil set-log Microsoft-Windows-Sysmon/Operational /maxsize:134217728
+```
+
+The agent finds the new log by itself within a minute. If Windows says that a restart is needed after the first command, restart before the second one.
+
+- **It also records which websites people visit,** because it sees the DNS queries and connections of all programs, also of browsers. Everyone who may search in the SIEM can see that. Tell the people who use the host, and check whether the law or a contract asks for more.
+- **There are many more events.** How many hasn't been measured yet. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
+- **If Sysmon is there already** with settings of its own, leave it as it is. The SIEM reads its log, and its rules find what those settings record.
+- **On other versions of Windows,** Sysmon is a separate [download from Microsoft](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), whose license doesn't allow Sentrix to include it. The two can't run on the same host.
+- **After a change of `sysmon.xml`,** load it with `sysmon -c sysmon.xml`. The SIEM reports that, unless they are the settings that came with it.
+- **To remove it,** run `sysmon -u` and then `Disable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart`. The SIEM reports that too.
 
 ## How the agent avoids losing logs
 
@@ -748,7 +778,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - Reading the journal was tested with systemd 257 on Debian 13 only.
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
-  tested on a real Windows.
+  tested on a real Windows. What the SIEM does with events of Sysmon was tested with some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent

@@ -143,6 +143,12 @@ func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, erro
 			together = clickhouse.All
 		}
 	}
+	if op == clickhouse.InNetwork {
+		// Sysmon's addresses are text for the other modifiers, as in public rules.
+		if address, ok := fields(name + "|cidr"); ok && address.Type == "IPv6" {
+			f = address
+		}
+	}
 	values := []*yaml.Node{value}
 	if value.Kind == yaml.SequenceNode {
 		values = value.Content

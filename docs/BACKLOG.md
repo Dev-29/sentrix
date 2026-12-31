@@ -16,6 +16,8 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Add commands that list the imported assets and feeds.
 - Support regular expressions, `*` inside values and empty values in Sigma rules, and the usual field names for web servers, so that more public rules work unchanged.
 - Say when a rule needs something that no host sends, such as values that only Sysmon records.
+- Add a rule for connections of Sysmon to addresses on a threat list, and compare file hashes and DNS names with such lists.
+- Support Sigma rules about loaded libraries (`image_load`), if the many events of Sysmon about them turn out to be worth it.
 - Add a starter rule for one address that tries many user names (password spraying), now that rules can count different values.
 - Add a command that deletes a rule, and one that prints a stored rule.
 - Keep a copy of an alert's events, so that they outlive the 30 days in ClickHouse.

@@ -54,8 +54,7 @@ var windowsKinds = map[windowsKind]func(*schema.Event, windowsRecord){
 	{windowsLog, "Security", "1102"}:   windowsLogCleared,
 	{windowsLog, "System", "104"}:      windowsLogCleared,
 
-	{"Service Control Manager", "System", "7045"}:                             windowsService,
-	{"Microsoft-Windows-Sysmon", "Microsoft-Windows-Sysmon/Operational", "1"}: sysmonProcess,
+	{"Service Control Manager", "System", "7045"}: windowsService,
 
 	{windowsPowerShell, windowsPowerShell + "/Operational", "4104"}: powerShellScript,
 
@@ -95,6 +94,8 @@ func windowsEvent(e envelope.Envelope) (schema.Event, error) {
 	}
 	if fill, ok := windowsKinds[r.kind]; ok {
 		fill(&ev, r)
+	} else if r.kind.provider == windowsSysmon && r.kind.channel == windowsSysmon+"/Operational" {
+		sysmonEvent(&ev, r)
 	}
 	for _, v := range r.data {
 		name := v.prefix + v.name
@@ -179,21 +180,6 @@ func windowsProcess(ev *schema.Event, r windowsRecord) {
 func windowsParent(ev *schema.Event, executable string) {
 	ev.ProcessParentName = windowsBase(executable)
 	setPresent(ev.Attributes, "process.parent.executable", executable)
-}
-
-func sysmonProcess(ev *schema.Event, r windowsRecord) {
-	ev.EventCategory, ev.EventAction, ev.EventOutcome = process, "process_start", success
-	domain, user, found := strings.Cut(r.value("User"), `\`)
-	if !found {
-		domain, user = "", domain
-	}
-	ev.UserName = user
-	setPresent(ev.Attributes, "user.domain", domain)
-	ev.ProcessExecutable, ev.ProcessCommandLine = r.value("Image"), r.value("CommandLine")
-	ev.ProcessName = windowsBase(ev.ProcessExecutable)
-	ev.ProcessPID = windowsPID(r.value("ProcessId"))
-	windowsParent(ev, r.value("ParentImage"))
-	setPresent(ev.Attributes, "process.integrity_level", r.value("IntegrityLevel")) // a word here, a number (SID) in 4688
 }
 
 func windowsService(ev *schema.Event, r windowsRecord) {
