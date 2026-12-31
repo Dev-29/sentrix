@@ -479,4 +479,6 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
     The new settings are checked by the agent first. If they aren't right, the old ones stay, and the script says what to add.
   - **Tried on the laptop** on 31 December 2026, after its other virus protection was removed: the update added the log of Defender, and the agent's account may read it. Defender blocked winPEAS, the owner allowed it, and it ran.
     On these 3,925 events, `siem admin rule test` finds one alert each for "Defender found malware", "Defender turned off or weakened", "PowerShell script with attack tools" and "Search for ways to become administrator", and none for the other four rules.
+    With the rules in the running server, the next runs raised the alerts about the script, the search and the malware within a minute of the events.
+    They also showed that the rule about a weakened Defender missed when malware that Defender had found is allowed. That was added.
   - **Not tested yet:** other attacks on a real Windows, and more than this one laptop.

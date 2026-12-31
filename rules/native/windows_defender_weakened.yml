@@ -1,10 +1,10 @@
 id: 536b0be2-d377-427f-9b7f-65c93e71dd0f
 title: Defender turned off or weakened
 description: >
-  The protection of Microsoft Defender or a part of it was turned off, a file or folder was left out of its scans, or someone
-  tried that and Defender refused. Attackers do that before they use their tools. It also happens when another virus protection
-  is installed, and some programs for developers leave out their own folders. The rule needs
-  the log of Defender, which agents send if they were installed or updated with version 1.5.0 or later.
+  The protection of Microsoft Defender or a part of it was turned off, a file or folder was left out of its scans, malware that
+  it had found was allowed, or someone tried to turn it off and Defender refused. Attackers do that before they use their tools.
+  It also happens when another virus protection is installed, and some programs for developers leave out their own folders. The
+  rule needs the log of Defender, which agents send if they were installed or updated with version 1.5.0 or later.
 level: high
 type: threshold
 group_by: [host.name]
@@ -18,6 +18,11 @@ where:
     event.outcome: success
     attributes.winlog.event_data.New Value|contains: ['\Real-Time Protection\Disable', '\DisableAntiSpyware', '\DisableAntiVirus', '\DisableBlockAtFirstSeen']
     attributes.winlog.event_data.New Value|endswith: '= 0x1'
+  # 6 allows what was found, 9 does nothing about it
+  - event.action: antivirus_setting_changed
+    event.outcome: success
+    attributes.winlog.event_data.New Value|contains: ['\Threats\ThreatIDDefaultAction\', '\Threats\ThreatSeverityDefaultAction\']
+    attributes.winlog.event_data.New Value|endswith: ['= 0x6', '= 0x9']
   - event.action: antivirus_setting_changed
     event.outcome: failure
     attributes.winlog.event_data.Value|contains: ['\Real-Time Protection\Disable', '\DisableAntiSpyware', '\DisableAntiVirus']
