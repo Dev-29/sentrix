@@ -20,11 +20,12 @@ type nativeStep struct {
 // parseNative reads a rule of the type threshold or sequence.
 func parseNative(root *yaml.Node) (Rule, error) {
 	var doc struct {
-		header  `yaml:",inline"`
-		Type    string      `yaml:"type"`
-		GroupBy []string    `yaml:"group_by"`
-		Window  string      `yaml:"window"`
-		Steps   []yaml.Node `yaml:"steps"`
+		header   `yaml:",inline"`
+		Type     string      `yaml:"type"`
+		GroupBy  []string    `yaml:"group_by"`
+		Window   string      `yaml:"window"`
+		Distinct *string     `yaml:"distinct"`
+		Steps    []yaml.Node `yaml:"steps"`
 		nativeStep
 	}
 	common := []string{"id", "title", "description", "level", "tags", "type", "group_by", "window"}
@@ -37,7 +38,7 @@ func parseNative(root *yaml.Node) (Rule, error) {
 	}
 	switch keys["type"].Value {
 	case "threshold":
-		_, err = mapping(root, append(common, "where", "min_count")...)
+		_, err = mapping(root, append(common, "where", "min_count", "distinct")...)
 	case "sequence":
 		_, err = mapping(root, append(common, "steps")...)
 	default:
@@ -53,8 +54,18 @@ func parseNative(root *yaml.Node) (Rule, error) {
 	if err != nil {
 		return Rule{}, err
 	}
-	if rule.groupBy, err = groupFields(doc.GroupBy); err != nil {
+	if len(doc.GroupBy) < 1 || len(doc.GroupBy) > maxGroupBy {
+		return Rule{}, fmt.Errorf("group_by must name 1 to %d fields", maxGroupBy)
+	}
+	if rule.groupBy, err = valueFields("group_by", doc.GroupBy...); err != nil {
 		return Rule{}, err
+	}
+	if doc.Distinct != nil {
+		counted, err := valueFields("distinct", *doc.Distinct)
+		if err != nil {
+			return Rule{}, err
+		}
+		rule.distinct = &counted[0]
 	}
 	rule.window, err = time.ParseDuration(doc.Window)
 	if err != nil || rule.window < time.Second || rule.window > maxWindow {
@@ -111,18 +122,17 @@ func readStep(n *yaml.Node, named bool) (step, uint64, error) {
 	return step{s.Name, where}, s.MinCount, err
 }
 
-func groupFields(names []string) ([]schema.Field, error) {
-	if len(names) < 1 || len(names) > maxGroupBy {
-		return nil, fmt.Errorf("group_by must name 1 to %d fields", maxGroupBy)
-	}
+// valueFields returns fields that have a value to compare events by. key is where the rule
+// names them.
+func valueFields(key string, names ...string) ([]schema.Field, error) {
 	var fields []schema.Field
 	for _, name := range names {
 		f, ok := schema.Lookup(name)
 		if !ok || f.Name == "attributes" || f.Type == "DateTime64(3)" {
-			return nil, fmt.Errorf("group_by: %q isn't a field that events can be grouped by", name)
+			return nil, fmt.Errorf("%s: %q isn't a field that events can be compared by", key, name)
 		}
 		if slices.Contains(fields, f) {
-			return nil, fmt.Errorf("group_by: %s is there twice", name)
+			return nil, fmt.Errorf("%s: %s is there twice", key, name)
 		}
 		fields = append(fields, f)
 	}

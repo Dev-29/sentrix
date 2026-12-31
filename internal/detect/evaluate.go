@@ -40,7 +40,7 @@ type Evidence struct {
 func find(ctx context.Context, events *clickhouse.Events, rule Rule, suppressions []clickhouse.Condition, since, until time.Time) (matches []Match, dropped int, err error) {
 	q := clickhouse.RuleQuery{
 		Counted: rule.counted.where, Final: rule.final.where, MinCount: rule.minCount,
-		GroupBy: rule.groupBy, PartialGroups: rule.partialGroups,
+		GroupBy: rule.groupBy, PartialGroups: rule.partialGroups, Distinct: rule.distinct,
 		Suppressions: suppressions, Since: since, Until: until,
 	}
 	news, err := events.NewEventTimes(ctx, q)
@@ -87,7 +87,8 @@ type evaluator struct {
 	group  []string
 	now    []clickhouse.Hit // the events with the latest time
 	recent []clickhouse.Hit // the counted events before that, from the window's start
-	count  uint64           // the sum of recent
+	count  uint64           // the sum of recent, or how many values it has
+	values map[string]int   // how often recent has each value, if the rule counts them
 	added  int              // so many of recent are evidence of a match already
 	match  *Match
 	kept   map[string]int // evidence of match by step
@@ -104,7 +105,7 @@ func (e *evaluator) add(h clickhouse.Hit) {
 	}
 	if !sameGroup {
 		e.endMatch()
-		e.group, e.recent, e.count, e.added = h.Group, nil, 0, 0
+		e.group, e.recent, e.count, e.values, e.added = h.Group, nil, 0, map[string]int{}, 0
 	}
 	e.now = append(e.now, h)
 }
@@ -115,7 +116,7 @@ func (e *evaluator) step() {
 	start := now.Add(-e.rule.window)
 	old := 0
 	for old < len(e.recent) && e.recent[old].Time.Before(start) {
-		e.count -= uint64(e.recent[old].Count)
+		e.weigh(e.recent[old], false)
 		old++
 	}
 	e.recent, e.added = e.recent[old:], max(0, e.added-old)
@@ -123,7 +124,7 @@ func (e *evaluator) step() {
 	final := false
 	for _, h := range e.now {
 		if h.Counted {
-			e.count += uint64(h.Count)
+			e.weigh(h, true)
 		}
 		final = final || h.Final
 	}
@@ -158,6 +159,25 @@ func (e *evaluator) step() {
 		e.added = len(e.recent)
 	}
 	e.now = e.now[:0]
+}
+
+// weigh adds an event to the count, or takes away one that was added before.
+func (e *evaluator) weigh(h clickhouse.Hit, isNew bool) {
+	switch {
+	case e.rule.distinct == nil && isNew:
+		e.count += uint64(h.Count)
+		return
+	case e.rule.distinct == nil:
+		e.count -= uint64(h.Count)
+		return
+	case isNew:
+		e.values[h.Value]++
+	default:
+		if e.values[h.Value]--; e.values[h.Value] == 0 {
+			delete(e.values, h.Value)
+		}
+	}
+	e.count = uint64(len(e.values))
 }
 
 func (e *evaluator) keep(h clickhouse.Hit, step string) {

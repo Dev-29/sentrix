@@ -15,6 +15,9 @@ type RuleQuery struct {
 	Final    Condition // events that can complete a match
 	MinCount uint64
 	GroupBy  []schema.Field
+	// Distinct makes MinCount count the different values of this field instead of events.
+	// Events that lack one are left out.
+	Distinct *schema.Field
 	// PartialGroups includes events that lack a value in one of the GroupBy fields.
 	PartialGroups bool
 	Suppressions  []Condition // Hit.Fits says which of them an event fits
@@ -31,6 +34,7 @@ type Hit struct {
 	Time           time.Time
 	Count          uint32   // how many times it happened
 	Group          []string // its values of the GroupBy fields
+	Value          string   // of the Distinct field
 	Counted, Final bool
 	Fits           []bool // for each of the Suppressions
 	Criticality    string // of the host
@@ -92,9 +96,13 @@ func (e *Events) Hits(ctx context.Context, q RuleQuery, r TimeRange, each func(H
 			return err
 		}
 	}
+	value, enough := "''", "sumIf(event_count, is_counted)"
+	if q.Distinct != nil {
+		value, enough = b.asText(*q.Distinct), "uniqExactIf(value, is_counted)"
+	}
 	rows, err := e.conn.Query(e.context(ctx, b), `
 		WITH hits AS (
-			SELECT event_id, toUnixTimestamp64Milli(timestamp) AS at, event_count, `+b.group(q)+` AS group_values,
+			SELECT event_id, toUnixTimestamp64Milli(timestamp) AS at, event_count, `+b.group(q)+` AS group_values, `+value+` AS value,
 				toBool(`+counted+`) AS is_counted, toBool(`+final+`) AS is_final,
 				ingested_at > `+b.time(q.Since)+` AS is_new,
 				CAST([`+strings.Join(fits, ", ")+`], 'Array(Bool)') AS fits, asset_criticality, threat_match
@@ -102,10 +110,10 @@ func (e *Events) Hits(ctx context.Context, q RuleQuery, r TimeRange, each func(H
 			WHERE timestamp >= `+b.time(r.From)+` AND timestamp <= `+b.time(r.To)+` AND `+matches+`
 			ORDER BY ingested_at LIMIT 1 BY event_id
 		)
-		SELECT event_id, at, event_count, group_values, is_counted, is_final, fits, asset_criticality, threat_match FROM hits
+		SELECT event_id, at, event_count, group_values, value, is_counted, is_final, fits, asset_criticality, threat_match FROM hits
 		WHERE group_values IN (
 			SELECT group_values FROM hits GROUP BY group_values
-			HAVING sumIf(event_count, is_counted) >= `+b.bind("UInt64", fmt.Sprint(q.MinCount))+` AND max(is_final) AND max(is_new)
+			HAVING `+enough+` >= `+b.bind("UInt64", fmt.Sprint(q.MinCount))+` AND max(is_final) AND max(is_new)
 		)
 		ORDER BY group_values, at, event_id`)
 	if err != nil {
@@ -115,7 +123,7 @@ func (e *Events) Hits(ctx context.Context, q RuleQuery, r TimeRange, each func(H
 	for rows.Next() {
 		var h Hit
 		var at int64
-		if err := rows.Scan(&h.EventID, &at, &h.Count, &h.Group, &h.Counted, &h.Final, &h.Fits, &h.Criticality, &h.ThreatMatch); err != nil {
+		if err := rows.Scan(&h.EventID, &at, &h.Count, &h.Group, &h.Value, &h.Counted, &h.Final, &h.Fits, &h.Criticality, &h.ThreatMatch); err != nil {
 			return fmt.Errorf("read the events of a rule: %w", err)
 		}
 		h.Time = time.UnixMilli(at).UTC()
@@ -133,13 +141,19 @@ func (b *builder) ruleEvents(q RuleQuery) (string, error) {
 	if err == nil && !q.PartialGroups {
 		sql += " AND NOT has(" + b.group(q) + ", '')"
 	}
+	if err == nil && q.Distinct != nil {
+		sql += " AND " + b.asText(*q.Distinct) + " != ''"
+	}
 	return sql, err
 }
 
 func (b *builder) group(q RuleQuery) string {
 	values := make([]string, len(q.GroupBy))
 	for i, f := range q.GroupBy {
-		values[i] = "ifNull(toString(" + b.field(f) + "), '')"
+		values[i] = b.asText(f)
 	}
 	return "[" + strings.Join(values, ", ") + "]"
 }
+
+// asText returns the value of a field as text, which is empty if there is none.
+func (b *builder) asText(f schema.Field) string { return "ifNull(toString(" + b.field(f) + "), '')" }

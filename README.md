@@ -303,7 +303,16 @@ Good to know when you search or write rules:
   | Security 4624, 4625 | `windows_logon` | `winlog.logon.type` says how, such as `RemoteInteractive` for Remote Desktop, and `event.reason` why it failed. Windows also writes them for its own services, and sometimes two for one login |
   | Security 4688, Sysmon 1 | `process_start` | if both are on, each process has two events |
   | Security 4697, System 7045 | `service_installed` | `service.name`, `service.command_line`, `service.account` |
+  | Security 4720 | `account_created` | `user.name` is who did it, `user.target.name` the new account |
+  | Security 4728, 4732, 4756 | `group_member_added` | `user.target.group.name` is the group. For a local account, `user.target.name` is only its number (SID) |
+  | Security 4799 | `group_members_listed` | a program asked who is in a local group. `process.executable` is the program |
+  | Security 4719 | `audit_policy_changed` | what Windows records was changed. `winlog.event_data.AuditPolicyChanges` has `%%8448` or `%%8450` if it is less |
   | Security 1102, System 104 | `log_cleared` | `user.name` is who did it, `winlog.cleared_channel` which log |
+  | PowerShell/Operational 4104 | `powershell_script` | the code is in `winlog.event_data.ScriptBlockText`. Unless a policy says otherwise, Windows records only parts that look suspicious to it |
+  | Defender 1006, 1015, 1116 | `malware_found` | `malware.name`, `file.path` |
+  | Defender 1007, 1008, 1117, 1118, 1119 | `malware_handled` | the outcome says whether Defender could remove or block it |
+  | Defender 5001, 5010, 5012 | `antivirus_disabled` | |
+  | Defender 5007, 5013 | `antivirus_setting_changed` | the outcome is `failure` if Defender refused the change (5013) |
 
   The other values are in attributes such as `winlog.event_id` and `winlog.event_data.TargetUserSid`. The text that the Event Viewer shows isn't in the event.
 - **nginx behind a proxy.** `source.ip` is the address that connected, so it is the proxy's unless you set up nginx's
@@ -419,6 +428,12 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Windows event log cleared | high |
 | auditd stopped or its rules changed | high |
 | Web server delivered a sensitive file | high |
+| PowerShell script with attack tools | high |
+| Defender found malware | high |
+| Defender turned off or weakened | high |
+| Account became administrator (Windows) | high |
+| Service with a suspicious command installed (Windows) | high |
+| Windows records less than before | high |
 | SSH brute force | medium |
 | Refused sudo command | medium |
 | Repeated wrong sudo passwords | medium |
@@ -428,6 +443,8 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Program started from a temporary folder | medium |
 | Account or access changed with sudo | medium |
 | SQL injection attempt | medium |
+| Search for ways to become administrator (Windows) | medium |
+| Windows account created | medium |
 | Web scan | low |
 
 ```sh
@@ -621,6 +638,7 @@ and may write only to its state directory. These are the settings in `C:\Program
     {"type": "eventlog", "channel": "System"},
     {"type": "eventlog", "channel": "Windows PowerShell"},
     {"type": "eventlog", "channel": "Microsoft-Windows-PowerShell/Operational"},
+    {"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"},
     {"type": "eventlog", "channel": "Microsoft-Windows-Sysmon/Operational"}
   ]
 }
@@ -628,6 +646,7 @@ and may write only to its state directory. These are the settings in `C:\Program
 
 - **Messages.** The agent writes them to the channel Application, with the source `siem-agent`.
 - **Run it again** to update the agent, or if the installation stopped half-way. It keeps the settings, the identity and the events that wait.
+- **Microsoft Defender.** Up to version 1.4, the settings had no line for its log. An update adds it once and says so. If another virus protection is installed, Windows usually turns Defender off, and the log has nothing new.
 - **If scripts are forbidden** by a group policy, `Install.cmd` can't help. Then run `install-agent.ps1` in the way that your policy allows, with the values from `Install.cmd`.
 - **Remove it** in PowerShell as administrator:
 
@@ -641,7 +660,7 @@ and may write only to its state directory. These are the settings in `C:\Program
 - **Windows doesn't record everything by itself.** `auditpol /get /category:*` shows what it does. Failed logins need "Logon", 4688 needs "Process Creation" and 4697 needs "Security
   System Extension". The command line in 4688 needs a policy of its own, "Include command line in process creation events".
 - **Sysmon** is a separate download from Microsoft. If its channel is missing, the agent says so in its log and keeps looking for it.
-- **First start.** The agent reads the last 24 hours.
+- **First start.** The agent reads the last 24 hours, also of a log that is added later.
 - **Log files** work as on Linux, with an input that has a `path`.
 - **Forwarded events.** The channel ForwardedEvents is refused, because its events have the numbers of other computers. Install the agent there.
 - **Faked events.** Any program can write to the channel Application, also in the name of another one. The SIEM therefore takes an event as a login or a cleared log only if it is in the
@@ -697,8 +716,9 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
-- The agent for Windows has been tested on one laptop with Windows 11 only, for less than a day. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
+- The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
+- The agent hasn't read the log of Microsoft Defender on a real Windows yet. Of six events that others had recorded, it understood the five that its rules need.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There

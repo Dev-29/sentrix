@@ -82,6 +82,16 @@ func TestNativeRules(t *testing.T) {
 		rule.partialGroups || rule.Level != "high" || rule.Format != FormatNative || len(rule.groupBy) != 1 {
 		t.Errorf("threshold: %+v", rule)
 	}
+	if rule.distinct != nil {
+		t.Errorf("distinct: %+v", rule.distinct)
+	}
+	rule, err = Parse([]byte(nativeHead + "type: threshold\ngroup_by: [source.ip]\nwindow: 90s\ndistinct: attributes.x\n" + where))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rule.distinct == nil || rule.distinct.Name != "attributes.x" || rule.minCount != 7 {
+		t.Errorf("distinct: %+v", rule)
+	}
 	rule, err = Parse([]byte(nativeHead + `
 type: sequence
 group_by: [source.ip, attributes.x]
@@ -130,6 +140,12 @@ func TestUnsupportedRulesAreRefused(t *testing.T) {
 		"where missing":     {threshold("where: {user.name: a}\n", ""), "where is missing"},
 		"unknown field":     {threshold("user.name: a", "user: a"), `unknown field "user"`},
 		"SQL as a field":    {threshold("user.name: a", "'1=1) OR (user_name': a"), "unknown field"},
+		"count unknown":     {threshold("min_count", "distinct: user\nmin_count"), `distinct: "user"`},
+		"count times":       {threshold("min_count", "distinct: '@timestamp'\nmin_count"), `distinct: "@timestamp"`},
+		"count all values":  {threshold("min_count", "distinct: attributes\nmin_count"), `distinct: "attributes"`},
+		"count nothing":     {threshold("min_count", "distinct: ''\nmin_count"), `distinct: ""`},
+		"count two":         {threshold("min_count", "distinct: [user.name, source.ip]\nmin_count"), "line 8"},
+		"count in steps":    {strings.Replace(steps("- {name: b, where: {user.name: b}, min_count: 1}"), "steps:", "distinct: user.name\nsteps:", 1), `"distinct" isn't supported`},
 		"steps in both":     {threshold("where:", "steps: []\nwhere:"), `"steps" isn't supported`},
 		"one step":          {steps(""), "a sequence has 2 steps"},
 		"last step's count": {steps("- {name: b, where: {user.name: b}, min_count: 2}"), "min_count of the last step must be 1"},

@@ -53,6 +53,7 @@ const (
 	authentication = "authentication"
 	configuration  = "configuration"
 	file           = "file"
+	malware        = "malware"
 	network        = "network"
 	process        = "process"
 	session        = "session"

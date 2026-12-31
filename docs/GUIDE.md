@@ -150,7 +150,7 @@ If the installation stops half-way, start it again: it goes on where it stopped.
 
 **If the server gets another address,** for example in another Wi-Fi, the agents in the same network find it again by themselves, usually within a minute. They need no new package. [More about this](OPERATIONS.md#if-the-servers-address-changes).
 
-The agent runs without root or administrator rights. On Linux it reads the journal of systemd, which has the logins, `sudo` and the messages of all services. On Windows it reads the most important channels of the event log.
+The agent runs without root or administrator rights. On Linux it reads the journal of systemd, which has the logins, `sudo` and the messages of all services. On Windows it reads the most important logs: logins, services, PowerShell and Microsoft Defender.
 
 **Without the web interface,** these commands on the server make the package and the token:
 

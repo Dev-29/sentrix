@@ -202,6 +202,7 @@ const windowsSettings = `{
     {"type": "eventlog", "channel": "System"},
     {"type": "eventlog", "channel": "Windows PowerShell"},
     {"type": "eventlog", "channel": "Microsoft-Windows-PowerShell/Operational"},
+    {"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"},
     {"type": "eventlog", "channel": "Microsoft-Windows-Sysmon/Operational"}
   ]
 }

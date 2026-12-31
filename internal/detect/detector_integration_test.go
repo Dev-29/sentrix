@@ -253,6 +253,27 @@ func TestRepeatedMessagesCount(t *testing.T) {
 	e.want("18+1 and 19+1 failures", "high host.name=web01 source.ip=203.0.113.1: 3 events")
 }
 
+// A rule can count different values instead of events. An event without a value counts
+// for nothing, and a value that is there twice only once.
+func TestDifferentValuesCount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, "id: 11111111-2222-4333-8444-555555555555\ntitle: T\nlevel: low\ntype: threshold\ngroup_by: [source.ip]\nwindow: 1m\n"+
+		"distinct: attributes.port\nmin_count: 3\nwhere: { event.outcome: failure }\n")
+	try := func(ip string, ports ...string) {
+		for i, port := range ports {
+			ev := login(fmt.Sprintf("%s-%d", ip, i), ip, time.Now().Add(-time.Minute+time.Duration(i)*time.Second), "failure")
+			ev.EventCount = 5
+			if port != "" {
+				ev.Attributes["port"] = port
+			}
+			e.insert(ev)
+		}
+	}
+	try("203.0.113.1", "a", "b", "a", "b", "", "")
+	try("203.0.113.2", "a", "b", "a", "", "' OR 1=1")
+	e.want("two and three different ports", "low source.ip=203.0.113.2: 4 events")
+}
+
 // An event gets its ingested_at before the insert, which can take a while. By then
 // the detector has already searched that time.
 func TestSlowInsertsAreFound(t *testing.T) {
@@ -523,8 +544,8 @@ func starterRules(t *testing.T) (sources []string) {
 func starterFiles(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob("../../rules/*/*.yml")
-	if err != nil || len(files) != 18 {
-		t.Fatalf("found %d starter rules, want 18: %v", len(files), err)
+	if err != nil || len(files) != 26 {
+		t.Fatalf("found %d starter rules, want 26: %v", len(files), err)
 	}
 	return files
 }

@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The 18 rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 26 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -60,12 +60,24 @@ tags: [attack.t1110]
 | `group_by` | 1 to 5 fields. Events are counted separately for each combination of values. An event without one of them is skipped. |
 | `window` | from `1s` to `24h`; all events of a match lie within it |
 | `where`, `min_count` | for a threshold: which events count, and how many it takes |
+| `distinct` | optional, for a threshold: a field. Then `min_count` is how many different values of it there must be, not how many events. Events without a value don't count. |
 | `steps` | for a sequence: two steps, each with `name`, `where` and `min_count` |
 
 In a sequence, the first step's events must come before the event of the last step or have the same time, because many logs
 record only seconds. The last step's `min_count` must be 1.
 
 An event that stands for several, such as `message repeated 5 times`, counts as that many.
+
+With `distinct`, a rule finds what tries many different things, such as one address that tries many users. This one reports 10 different users, but not one user who fails 100 times:
+
+```yaml
+type: threshold
+group_by: [source.ip]
+window: 10m
+where: { event.category: authentication, event.outcome: failure }
+distinct: user.name
+min_count: 10
+```
 
 ### Conditions in `where`
 
@@ -108,7 +120,7 @@ Everything else that a parser finds is an attribute. Write `attributes.` before 
 | `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
 | `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
 | `linux.audit` | `audit.key`, `audit.type`, `audit.id`, `audit.syscall`, `audit.exit`, `audit.op`, `audit.result`, `file.path`, `file.previous_path`, `user.audit.name`, `user.effective.name`, `user.target.name`, `process.parent.pid`, `process.tty`, `process.working_directory`, `service.name` |
-| `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
+| `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `user.target.group.name`, `file.path`, `malware.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
 | `json` | every name in the line that isn't a field above |
 | Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
 
@@ -221,6 +233,20 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 - **"Program started from a temporary folder"** sees `/tmp/tool` but not `bash /tmp/tool`, because then the program is `/usr/bin/bash`. Compilers cause false alarms: `go run` and `go test` start their programs from `/tmp`.
 - **"auditd stopped or its rules changed"** is the last alert you get about what auditd would have seen. It doesn't notice `kill -9`, after which systemd starts auditd again,
   and not rules that systemd loads, because that happens at every start of the host.
+
+**winPEAS** does the same on Windows. It ran twice on a laptop with Windows 11, and at first Sentrix had no rule for it. Two rules were added that find both runs, and nothing else in the 25,521 events that the laptop had sent in three days:
+
+- **"Search for ways to become administrator"** reports a program that asks for the members of 10 different local groups. winPEAS asked for 18, and no other program on that laptop for more than two within 5 minutes. Windows 11 recorded this without a change of its settings.
+  Programs that make an inventory of hosts may do the same. Add a [suppression](../README.md#suppressions) for them, for example for their `process.executable`.
+- **"PowerShell script with attack tools"** looks for names and commands that are typical for attacks. Whoever changes these names gets past it. Windows records only the parts of a script that look suspicious to it, unless a policy turns on the logging of all scripts.
+- Only `winPEAS.ps1` was tried, not `winPEAS.exe` or `winPEAS.bat`.
+
+**The other six rules for Windows** have never seen an attack on a real host. They were tried with invented events, those about Defender also with six recorded ones, and none of them raised a false alert on that laptop. Their limits:
+
+- **"Defender found malware" and "Defender turned off or weakened"** need the log of Defender, which agents send if they were installed or updated with version 1.5.0 or later. If another virus protection is installed, Defender usually has nothing to report.
+- **"Windows account created", "Account became administrator" and "Windows records less than before"** need what Windows records by default. If someone turns that off with `auditpol`, the last of them is the only one that reports it.
+- **"Account became administrator"** knows the group Administrators and the three groups of administrators in a domain. It doesn't report someone who gets the same rights in another way, for example with the group Backup Operators.
+- **"Service with a suspicious command installed"** looks at the command only. A service that starts a harmful program from `C:\Windows` looks like any other.
 
 So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

@@ -41,8 +41,9 @@ type Rule struct {
 	partialGroups bool // events that lack a groupBy field are a group too
 	window        time.Duration
 	minCount      uint64
-	counted       step // events that must reach minCount within the window
-	final         step // events that can complete a match
+	distinct      *schema.Field // minCount is about its different values, not about events
+	counted       step          // events that must reach minCount within the window
+	final         step          // events that can complete a match
 }
 
 type step struct {

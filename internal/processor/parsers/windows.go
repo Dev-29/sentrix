@@ -32,8 +32,10 @@ const (
 	windowsEventData = "winlog.event_data."
 	windowsUserData  = "winlog.user_data."
 
-	windowsAudit = "Microsoft-Windows-Security-Auditing"
-	windowsLog   = "Microsoft-Windows-Eventlog"
+	windowsAudit      = "Microsoft-Windows-Security-Auditing"
+	windowsLog        = "Microsoft-Windows-Eventlog"
+	windowsPowerShell = "Microsoft-Windows-PowerShell"
+	windowsDefender   = "Microsoft-Windows-Windows Defender"
 )
 
 // windowsKinds are the events that get more than attributes. The channel counts too:
@@ -43,11 +45,33 @@ var windowsKinds = map[windowsKind]func(*schema.Event, windowsRecord){
 	{windowsAudit, "Security", "4625"}: windowsLogon,
 	{windowsAudit, "Security", "4688"}: windowsProcess,
 	{windowsAudit, "Security", "4697"}: windowsService,
+	{windowsAudit, "Security", "4719"}: windowsAuditPolicy,
+	{windowsAudit, "Security", "4720"}: windowsAccount,
+	{windowsAudit, "Security", "4728"}: windowsGroupMember, // of a global group in a domain
+	{windowsAudit, "Security", "4732"}: windowsGroupMember, // of a local group
+	{windowsAudit, "Security", "4756"}: windowsGroupMember, // of a universal group in a domain
+	{windowsAudit, "Security", "4799"}: windowsGroupListed,
 	{windowsLog, "Security", "1102"}:   windowsLogCleared,
 	{windowsLog, "System", "104"}:      windowsLogCleared,
 
 	{"Service Control Manager", "System", "7045"}:                             windowsService,
 	{"Microsoft-Windows-Sysmon", "Microsoft-Windows-Sysmon/Operational", "1"}: sysmonProcess,
+
+	{windowsPowerShell, windowsPowerShell + "/Operational", "4104"}: powerShellScript,
+
+	{windowsDefender, windowsDefender + "/Operational", "1006"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1007"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1008"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1015"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1116"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1117"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1118"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "1119"}: defenderMalware,
+	{windowsDefender, windowsDefender + "/Operational", "5001"}: defenderSetting,
+	{windowsDefender, windowsDefender + "/Operational", "5007"}: defenderSetting,
+	{windowsDefender, windowsDefender + "/Operational", "5010"}: defenderSetting,
+	{windowsDefender, windowsDefender + "/Operational", "5012"}: defenderSetting,
+	{windowsDefender, windowsDefender + "/Operational", "5013"}: defenderSetting,
 }
 
 // windowsEvent parses an event of the Windows Event Log in the XML that Windows
@@ -183,6 +207,86 @@ func windowsLogCleared(ev *schema.Event, r windowsRecord) {
 		channel = r.value("Channel")
 	}
 	setPresent(ev.Attributes, "winlog.cleared_channel", channel)
+}
+
+// windowsAuditPolicy is about what Windows records. The values say what was added or
+// removed in numbers such as %%8448.
+func windowsAuditPolicy(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = configuration, "audit_policy_changed", success
+	windowsSubject(ev, r)
+}
+
+func windowsAccount(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = configuration, "account_created", success
+	windowsSubject(ev, r)
+	setPresent(ev.Attributes, "user.target.name", r.value("TargetUserName"))
+}
+
+// windowsGroupMember has the name of the member only in a domain. For a local account it
+// says no more than its number.
+func windowsGroupMember(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = configuration, "group_member_added", success
+	windowsSubject(ev, r)
+	setPresent(ev.Attributes, "user.target.name", cmp.Or(r.value("MemberName"), r.value("MemberSid")))
+	setPresent(ev.Attributes, "user.target.group.name", r.value("TargetUserName"))
+}
+
+// windowsGroupListed is about a program that asked who is in a local group.
+func windowsGroupListed(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = process, "group_members_listed", success
+	windowsSubject(ev, r)
+	setPresent(ev.Attributes, "user.target.group.name", r.value("TargetUserName"))
+	ev.ProcessExecutable = r.value("CallerProcessName")
+	ev.ProcessName = windowsBase(ev.ProcessExecutable)
+	ev.ProcessPID = windowsPID(r.value("CallerProcessId"))
+}
+
+// powerShellScript is a part of a script that PowerShell is about to run.
+func powerShellScript(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = process, "powershell_script", unknown
+	setPresent(ev.Attributes, "file.path", r.value("Path"))
+}
+
+// defenderMalware reads what Microsoft Defender found, or what it did about it. Most of the
+// texts are in the language of the host, but not the name.
+func defenderMalware(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = malware, "malware_found", unknown
+	switch r.kind.id {
+	case "1007", "1117":
+		ev.EventAction, ev.EventOutcome = "malware_handled", success
+		if code := r.value("Error Code"); code != "" && strings.Trim(code, "0x") != "" {
+			ev.EventOutcome = failure
+		}
+	case "1008", "1118", "1119":
+		ev.EventAction, ev.EventOutcome = "malware_handled", failure
+	}
+	domain, user, found := strings.Cut(cmp.Or(r.value("Detection User"), r.value("User")), `\`)
+	if !found {
+		domain, user = "", domain
+	}
+	ev.UserName = user
+	setPresent(ev.Attributes, "user.domain", domain)
+	setPresent(ev.Attributes, "malware.name", r.value("Threat Name"))
+	// Such as containerfile:_C:\a.zip; file:_C:\a.zip->b.exe
+	path, _, _ := strings.Cut(r.value("Path"), "; ")
+	if _, after, found := strings.Cut(path, ":_"); found {
+		path = after
+	}
+	setPresent(ev.Attributes, "file.path", path)
+	if program := r.value("Process Name"); strings.Contains(program, `\`) { // otherwise a word for unknown
+		ev.ProcessExecutable, ev.ProcessName = program, windowsBase(program)
+	}
+}
+
+// defenderSetting is about the protection itself.
+func defenderSetting(ev *schema.Event, r windowsRecord) {
+	ev.EventCategory, ev.EventAction, ev.EventOutcome = configuration, "antivirus_disabled", success
+	switch r.kind.id {
+	case "5007":
+		ev.EventAction = "antivirus_setting_changed"
+	case "5013": // by its protection against tampering
+		ev.EventAction, ev.EventOutcome = "antivirus_setting_changed", failure
+	}
 }
 
 // windowsSubject fills in who did it.

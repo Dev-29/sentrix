@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"sentrix/internal/schema"
 	"sentrix/internal/store/clickhouse"
 )
 
@@ -116,13 +117,16 @@ func TestEvaluatorFollowsTheDefinition(t *testing.T) {
 	for range 20_000 {
 		rule := sequence(time.Duration(1+rnd.IntN(8))*time.Second, uint64(1+rnd.IntN(6)))
 		threshold := rnd.IntN(3) == 0
+		if threshold && rnd.IntN(2) == 0 {
+			rule.distinct = &schema.Field{}
+		}
 		var events []clickhouse.Hit
 		for g := range 1 + rnd.IntN(3) {
 			var group []clickhouse.Hit
 			for i := range rnd.IntN(16) {
 				h := clickhouse.Hit{
 					EventID: fmt.Sprintf("%d-%d", g, i), Time: t0.Add(time.Duration(rnd.IntN(25)) * time.Second), Count: uint32(1 + rnd.IntN(3)/2),
-					Group: []string{fmt.Sprint(g)}, Counted: rnd.IntN(4) > 0,
+					Group: []string{fmt.Sprint(g)}, Counted: rnd.IntN(4) > 0, Value: string(rune('a' + rnd.IntN(7))),
 				}
 				h.Final = !h.Counted || threshold || rnd.IntN(6) == 0
 				group = append(group, h)
@@ -134,7 +138,7 @@ func TestEvaluatorFollowsTheDefinition(t *testing.T) {
 		want := byDefinition(rule, events)
 		matched += len(want)
 		if describe(got) != describe(want) {
-			t.Fatalf("window %s, min_count %d, events %+v\ngot  %s\nwant %s", rule.window, rule.minCount, events, describe(got), describe(want))
+			t.Fatalf("window %s, min_count %d, distinct %t, events %+v\ngot  %s\nwant %s", rule.window, rule.minCount, rule.distinct != nil, events, describe(got), describe(want))
 		}
 	}
 	if matched < 10_000 {
@@ -149,14 +153,18 @@ func byDefinition(rule Rule, events []clickhouse.Hit) []Match {
 		if !last.Final {
 			continue
 		}
-		count := uint64(0)
+		count, values := uint64(0), map[string]bool{}
 		var window []clickhouse.Hit
 		for _, h := range events {
 			inside := h.Group[0] == last.Group[0] && !h.Time.After(last.Time) && !h.Time.Before(last.Time.Add(-rule.window))
 			if inside && h.Counted {
 				count += uint64(h.Count)
+				values[h.Value] = true
 				window = append(window, h)
 			}
+		}
+		if rule.distinct != nil {
+			count = uint64(len(values))
 		}
 		if count < rule.minCount {
 			continue

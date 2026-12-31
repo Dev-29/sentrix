@@ -324,6 +324,84 @@ test('events of auditd say what happened', async () => {
   await page.unroute('**/api/search')
 })
 
+test('events of Windows and their alerts say what happened', async () => {
+  const page = as('viewer')
+  const time = '2026-01-02T03:04:05Z'
+  const event = (id: string, action: string, fields: Record<string, string>, attributes: Record<string, string>) => ({
+    id,
+    time,
+    fields: { raw: "<Event xmlns='x'/>", 'host.name': 'win11-07', 'event.action': action, ...fields },
+    attributes: { 'winlog.event_id': '1', ...attributes },
+    shortened: false,
+  })
+  const alice = { 'user.name': 'alice', 'event.category': 'configuration' }
+  const listed = (id: string, group: string) => event(id, 'group_members_listed', { 'user.name': 'alice', 'process.name': 'powershell.exe' }, { 'user.target.group.name': group })
+  const malware = { 'event.category': 'malware' }
+  const tool = { 'malware.name': 'HackTool:PowerShell/WinPEAS', 'file.path': setup.hostile }
+  const value = (name: string, text: string) => ({ [`winlog.event_data.${name}`]: text })
+  // The events of an alert, what each line says, and the sentence about all of them.
+  const cases: [ReturnType<typeof event>[], string[], string][] = [
+    [
+      [listed('a', 'Guests'), listed('b', setup.hostile)],
+      ['powershell.exe asked who is in the group Guests', `powershell.exe asked who is in the group ${setup.hostile}`],
+      'powershell.exe asked who is in 2 different groups on win11-07 as alice',
+    ],
+    [[event('c', 'account_created', alice, { 'user.target.name': setup.hostile })], [`Account ${setup.hostile} created`], `alice created the account ${setup.hostile} on win11-07`],
+    [
+      [event('d', 'group_member_added', alice, { 'user.target.name': 'S-1-5-21-1', 'user.target.group.name': 'Administrators' })],
+      ['S-1-5-21-1 added to the group Administrators'],
+      'alice added S-1-5-21-1 to the group Administrators on win11-07',
+    ],
+    [
+      [event('e', 'service_installed', {}, { 'service.name': 'x', 'service.command_line': 'cmd /c a.exe' })],
+      ['Service x installed: cmd /c a.exe'],
+      'Someone installed the service x on win11-07, which starts cmd /c a.exe',
+    ],
+    [[event('f', 'audit_policy_changed', alice, {})], ['Changed what Windows records'], 'alice changed what Windows records on win11-07'],
+    [[event('g', 'powershell_script', {}, value('ScriptBlockText', '\n  Start-ACLCheck'))], ['Start-ACLCheck'], 'PowerShell ran a part of a script that matches the rule on win11-07'],
+    [
+      [event('h', 'malware_found', malware, tool), event('i', 'malware_handled', { ...malware, 'event.outcome': 'success' }, tool)],
+      [`Found HackTool:PowerShell/WinPEAS in ${setup.hostile}`, `Removed or blocked HackTool:PowerShell/WinPEAS in ${setup.hostile}`],
+      'Microsoft Defender found HackTool:PowerShell/WinPEAS on win11-07 and removed or blocked it',
+    ],
+    [[event('j', 'malware_handled', { ...malware, 'event.outcome': 'failure' }, {})], ['Couldn’t remove or block malware'], 'Microsoft Defender found malware on win11-07 and couldn’t remove or block it every time'],
+    [
+      [event('k', 'antivirus_disabled', {}, {}), event('l', 'antivirus_setting_changed', {}, value('New Value', 'Exclusions = 1')), event('m', 'antivirus_setting_changed', {}, value('Old Value', 'y = 2'))],
+      ['A part of Microsoft Defender was turned off', 'Setting of Defender changed: Exclusions = 1', 'Setting of Defender removed: y = 2'],
+      'Microsoft Defender was turned off or weakened on win11-07',
+    ],
+    [
+      [event('n', 'antivirus_setting_changed', { 'event.outcome': 'failure' }, value('Value', 'z = 1'))],
+      ['Defender refused a change: z = 1'],
+      'Someone tried to weaken Microsoft Defender on win11-07, and it refused',
+    ],
+  ]
+  for (const [i, [events, lines, sentence]] of cases.entries()) {
+    const alert = {
+      ...{ id: 900 + i, rule_id: setup.rule, title: 'T', level: 'high', status: 'open', risk_score: 73, group: [], threat_match: false, more_events: false },
+      ...{ first_event_at: time, last_event_at: time, created_at: time, events: events.length, notes: [], notifications: [] },
+    }
+    await page.route(`**/api/alerts/${alert.id}`, (route) => route.fulfill({ status: 200, json: alert }))
+    await page.route(`**/api/alerts/${alert.id}/events`, (route) => route.fulfill({ status: 200, json: { events: events.map((e) => ({ event_id: e.id, time, event: e })) } }))
+    await page.goto(`/alerts/${alert.id}`)
+    await expect(page.locator('.story h2')).toContainText(sentence)
+    await expect(page.locator('.event .summary code')).toHaveText(lines)
+    await picture(page, `alert-windows-${i}`)
+  }
+
+  const others = [
+    event('o', 'windows_logon', { 'event.outcome': 'failure', 'user.name': 'alice', 'source.ip': setup.attacker }, {}),
+    event('p', 'process_start', { 'process.command_line': 'whoami /all' }, {}),
+    event('q', '', {}, {}),
+  ]
+  await page.route('**/api/search', (route) => route.fulfill({ status: 200, json: { events: others } }))
+  await page.goto('/search?range=30d')
+  const want = [`Failed login as alice from ${setup.attacker}`, 'whoami /all', '<Event']
+  await expect(rows(page)).toHaveCount(want.length)
+  for (const [i, text] of want.entries()) await expect(rows(page).nth(i)).toContainText(text)
+  await page.unrouteAll()
+})
+
 // The server's own tests make real searches run into the limits. Here its answers
 // are given, to see what the page does with them.
 test('a search that reaches a limit says so and can go on', async () => {

@@ -51,6 +51,30 @@ function Assert-OwnStateDir {
     }
 }
 
+# Before 1.5.0, the settings had no log of Defender. An update adds it, but only that
+# one: whoever removes it later has a reason.
+function Add-DefenderLog {
+    $entry = '{"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"}'
+    $new = "$installedConfig.new"
+    try {
+        if ((& $exe version) -notmatch ' v1\.[0-4]\.') { return }
+        $text = [IO.File]::ReadAllText($installedConfig)
+        $logs = [regex]::Matches($text, '(\s*)\{[^{}]*"eventlog"[^{}]*\}')
+        if ($logs.Count -eq 0 -or $text -like '*Windows Defender/Operational*') { return }
+        # It goes behind the last log of Windows, in the same way.
+        $last = $logs[$logs.Count - 1]
+        $space = $last.Groups[1].Value
+        if (-not $space) { $space = ' ' }
+        [IO.File]::WriteAllText($new, $text.Insert($last.Index + $last.Length, ",$space$entry")) # without a byte order mark
+        Invoke-Program $Agent @('check-config', '--config', $new) | Out-Null
+        Move-Item -LiteralPath $new -Destination $installedConfig -Force
+        Write-Host "The agent now also reads the log of Microsoft Defender. $installedConfig has a new line for it."
+    } catch {
+        Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
+        Write-Host "NOTE: the agent doesn't read the log of Microsoft Defender yet ($($_.Exception.Message)). Add this input to ${installedConfig}: $entry"
+    }
+}
+
 function Install-Agent {
     # Look at everything first, so that nothing is changed if something is missing.
     foreach ($file in $Agent, $Config) {
@@ -67,6 +91,8 @@ function Install-Agent {
 
     $service = Get-Service -Name $name -ErrorAction SilentlyContinue
     if ($service) { Stop-Service -Name $name }
+
+    if ($isInstalled) { Add-DefenderLog }
 
     # Only administrators can change what is in Program Files.
     New-Item -ItemType Directory -Path $programDir -Force | Out-Null

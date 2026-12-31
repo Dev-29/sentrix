@@ -1,10 +1,13 @@
 // What the events of an alert say, in a sentence and as a chain of steps. Everything
 // here comes from the events. If they don't fit a known pattern, it says less.
 import {
+  Bug,
+  Cog,
   Command,
   Cpu,
   Eraser,
   FileLock,
+  FileWarning,
   Globe,
   KeyRound,
   type LucideIcon,
@@ -12,7 +15,9 @@ import {
   Server,
   ShieldX,
   Terminal,
+  UserPlus,
   UserRound,
+  UsersRound,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Alert, Evidence, LogEvent } from './api'
@@ -60,6 +65,41 @@ function recorded(v: (name: string) => string): string {
   return `${v('process.name')}: ${verb} ${v('file.path')}${end}`
 }
 
+// inWindows says what an event of Windows is about. Its raw text is XML.
+function inWindows(v: (name: string) => string): string {
+  const program = v('process.name') || v('process.executable') || 'A program'
+  const refused = v('event.outcome') === 'failure'
+  const malware = [v('malware.name') || 'malware', v('file.path') && `in ${v('file.path')}`].filter(Boolean).join(' ')
+  switch (v('event.action')) {
+    case 'process_start':
+      return v('process.command_line') || v('process.executable')
+    case 'windows_logon':
+      return `${refused ? 'Failed login' : 'Login'} as ${v('user.name')}${v('source.ip') && ` from ${v('source.ip')}`}`
+    case 'service_installed':
+      return `Service ${v('service.name')} installed: ${v('service.command_line')}`
+    case 'account_created':
+      return `Account ${v('user.target.name')} created`
+    case 'group_member_added':
+      return `${v('user.target.name')} added to the group ${v('user.target.group.name')}`
+    case 'group_members_listed':
+      return `${program} asked who is in the group ${v('user.target.group.name')}`
+    case 'audit_policy_changed':
+      return 'Changed what Windows records'
+    case 'powershell_script':
+      return v('winlog.event_data.ScriptBlockText').trim()
+    case 'malware_found':
+      return `Found ${malware}`
+    case 'malware_handled':
+      return `${refused ? 'Couldn’t remove or block' : 'Removed or blocked'} ${malware}`
+    case 'antivirus_disabled':
+      return 'A part of Microsoft Defender was turned off'
+    case 'antivirus_setting_changed':
+      if (refused) return `Defender refused a change: ${v('winlog.event_data.Value')}`
+      return `Setting of Defender ${v('winlog.event_data.New Value') ? `changed: ${v('winlog.event_data.New Value')}` : `removed: ${v('winlog.event_data.Old Value')}`}`
+  }
+  return ''
+}
+
 // oneLine says in a few words what an event is about.
 export function oneLine(event: LogEvent): string {
   const v = (name: string) => valueOf(event, name)
@@ -72,13 +112,15 @@ export function oneLine(event: LogEvent): string {
   if (v('http.request.method')) return [v('http.request.method'), v('url.path') + (v('url.query') ? `?${v('url.query')}` : ''), v('http.response.status_code')].join(' ')
   if (action === 'log_cleared' && v('winlog.cleared_channel')) return `Log ${v('winlog.cleared_channel')} cleared`
   if (v('audit.type')) return recorded(v) || v('raw')
+  if (v('winlog.event_id')) return inWindows(v) || v('message') || v('raw')
   return v('message') || v('raw')
 }
 
 // who says who an event is about.
 export function who(event: LogEvent): string {
   const user = valueOf(event, 'user.name')
-  const target = valueOf(event, 'user.target.name')
+  // Elsewhere, the target is an account that the user changed.
+  const target = valueOf(event, 'event.category') === 'configuration' ? '' : valueOf(event, 'user.target.name')
   if (user && target && target !== user) return `${user} as ${target}`
   return user || valueOf(event, 'source.ip')
 }
@@ -174,6 +216,109 @@ export function tellStory(alert: Alert, evidence: Evidence[]): Story {
         </>
       ),
       steps: [...step('User', 'user.name', UserRound, 'user'), ...host, ...step('Cleared the log', 'winlog.cleared_channel', Eraser, 'log', 'attributes.winlog.cleared_channel')],
+    }
+  }
+  const windows = events.length > 0 && events.every((e) => valueOf(e, 'winlog.event_id'))
+  const someone = all('user.name').length > 0 ? oneOf('user.name', 'user') : 'Someone'
+  const user = step('User', 'user.name', UserRound, 'user')
+  const attribute = (label: string, name: string, icon: LucideIcon, noun: string) => step(label, name, icon, noun, `attributes.${name}`)
+  if (windows && actions.length === 1 && actions[0] === 'group_members_listed') {
+    return {
+      sentence: (
+        <>
+          {oneOf('process.name', 'program')} asked who is in {oneOf('user.target.group.name', 'different group')}
+          {onHost}
+          {all('user.name').length > 0 && <> as {oneOf('user.name', 'user')}</>}
+          {often}
+        </>
+      ),
+      steps: [...user, ...step('With', 'process.name', Cpu, 'program'), ...host, ...attribute('Looked at', 'user.target.group.name', UsersRound, 'group')],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'account_created') {
+    return {
+      sentence: (
+        <>
+          {someone} created {all('user.target.name').length === 1 && 'the account '}
+          {oneOf('user.target.name', 'account')}
+          {onHost}
+        </>
+      ),
+      steps: [...user, ...host, ...attribute('Created', 'user.target.name', UserPlus, 'account')],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'group_member_added') {
+    return {
+      sentence: (
+        <>
+          {someone} added {oneOf('user.target.name', 'account')} to {all('user.target.group.name').length === 1 && 'the group '}
+          {oneOf('user.target.group.name', 'group')}
+          {onHost}
+        </>
+      ),
+      steps: [...user, ...host, ...attribute('Added', 'user.target.name', UserPlus, 'account'), ...attribute('To the group', 'user.target.group.name', UsersRound, 'group')],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'service_installed') {
+    return {
+      sentence: (
+        <>
+          {someone} installed {all('service.name').length === 1 && 'the service '}
+          {oneOf('service.name', 'service')}
+          {onHost}
+          {all('service.command_line').length === 1 && <>, which starts {oneOf('service.command_line', 'command')}</>}
+        </>
+      ),
+      steps: [...user, ...host, ...attribute('New service', 'service.name', Cog, 'service'), ...attribute('Starts', 'service.command_line', Command, 'command')],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'audit_policy_changed') {
+    return {
+      sentence: (
+        <>
+          {someone} changed what Windows records{onHost}
+          {often}
+        </>
+      ),
+      steps: [...user, ...host, { label: 'Changed', value: 'What Windows records', icon: Eraser }],
+    }
+  }
+  if (windows && actions.length === 1 && actions[0] === 'powershell_script') {
+    return {
+      sentence: (
+        <>
+          PowerShell ran {n === 1 ? 'a part of a script that matches' : `${many(n, 'part')} of scripts that match`} the rule{onHost}
+        </>
+      ),
+      steps: [...attribute('Script', 'file.path', Terminal, 'file'), ...step('With', 'winlog.provider_name', Cpu, 'program', 'attributes.winlog.provider_name'), ...host],
+    }
+  }
+  if (windows && events.every((e) => valueOf(e, 'event.category') === 'malware')) {
+    const handled = events.filter((e) => valueOf(e, 'event.action') === 'malware_handled')
+    const failed = handled.filter((e) => valueOf(e, 'event.outcome') === 'failure').length
+    return {
+      sentence: (
+        <>
+          Microsoft Defender found {all('malware.name').length > 0 ? oneOf('malware.name', 'kind') : 'malware'}
+          {onHost}
+          {failed > 0 ? ' and couldn’t remove or block it every time' : handled.length > 0 && ' and removed or blocked it'}
+        </>
+      ),
+      steps: [...user, ...attribute('In', 'file.path', FileWarning, 'file'), ...host, ...attribute('Found', 'malware.name', Bug, 'kind')],
+    }
+  }
+  if (windows && actions.every((a) => a.startsWith('antivirus_'))) {
+    const refused = failures === events.length
+    return {
+      sentence: (
+        <>
+          {refused ? 'Someone tried to weaken Microsoft Defender' : 'Microsoft Defender was turned off or weakened'}
+          {onHost}
+          {refused && ', and it refused'}
+          {often}
+        </>
+      ),
+      steps: [...host, { label: refused ? 'Tried to weaken' : 'Weakened', value: 'Microsoft Defender', icon: ShieldX }],
     }
   }
   if (events.some((e) => valueOf(e, 'http.request.method'))) {

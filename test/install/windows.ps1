@@ -55,10 +55,12 @@ function New-Computer([string] $Url = 'https://siem.example:8443') {
 #!/bin/sh
 echo "`$@" >>'$dir/program'
 case "`$1" in
-  version) echo 'siem-agent v9' ;;
-  check-config) [ ! -e '$dir/bad' ] || exit 1 ;;
+  version) sed -n 's/^# version /siem-agent /p' "`$0" | tail -n 1 ;;
+  check-config) [ ! -e '$dir/bad' ] || exit 1; case "`$3" in *.new) [ ! -e '$dir/bad-new' ] || exit 1 ;; esac ;;
   enroll) [ ! -e '$dir/no-token' ] || exit 1; echo key >'$state/identity.pem'; echo 'enrolled as agent-7' ;;
 esac
+exit
+# version v9
 "@)
     chmod +x "$package/siem-agent.exe"
     $script:computer = $dir
@@ -101,6 +103,36 @@ try {
     [IO.File]::WriteAllText("$package/agent.json", [IO.File]::ReadAllText("$package/agent.json").Replace('siem.example', 'other.example'))
     Install
     Assert 'an agent that works keeps its server' ($code -eq 0 -and $output -like '*NOTE: *https://siem.example:8443*https://other.example:8443*' -and [IO.File]::ReadAllText($installed) -ceq $settings)
+
+    # Before 1.5.0, no agent read the log of Defender. An update adds it once
+    $defender = '{"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"}'
+    $security = '{"type": "eventlog", "channel": "Security"}'
+    $file = '{"type": "file", "path": "C:\\app.log", "source_type": "app"}'
+    foreach ($case in @(
+            @('the usual settings', 'v1.4.0 go1.27.5 windows/amd64', "[`r`n    $security`r`n  ]", "[`r`n    $security,`r`n    $defender`r`n  ]", '*also reads the log of Microsoft Defender*'),
+            @('own settings', 'v1.2.0', "[$security, $file]", "[$security, $defender, $file]", '*also reads the log of Microsoft Defender*'),
+            @('only files', 'v1.4.0', "[$file]", "[$file]", ''),
+            @('it is there', 'v1.4.0', "[$defender]", "[$defender]", ''),
+            @('removed on purpose', 'v1.5.0', "[$security]", "[$security]", ''),
+            @('a much newer version', 'v1.40.0', "[$security]", "[$security]", ''),
+            @('settings that would be wrong', 'v1.4.0', "[$security]", "[$security]", '*NOTE: *Add this input*Windows Defender/Operational*'))) {
+        New-Computer
+        $what, $version, $before, $after, $says = $case
+        $new = [IO.File]::ReadAllText("$package/siem-agent.exe")
+        [IO.File]::WriteAllText("$package/siem-agent.exe", $new.Replace('# version v9', "# version $version"))
+        Install
+        [IO.File]::WriteAllText("$package/siem-agent.exe", $new)
+        $settings = [IO.File]::ReadAllText($installed)
+        [IO.File]::WriteAllText($installed, $settings.Replace('[]', $before))
+        if ($what -eq 'settings that would be wrong') { [void] [IO.File]::Create("$computer/bad-new").Close() }
+        Install
+        Assert "the log of Defender: $what" ($code -eq 0 -and [IO.File]::ReadAllText($installed) -ceq $settings.Replace('[]', $after) -and
+            [IO.File]::ReadAllBytes($installed)[0] -eq [byte][char]'{' -and -not [IO.File]::Exists("$installed.new") -and
+            $(if ($says) { $output -like $says } else { $output -notlike '*Defender*' }))
+        $settings = [IO.File]::ReadAllText($installed)
+        Install
+        Assert "the log of Defender, once more: $what" ($code -eq 0 -and [IO.File]::ReadAllText($installed) -ceq $settings -and $output -notlike '*Defender*')
+    }
 
     # The enrolment fails, and the next package has another address
     New-Computer 'https://old.example:8443'

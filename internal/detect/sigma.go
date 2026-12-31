@@ -50,7 +50,7 @@ func parseSigma(root *yaml.Node) (Rule, error) {
 	if err != nil {
 		return Rule{}, err
 	}
-	if rule.groupBy, err = groupFields(sigmaGroup); err != nil {
+	if rule.groupBy, err = valueFields("group_by", sigmaGroup...); err != nil {
 		return Rule{}, err
 	}
 	rule.partialGroups, rule.window, rule.minCount = true, sigmaWindow, 1

@@ -213,6 +213,7 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 		{"program for Linux", files["siem-agent"], "program siem-agent\x00\xff\n"},
 		{"Install.cmd", forWindows["Install.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause"},
 		{"settings for Windows", forWindows["agent.json"], `"server_url": "https://siem.example:8443"`},
+		{"settings for Windows", forWindows["agent.json"], `{"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"}`},
 		{"program for Windows", forWindows["siem-agent.exe"], "program siem-agent.exe\x00\xff\n"},
 	} {
 		if !strings.Contains(tc.text, tc.want) {

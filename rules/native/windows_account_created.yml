@@ -1,0 +1,13 @@
+id: c809657f-c38c-4444-bdd5-3db7ea01d6c5
+title: Windows account created
+description: >
+  Someone created a user on a Windows host, or in the domain if the host is a domain controller. Intruders do that to come
+  back later. Ask the administrator whether the account is wanted. Some programs create accounts for themselves when they are
+  installed, and a large update of Windows can create the existing ones again.
+level: medium
+type: threshold
+group_by: [host.name, attributes.user.target.name]
+window: 5m
+where: { event.action: account_created }
+min_count: 1
+tags: [attack.persistence, attack.t1136.001]

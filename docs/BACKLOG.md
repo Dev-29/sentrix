@@ -15,7 +15,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Check stored events against newly imported indicators.
 - Add commands that list the imported assets and feeds.
 - Support `contains|all`, `*` inside values and Sigma's standard field names, so that more public Sigma rules work unchanged.
-- Count distinct values in a rule, such as the user names one address tries (password spraying).
+- Add a starter rule for one address that tries many user names (password spraying), now that rules can count different values.
 - Add a command that deletes a rule, and one that prints a stored rule.
 - Keep a copy of an alert's events, so that they outlive the 30 days in ClickHouse.
 - Warn when a rule names an attribute that no stored event has.
@@ -44,7 +44,8 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Test the agent on Windows automatically, for example with a virtual machine that is started for the tests.
 - Read Windows events with a query, so that noisy ones such as logins of services stay on the host.
 - Collect the text that the Event Viewer shows for an event, and the names behind codes such as `%%2313`.
-- Give Windows events that aren't parsed yet a category, first those about accounts and groups (4720, 4728, 4732), scheduled tasks (4698) and PowerShell scripts (4104).
+- Give more Windows events a category, first scheduled tasks (4698), changed passwords (4723, 4724) and firewall rules.
+- Tell in the interface when a Windows host has no active virus protection, or when Defender hasn't reported for long.
 - Support ForwardedEvents, whose events need the name of the computer they are from in their IDs.
 - Support `product: windows` in Sigma rules, with their usual field names such as `CommandLine`.
 - Build an installer for Windows (MSI), and sign the program.

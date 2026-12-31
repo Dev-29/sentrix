@@ -1,0 +1,19 @@
+id: 579f3002-4b9e-452a-a887-e34654e576e4
+title: Account became administrator
+description: >
+  Someone added an account to the group Administrators of a Windows host, or to the administrators of the domain. It can now
+  do everything there. Check who did it and whether the account should have these rights. For a local account, Windows says only
+  its number (SID).
+level: high
+type: threshold
+group_by: [host.name]
+window: 5m
+# The numbers of the groups, because their names depend on the language of Windows
+where:
+  - event.action: group_member_added
+    attributes.winlog.event_data.TargetSid: S-1-5-32-544
+  - event.action: group_member_added
+    attributes.winlog.event_data.TargetSid|startswith: S-1-5-21-
+    attributes.winlog.event_data.TargetSid|endswith: ['-512', '-518', '-519']
+min_count: 1
+tags: [attack.persistence, attack.privilege_escalation, attack.t1098.007]

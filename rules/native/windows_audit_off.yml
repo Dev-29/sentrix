@@ -1,0 +1,15 @@
+id: 54bf6a4f-99a0-459d-bc0d-253ec4d6630c
+title: Windows records less than before
+description: >
+  Someone turned off a part of what Windows records in its Security log, for example logins. Attackers do that to hide what
+  comes next. Check who did it, and what this host no longer records. In a domain, a changed group policy causes this too.
+level: high
+type: threshold
+group_by: [host.name]
+window: 5m
+# "Success removed" and "Failure removed"
+where:
+  event.action: audit_policy_changed
+  attributes.winlog.event_data.AuditPolicyChanges|contains: ['%%8448', '%%8450']
+min_count: 1
+tags: [attack.defense_evasion, attack.t1562.002]

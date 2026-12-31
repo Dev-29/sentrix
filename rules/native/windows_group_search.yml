@@ -1,0 +1,14 @@
+id: 86e075a0-4258-47e8-8997-b581e13befc2
+title: Search for ways to become administrator
+description: >
+  One program asked for the members of 10 or more different local groups within 5 minutes. Tools that search for ways to become
+  administrator do that, such as winPEAS. Ordinary programs ask for one or two. Check which program it was, who ran it, and
+  where it came from. Programs that make an inventory of hosts can cause this too.
+level: medium
+type: threshold
+group_by: [host.name, user.name, process.executable]
+window: 5m
+where: { event.action: group_members_listed }
+distinct: attributes.user.target.group.name
+min_count: 10
+tags: [attack.discovery, attack.t1069.001]

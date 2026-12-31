@@ -1,0 +1,39 @@
+id: cd4c3b33-4945-44d7-b830-573670da3694
+title: PowerShell script with attack tools
+description: >
+  A PowerShell script contains names or commands that are typical for attacks: steal passwords, get around or turn off the virus
+  protection, run code from the internet without saving it, or search for ways to become administrator. Read the script in the
+  event. Installers such as the one of Chocolatey also run code from the internet. Windows logs only the parts of a script that
+  look suspicious to it, unless a policy turns on the logging of all scripts.
+level: high
+type: threshold
+group_by: [host.name]
+window: 5m
+where:
+  event.action: powershell_script
+  attributes.winlog.event_data.ScriptBlockText|contains:
+    # get around the scan of scripts, or turn off the protection
+    - AmsiUtils
+    - amsiInitFailed
+    - Set-MpPreference -Disable
+    - Add-MpPreference -Exclusion
+    # steal passwords
+    - Invoke-Mimikatz
+    - 'sekurlsa::'
+    - MiniDumpWriteDump
+    - Out-Minidump
+    - Get-Keystrokes
+    - Invoke-Kerberoast
+    # run code that isn't saved, and connections back to an attacker
+    - .DownloadString(
+    - Invoke-Shellcode
+    - Invoke-ReflectivePEInjection
+    - Invoke-PowerShellTcp
+    - Net.Sockets.TCPClient(
+    # winPEAS, PowerUp and BloodHound
+    - Start-ACLCheck
+    - Invoke-AllChecks
+    - Invoke-PrivescAudit
+    - Invoke-BloodHound
+min_count: 1
+tags: [attack.execution, attack.t1059.001]
