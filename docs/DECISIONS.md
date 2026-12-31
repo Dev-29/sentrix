@@ -438,5 +438,6 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **A new certificate for the server keeps the names of the old one,** because agents check for the one they were installed with. Before, `certs.sh` dropped every name that wasn't given again, and would have locked these agents out.
 - **An agent gives up a silent connection after 30 seconds.** When a computer changes its network, nobody closes the old connection, and the agent could wait for it for many minutes.
 - **The agent's service on Linux may also use `AF_NETLINK`,** to learn in which networks it can search. It is a way to ask the kernel, and without privileges it can't change anything.
-- **A rule for scripts such as linPEAS looks for two of their steps,** because the owner of the project ran one and got no alert. Listing cron jobs and a refused `sudo -l` are each harmless and common, but rare within 5 minutes: once in the 54,413
-  events of that computer, in the script's own run. `sudo` 1.9.16 logs `sudo -l` only if it refuses, so the rule can't see it if the user needs no password. More would need the log of auditd.
+- **A rule for linPEAS looks for one of its habits,** because the owner of the project ran it and got no alert: it lists the cron jobs of the user twice within half a second. In the events of that computer, more than 54,000, nothing else did that.
+  - The first version of the rule looked for a list of the cron jobs and then a refused `sudo -l`. It missed the second run, most likely because `sudo` still remembered the password. `sudo` 1.9.16 logs `sudo -l` only if it refuses.
+  - More would need the log of auditd.

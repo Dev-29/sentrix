@@ -196,14 +196,15 @@ Limits of the rules that were added:
 - **Wrong passwords.** The rule counts commands that `sudo` refused, and needs 3 in 10 minutes. The guessing above made just that many. If one of the three tries for a command is right, `sudo` doesn't log the wrong ones before it as a refusal, so they don't count.
 - **`/etc/shadow`.** The rule sees the command, not the file. `sudo sh` and then `cat /etc/shadow` leaves only `sh` in the log, and a script that reads the file only its own name.
 
-**linPEAS,** a script that searches a host for ways to become root, was not one of these tests. On a Kali Linux with an agent it ran for minutes and left three useful lines in the journal: twice that it listed the cron jobs, and once that `sudo` refused to
-list the user's rights. "Search for ways to become root" was added for that. It stays silent in these cases:
+**linPEAS,** a script that searches a host for ways to become root, was not one of these tests. On a Kali Linux with an agent it ran twice, for minutes each time. The only trace that both runs left, and nothing else on that computer did, is that it lists the cron jobs of the user twice within half a second.
+"Search for ways to become root" was added for that. All four versions of linPEAS that were at hand, from 2024 to 2026, do it. The rule has these limits:
 
-- **The user may use `sudo` without a password,** or the script knows the password. Then `sudo` shows the rights and logs nothing.
-- **The script does only one of the two,** or in the other order.
-- **The agent reads `auth.log`** instead of the journal, because the cron jobs aren't in there.
+- **It knows a habit of linPEAS,** not the search itself. A changed version or another script gets past it.
+- **Tools that manage hosts,** such as Ansible, may also list cron jobs several times in a row. Add a [suppression](../README.md#suppressions) for them, for example for `attributes.message` = `(root) LIST (root)`.
+- **The agent has to read the journal.** `auth.log` doesn't have the cron jobs.
 
-If the user has no rights with `sudo` at all, "Refused sudo command" reports it too. What linPEAS mostly does is reading files, and that leaves no trace without auditd.
+linPEAS also runs `sudo -l`. `sudo` logs that only if it refuses. If the user has no rights with `sudo` at all, "Refused sudo command" reports it. Otherwise that isn't reliable: it logs nothing if the user needs no password, or typed it a short time ago.
+What linPEAS mostly does is reading files, and that leaves no trace without auditd.
 
 So the rules see mostly what goes through `sudo`, SSH, `su` and the web server. **They miss what an intruder does in a root shell.** Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

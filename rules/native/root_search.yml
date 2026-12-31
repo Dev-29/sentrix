@@ -1,18 +1,13 @@
 id: 3d0c5b0e-6f0a-4a53-9d0a-6f7f1c0d9a11
 title: Search for ways to become root
 description: >
-  Someone listed cron jobs and then, within 5 minutes, tried to list the rights they have with sudo, but sudo refused.
-  Scripts such as linPEAS do both. Check who used the account at that time, and which programs they started. sudo logs only
-  refused tries, and the rule needs an agent that reads the journal, because auth.log doesn't have the cron jobs.
+  Someone listed the cron jobs of the same user twice within 10 seconds, as the script linPEAS does. Check who used the
+  account at that time, and which programs they started. Tools that manage hosts, such as Ansible, can cause this too. The rule
+  needs an agent that reads the journal, because auth.log doesn't have these entries.
 level: medium
-type: sequence
-group_by: [host.name]
-window: 5m
-steps:
-  - name: cron jobs
-    where: { process.name: crontab, attributes.message|contains: ") LIST (" }
-    min_count: 1
-  - name: sudo rights
-    where: { event.action: sudo_command, event.outcome: failure, process.command_line: list }
-    min_count: 1
+type: threshold
+group_by: [host.name, attributes.message]
+window: 10s
+where: { process.name: crontab, attributes.message|contains: ") LIST (" }
+min_count: 2
 tags: [attack.discovery]

@@ -75,9 +75,10 @@ logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.1
 	attempts(15)
 	sh(fmt.Sprintf(`password=$(cat password); `+login, port, `"logger -t shell '<script>alert(1)</script>'; su -c true mallory || true"`))
 	sh("sudo useradd eve")
-	// These two commands are from linPEAS, a script that searches for ways to become root.
-	sh(`echo "alice ALL=(ALL) ALL" >/etc/sudoers.d/alice
-runuser -u alice -- sh -c "crontab -l; echo '' | timeout 1 sudo -S -l" || true; journalctl --sync`)
+	// linPEAS, a script that searches for ways to become root, does this. sudo lets alice
+	// in, so it logs nothing.
+	sh(`echo "alice ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/alice
+runuser -u alice -- sh -c "crontab -l; crontab -l -u alice; echo '' | sudo -S -l"; journalctl --sync`)
 
 	for _, e := range find("the failed su", func(e schema.Event) bool { return e.EventAction == "su" }) {
 		if e.UserName != "alice" || e.Attributes["user.target.name"] != "mallory" || e.EventOutcome != "failure" || e.ProcessExecutable != "/usr/bin/su" {
