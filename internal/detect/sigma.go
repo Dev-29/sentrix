@@ -24,7 +24,7 @@ const maxNesting = 50
 // parseSigma reads the subset of Sigma that docs/RULES.md describes.
 func parseSigma(root *yaml.Node) (Rule, error) {
 	keys, err := mapping(root, "title", "id", "name", "related", "status", "description", "license", "references", "author", "date",
-		"modified", "tags", "logsource", "detection", "fields", "falsepositives", "level", "scope")
+		"modified", "tags", "logsource", "detection", "fields", "falsepositives", "level", "scope", "simulation", "regression_tests_path")
 	if err != nil {
 		return Rule{}, err
 	}
@@ -46,7 +46,7 @@ func parseSigma(root *yaml.Node) (Rule, error) {
 	if err != nil {
 		return Rule{}, err
 	}
-	where, err := detection(keys["detection"])
+	where, err := detection(keys["detection"], source.fields)
 	if err != nil {
 		return Rule{}, err
 	}
@@ -54,7 +54,7 @@ func parseSigma(root *yaml.Node) (Rule, error) {
 		return Rule{}, err
 	}
 	rule.partialGroups, rule.window, rule.minCount = true, sigmaWindow, 1
-	rule.counted = step{where: clickhouse.Condition{Op: clickhouse.All, Args: []clickhouse.Condition{source, where}}}
+	rule.counted = step{where: clickhouse.Condition{Op: clickhouse.All, Args: []clickhouse.Condition{source.where, where}}}
 	rule.final = rule.counted
 	return rule, nil
 }
@@ -79,20 +79,98 @@ var linuxAuth = clickhouse.Condition{Op: clickhouse.Any, Args: []clickhouse.Cond
 	both(is("source_type", "journald"), is("attributes.log.syslog.facility.name", "auth", "authpriv")),
 }}
 
-// logSources maps category, product and service to the events they stand for.
-var logSources = map[[3]string]clickhouse.Condition{
-	{"", "linux", "auth"}:      linuxAuth,
-	{"", "linux", "sshd"}:      both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")),
-	{"", "linux", "sudo"}:      both(linuxAuth, is("process.name", "sudo")),
-	{"", "linux", "auditd"}:    is("source_type", "linux.audit"),
-	{"webserver", "", ""}:      is("source_type", "nginx.access"),
-	{"webserver", "nginx", ""}: is("source_type", "nginx.access"),
+// eventSource is what a logsource stands for: some of the events, and what their fields
+// are called.
+type eventSource struct {
+	where  clickhouse.Condition
+	fields fieldNames
 }
 
-func logSource(n *yaml.Node) (clickhouse.Condition, error) {
+// logSources is by category, product and service.
+var logSources = map[[3]string]eventSource{
+	{"", "linux", "auth"}:      {linuxAuth, schema.Lookup},
+	{"", "linux", "sshd"}:      {both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")), schema.Lookup},
+	{"", "linux", "sudo"}:      {both(linuxAuth, is("process.name", "sudo")), schema.Lookup},
+	{"", "linux", "auditd"}:    {is("source_type", "linux.audit"), schema.Lookup},
+	{"webserver", "", ""}:      {is("source_type", "nginx.access"), schema.Lookup},
+	{"webserver", "nginx", ""}: {is("source_type", "nginx.access"), schema.Lookup},
+
+	{"process_creation", "windows", ""}: {windows("event.action", "process_start"), processField},
+	{"ps_script", "windows", ""}:        {windows("event.action", "powershell_script"), windowsField},
+	{"", "windows", "security"}:         {windows("attributes.winlog.channel", "Security"), windowsField},
+	{"", "windows", "system"}:           {windows("attributes.winlog.channel", "System"), windowsField},
+	{"", "windows", "powershell"}:       {windows("attributes.winlog.channel", "Microsoft-Windows-PowerShell/Operational"), windowsField},
+	{"", "windows", "windefend"}:        {windows("attributes.winlog.channel", "Microsoft-Windows-Windows Defender/Operational"), windowsField},
+}
+
+func windows(name, value string) clickhouse.Condition {
+	return both(is("source_type", "windows.eventlog"), is(name, value))
+}
+
+// processFields are Sysmon's names for what is known about the start of a program. Public
+// rules use them for the event 4688 of Windows too, which has only the first ones.
+var processFields = map[string]string{
+	"Image":          "process.executable",
+	"CommandLine":    "process.command_line",
+	"ProcessId":      "process.pid",
+	"ParentImage":    "attributes.process.parent.executable",
+	"IntegrityLevel": "attributes.process.integrity_level",
+	"Provider_Name":  "attributes.winlog.provider_name",
+
+	"OriginalFileName":  eventData + "OriginalFileName",
+	"Description":       eventData + "Description",
+	"Product":           eventData + "Product",
+	"Company":           eventData + "Company",
+	"FileVersion":       eventData + "FileVersion",
+	"Hashes":            eventData + "Hashes",
+	"CurrentDirectory":  eventData + "CurrentDirectory",
+	"User":              eventData + "User",
+	"LogonId":           eventData + "LogonId",
+	"ParentCommandLine": eventData + "ParentCommandLine",
+	"ParentProcessId":   eventData + "ParentProcessId",
+	"ParentUser":        eventData + "ParentUser",
+}
+
+const eventData = schema.AttributePrefix + "winlog.event_data."
+
+func processField(name string) (schema.Field, bool) {
+	if own, ok := processFields[name]; ok {
+		name = own
+	}
+	return schema.Lookup(name)
+}
+
+var valueName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_ ]*$`)
+
+// windowsField reads the names of the values in an event of Windows. There are thousands,
+// so any name is possible. Data stands for values without a name, which can't be told
+// apart.
+func windowsField(name string) (schema.Field, bool) {
+	if f, ok := schema.Lookup(name); ok {
+		return f, true
+	}
+	switch name {
+	case "EventID":
+		name = "attributes.winlog.event_id"
+	case "Channel":
+		name = "attributes.winlog.channel"
+	case "Provider_Name":
+		name = "attributes.winlog.provider_name"
+	case "Data":
+		return schema.Field{}, false
+	default:
+		if !valueName.MatchString(name) {
+			return schema.Field{}, false
+		}
+		name = eventData + name
+	}
+	return schema.Lookup(name)
+}
+
+func logSource(n *yaml.Node) (eventSource, error) {
 	keys, err := mapping(n, "category", "product", "service", "definition")
 	if err != nil {
-		return clickhouse.Condition{}, err
+		return eventSource{}, err
 	}
 	var source [3]string
 	for i, name := range []string{"category", "product", "service"} {
@@ -102,13 +180,13 @@ func logSource(n *yaml.Node) (clickhouse.Condition, error) {
 	}
 	c, ok := logSources[source]
 	if !ok {
-		return clickhouse.Condition{}, at(n, errors.New("the SIEM has no events of this logsource; "+
-			"use product: linux with service: auth, sshd, sudo or auditd, or category: webserver"))
+		return eventSource{}, at(n, errors.New("the SIEM has no events of this logsource; use product: linux with service: auth, sshd, sudo or auditd, "+
+			"product: windows with category: process_creation or ps_script or with service: security, system, powershell or windefend, or category: webserver"))
 	}
 	return c, nil
 }
 
-func detection(n *yaml.Node) (clickhouse.Condition, error) {
+func detection(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	keys, err := mapping(n)
 	if err != nil {
 		return clickhouse.Condition{}, err
@@ -126,7 +204,7 @@ func detection(n *yaml.Node) (clickhouse.Condition, error) {
 		if name == "condition" {
 			continue
 		}
-		if p.selections[name], err = selection(n.Content[i+1]); err != nil {
+		if p.selections[name], err = selection(n.Content[i+1], fields); err != nil {
 			return clickhouse.Condition{}, err
 		}
 		p.names = append(p.names, name)

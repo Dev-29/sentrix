@@ -9,12 +9,17 @@ docs/GUIDE.md explains it. The service runs with an account of its own, which ca
 the event log and write to its state directory, and has no other rights. The script asks
 for the enrolment token. It is safe to run again: it keeps the settings, the identity and
 the events that wait, and goes on where it stopped.
+
+With -MoreLogging, which "Install with more logging.cmd" uses, Windows also records each
+start of a program with its command line, and each PowerShell script. Nothing turns that
+off again by itself. README.md says how to.
 #>
 param(
     [Parameter(Mandatory)] [string] $Server,         # such as https://siem.example:8444
     [Parameter(Mandatory)] [string] $CaFingerprint,  # printed together with the token
     [string] $Agent,   # siem-agent.exe next to this script, unless given
     [string] $Config,  # agent.json next to this script, unless given
+    [switch] $MoreLogging,
     [switch] $Pause    # wait at the end, so that the messages in a new window can be read
 )
 Set-StrictMode -Version 2
@@ -73,6 +78,47 @@ function Add-DefenderLog {
         Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
         Write-Host "NOTE: the agent doesn't read the log of Microsoft Defender yet ($($_.Exception.Message)). Add this input to ${installedConfig}: $entry"
     }
+}
+
+# Changes what Windows records, and tries it out.
+function Enable-MoreLogging {
+    # "Process Creation", whose name depends on the language
+    Invoke-Program 'auditpol.exe' @('/set', '/subcategory:{0CCE922B-69AE-11D9-BED3-505054503030}', '/success:enable') | Out-Null
+    foreach ($setting in @(
+            @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit', 'ProcessCreationIncludeCmdLine_Enabled'),
+            @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging', 'EnableScriptBlockLogging'))) {
+        $key, $value = $setting
+        # It would empty a key that is there already.
+        if (-not (Test-Path -LiteralPath $key)) { New-Item -Path $key -Force | Out-Null }
+        New-ItemProperty -Path $key -Name $value -PropertyType DWord -Value 1 -Force | Out-Null
+    }
+
+    $programs, $scripts = 'Security', 'Microsoft-Windows-PowerShell/Operational'
+    # A full log loses its oldest events. A larger one lasts longer while the agent is stopped.
+    foreach ($name in $programs, $scripts) {
+        $log = Get-WinEvent -ListLog $name
+        if ($log.MaximumSizeInBytes -lt 128MB) {
+            $log.MaximumSizeInBytes = 128MB
+            $log.SaveChanges()
+        }
+    }
+
+    # One script, whose text must be in both logs
+    $mark = "Sentrix $([guid]::NewGuid())"
+    $since = (Get-Date).AddSeconds(-5)
+    Invoke-Program 'powershell.exe' @('-NoProfile', '-Command', "'$mark'") | Out-Null
+    foreach ($search in @{ LogName = $programs; Id = 4688; StartTime = $since }, @{ LogName = $scripts; Id = 4104; StartTime = $since }) {
+        for ($try = 1; ; $try++) {
+            # Without any event, it is an error.
+            $found = @(Get-WinEvent -FilterHashtable $search -ErrorAction SilentlyContinue | Where-Object { $_.ToXml() -like "*$mark*" })
+            if ($found.Count) { break }
+            if ($try -ge 10) {
+                throw "The agent works, but there is nothing new in the log $($search.LogName). Start the computer again and repeat this. If it stays like that, a group policy decides what Windows records."
+            }
+            Start-Sleep -Seconds 1
+        }
+    }
+    Write-Host 'Windows now records each start of a program with its command line, and each PowerShell script. The agent sends that too, with any passwords in it.'
 }
 
 function Install-Agent {
@@ -172,6 +218,7 @@ function Install-Agent {
 $code = 0
 try {
     Install-Agent
+    if ($MoreLogging) { Enable-MoreLogging }
 } catch {
     Write-Host "The installation isn't finished: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'When the cause is gone, start it again: it goes on where it stopped.'

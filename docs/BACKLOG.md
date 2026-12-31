@@ -14,7 +14,8 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Support domains and file hashes as threat indicators, and let indicators expire.
 - Check stored events against newly imported indicators.
 - Add commands that list the imported assets and feeds.
-- Support `contains|all`, `*` inside values and Sigma's standard field names, so that more public Sigma rules work unchanged.
+- Support regular expressions, `*` inside values and empty values in Sigma rules, and the usual field names for web servers, so that more public rules work unchanged.
+- Say when a rule needs something that no host sends, such as values that only Sysmon records.
 - Add a starter rule for one address that tries many user names (password spraying), now that rules can count different values.
 - Add a command that deletes a rule, and one that prints a stored rule.
 - Keep a copy of an alert's events, so that they outlive the 30 days in ClickHouse.
@@ -47,7 +48,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Give more Windows events a category, first scheduled tasks (4698), changed passwords (4723, 4724) and firewall rules.
 - Tell in the interface when a Windows host has no active virus protection, or when Defender hasn't reported for long.
 - Support ForwardedEvents, whose events need the name of the computer they are from in their IDs.
-- Support `product: windows` in Sigma rules, with their usual field names such as `CommandLine`.
+- Turn on the recording of scripts for PowerShell 7 too, and read its log.
 - Build an installer for Windows (MSI), and sign the program.
 - Limit how many events an agent may send in an hour, so that one intruder can't fill the queue or the disk.
 - Sign the releases, and check the packages in the container images for known vulnerabilities.

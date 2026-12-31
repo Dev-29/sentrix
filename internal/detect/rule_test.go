@@ -72,6 +72,62 @@ func TestSigmaDetection(t *testing.T) {
 	}
 }
 
+// The license of the public rules asks for their authors in every message about a match.
+func TestAlertNamesTheAuthor(t *testing.T) {
+	for author, want := range map[string]string{"": "", "author: 'A. Writer (Example), @someone'\n": "rule by A. Writer (Example), @someone"} {
+		rule, err := Parse([]byte(author + sigmaRule("s: {raw: a}\ncondition: s")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := rule.alert(Match{Group: []string{"h", ""}}).Detail; got != want {
+			t.Errorf("detail %q, want %q", got, want)
+		}
+	}
+}
+
+// windowsRule returns a Sigma rule about events of Windows.
+func windowsRule(source, detection string) string {
+	return strings.Replace(sigmaRule(detection+"\ncondition: s"), "category: webserver", "product: windows, "+source, 1)
+}
+
+// Rules from the public collection use the names of Sysmon and of the event log.
+func TestSigmaForWindows(t *testing.T) {
+	const (
+		started = "((source_type=windows.eventlog) and (event.action=process_start))"
+		channel = "((source_type=windows.eventlog) and (attributes.winlog.channel="
+	)
+	for name, tc := range map[string]struct{ source, detection, want string }{
+		"program": {"category: process_creation", `s: {Image|endswith: '\cmd.exe', CommandLine|contains|all: [' /c ', echo]}`,
+			started + ` and (process.executable$\cmd.exe and (process.command_line~ /c  and process.command_line~echo))`},
+		"parent": {"category: process_creation", `s: {ParentImage: 'C:\a.exe', IntegrityLevel: High}`,
+			started + ` and (attributes.process.parent.executable=C:\a.exe and attributes.process.integrity_level=High)`},
+		"only Sysmon": {"category: process_creation", `s: [{OriginalFileName: a.exe}, {ParentCommandLine|startswith: b}]`,
+			started + ` and (attributes.winlog.event_data.OriginalFileName=a.exe or attributes.winlog.event_data.ParentCommandLine^b)`},
+		"dashes": {"category: process_creation", `s: {CommandLine|contains|windash: [' -a-b ', c]}`,
+			started + ` and (process.command_line~ -a-b  or process.command_line~ /a-b  or process.command_line~ –a-b  or process.command_line~ —a-b  or process.command_line~ ―a-b  or process.command_line~c)`},
+		"own names": {"category: process_creation", `s: {process.name: cmd.exe, attributes.x: y}`, started + ` and (process.name=cmd.exe and attributes.x=y)`},
+		"script": {"category: ps_script", `s: {ScriptBlockText|contains: a}`,
+			`((source_type=windows.eventlog) and (event.action=powershell_script)) and attributes.winlog.event_data.ScriptBlockText~a`},
+		"security": {"service: security", `s: {EventID: [4720, 4726], TargetUserName: a}`,
+			channel + `Security)) and ((attributes.winlog.event_id=4720 or attributes.winlog.event_id=4726) and attributes.winlog.event_data.TargetUserName=a)`},
+		"system": {"service: system", `s: {Provider_Name: Service Control Manager}`,
+			channel + `System)) and attributes.winlog.provider_name=Service Control Manager`},
+		"PowerShell": {"service: powershell", `s: {EventID: 4104}`, channel + `Microsoft-Windows-PowerShell/Operational)) and attributes.winlog.event_id=4104`},
+		"Defender": {"service: windefend", `s: {New Value|contains: a}`,
+			channel + `Microsoft-Windows-Windows Defender/Operational)) and attributes.winlog.event_data.New Value~a`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule, err := Parse([]byte(windowsRule(tc.source, tc.detection)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := text(rule.counted.where), "("+tc.want+")"; got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
+			}
+		})
+	}
+}
+
 func TestNativeRules(t *testing.T) {
 	where := "where: {user.name: a}\nmin_count: 7\n"
 	rule, err := Parse([]byte(nativeHead + "type: threshold\ngroup_by: [source.ip]\nwindow: 90s\ntags: [attack.t1110]\n" + where))
@@ -118,16 +174,19 @@ func TestUnsupportedRulesAreRefused(t *testing.T) {
 		return native("type: sequence\ngroup_by: [source.ip]\nwindow: 5m\nsteps:\n- {name: a, where: {user.name: a}, min_count: 2}\n" + second)
 	}
 	for name, tc := range map[string]struct{ rule, want string }{
-		"empty":             {"", "no documents"},
-		"no mapping":        {"- a", "want names with values"},
-		"two documents":     {threshold("", "") + "---\na: b\n", "document"},
-		"no type":           {native("group_by: [source.ip]"), "needs either type"},
-		"other type":        {threshold("threshold", "anomaly"), `type "anomaly" is neither`},
-		"unknown key":       {threshold("min_count", "min_cuont"), `"min_cuont" isn't supported`},
-		"key twice":         {threshold("level: high", "level: high\nlevel: low"), "twice"},
-		"no id":             {threshold("id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\n", ""), "not a UUID"},
-		"level":             {threshold("high", "urgent"), `level "urgent"`},
-		"title":             {threshold("title: T", `title: "a\nb"`), "title must be one line"},
+		"empty":         {"", "no documents"},
+		"no mapping":    {"- a", "want names with values"},
+		"two documents": {threshold("", "") + "---\na: b\n", "document"},
+		"no type":       {native("group_by: [source.ip]"), "needs either type"},
+		"other type":    {threshold("threshold", "anomaly"), `type "anomaly" is neither`},
+		"unknown key":   {threshold("min_count", "min_cuont"), `"min_cuont" isn't supported`},
+		"key twice":     {threshold("level: high", "level: high\nlevel: low"), "twice"},
+		"no id":         {threshold("id: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\n", ""), "not a UUID"},
+		"level":         {threshold("high", "urgent"), `level "urgent"`},
+		"title":         {threshold("title: T", `title: "a\nb"`), "title must be one line"},
+		"author": {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", `level: low
+author: "a\nb"`, 1), "author must be one line"},
+		"native author":     {threshold("level: high", "level: high\nauthor: a"), `"author" isn't supported`},
 		"tag":               {threshold("type:", "tags: [T1110]\ntype:"), `tag "T1110"`},
 		"no group":          {threshold("[source.ip]", "[]"), "group_by must name"},
 		"unknown group":     {threshold("[source.ip]", "[source_ip]"), `"source_ip"`},
@@ -153,7 +212,11 @@ func TestUnsupportedRulesAreRefused(t *testing.T) {
 		"step without name": {steps("- {where: {user.name: b}, min_count: 1}"), "needs a name"},
 
 		"re":                  {sigmaRule("s: {raw|re: a.*b}\ncondition: s"), `"re" isn't supported`},
-		"all":                 {sigmaRule("s: {raw|contains|all: [a, b]}\ncondition: s"), `"contains|all" isn't supported`},
+		"windash alone":       {sigmaRule("s: {raw|windash: ' -a'}\ncondition: s"), `"windash" isn't supported`},
+		"all with windash":    {sigmaRule("s: {raw|contains|all|windash: [' -a', b]}\ncondition: s"), `"contains|all|windash" isn't supported`},
+		"too many dashes":     {sigmaRule("s: {raw|contains|windash: '" + strings.Repeat(" -a", 5000) + "'}\ncondition: s"), "too many dashes"},
+		"all, turned round":   {sigmaRule("s: {raw|all|contains: [a, b]}\ncondition: s"), `"all|contains" isn't supported`},
+		"all of one":          {sigmaRule("s: {raw|contains|all: a}\ncondition: s"), "all needs a list"},
 		"cased":               {sigmaRule("s: {raw|cased: a}\ncondition: s"), `"cased" isn't supported`},
 		"gt":                  {sigmaRule("s: {source.port|gt: 5}\ncondition: s"), `"gt" isn't supported`},
 		"null":                {sigmaRule("s: {user.name: null}\ncondition: s"), "null and empty"},
@@ -186,6 +249,12 @@ func TestUnsupportedRulesAreRefused(t *testing.T) {
 		"ends early":          {sigmaRule("s: {raw: a}\ncondition: s and"), "ends too early"},
 		"deep nesting":        {sigmaRule("s: {raw: a}\ncondition: " + strings.Repeat("(", 60) + "s" + strings.Repeat(")", 60)), "levels of brackets"},
 		"logsource":           {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "category: webserver", "product: windows", 1), "no events of this logsource"},
+		"other logsource":     {windowsRule("category: registry_set", "s: {raw: a}"), "no events of this logsource"},
+		"Windows elsewhere":   {sigmaRule("s: {Image: a}\ncondition: s"), `unknown field "Image"`},
+		"other process value": {windowsRule("category: process_creation", "s: {Imgae: a}"), `unknown field "Imgae"`},
+		"unnamed values":      {windowsRule("service: security", "s: {Data: a}"), `unknown field "Data"`},
+		"name in lower case":  {windowsRule("service: security", "s: {'x|y': a}"), `"y" isn't supported`},
+		"odd name":            {windowsRule("service: security", "s: {'a-b.c': a}"), `unknown field "a-b.c"`},
 		"logsource key":       {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "category: webserver", "category: webserver, zone: x", 1), `"zone" isn't supported`},
 		"correlation":         {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", "level: low\ncorrelation: {type: event_count}", 1), `"correlation" isn't supported`},
 		"taxonomy":            {strings.Replace(sigmaRule("s: {raw: a}\ncondition: s"), "level: low", "level: low\ntaxonomy: other", 1), `"taxonomy" isn't supported`},

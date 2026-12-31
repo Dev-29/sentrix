@@ -217,15 +217,18 @@ func (p *Packages) windows(program []byte, server, enrolment string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	// cmd.exe can miss lines that don't end as is usual on Windows.
-	filled := strings.NewReplacer("{{server}}", enrolment, "{{fingerprint}}", p.fingerprint, "\n", "\r\n").Replace(string(start))
+	// A double click can't choose an option, so there is a second file to start.
+	launcher := func(options string) []byte {
+		// cmd.exe can miss lines that don't end as is usual on Windows.
+		return []byte(strings.NewReplacer("{{server}}", enrolment, "{{fingerprint}}", p.fingerprint, "{{options}}", options, "\n", "\r\n").Replace(string(start)))
+	}
 	var data bytes.Buffer
 	archive := zip.NewWriter(&data)
 	for _, f := range []struct {
 		name string
 		data []byte
 	}{
-		{"Install.cmd", []byte(filled)}, {"install-agent.ps1", script}, {"agent.json", fmt.Appendf(nil, windowsSettings, server)}, {"siem-agent.exe", program},
+		{"Install.cmd", launcher("")}, {"Install with more logging.cmd", launcher(" -MoreLogging")}, {"install-agent.ps1", script}, {"agent.json", fmt.Appendf(nil, windowsSettings, server)}, {"siem-agent.exe", program},
 	} {
 		w, err := archive.CreateHeader(&zip.FileHeader{Name: f.name, Method: zip.Deflate, Modified: fileTime})
 		if err != nil {

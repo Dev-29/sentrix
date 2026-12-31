@@ -3,6 +3,7 @@ package detect
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -28,7 +29,7 @@ func ParseSuppression(text string) (clickhouse.Condition, error) {
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
 		root = doc.Content[0]
 	}
-	c, err := selection(root)
+	c, err := selection(root, schema.Lookup)
 	if err != nil {
 		return clickhouse.Condition{}, err
 	}
@@ -38,20 +39,23 @@ func ParseSuppression(text string) (clickhouse.Condition, error) {
 	return c, nil
 }
 
+// fieldNames finds the field that a name in a rule stands for.
+type fieldNames func(name string) (schema.Field, bool)
+
 // selection reads a Sigma search identifier, which is also the form of where in
 // native rules: names with values that must all fit, or a list of such mappings
 // of which one must fit.
-func selection(n *yaml.Node) (clickhouse.Condition, error) {
+func selection(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	switch n.Kind {
 	case yaml.MappingNode:
-		return allFields(n)
+		return allFields(n, fields)
 	case yaml.SequenceNode:
 		var options []clickhouse.Condition
 		for _, item := range n.Content {
 			if item.Kind != yaml.MappingNode {
 				return clickhouse.Condition{}, at(item, errors.New("keyword searches aren't supported; name a field, such as raw|contains"))
 			}
-			c, err := allFields(item)
+			c, err := allFields(item, fields)
 			if err != nil {
 				return clickhouse.Condition{}, err
 			}
@@ -63,13 +67,13 @@ func selection(n *yaml.Node) (clickhouse.Condition, error) {
 	}
 }
 
-func allFields(n *yaml.Node) (clickhouse.Condition, error) {
+func allFields(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	if _, err := mapping(n); err != nil {
 		return clickhouse.Condition{}, err
 	}
 	var all []clickhouse.Condition
 	for i := 0; i < len(n.Content); i += 2 {
-		c, err := field(n.Content[i], n.Content[i+1])
+		c, err := field(n.Content[i], n.Content[i+1], fields)
 		if err != nil {
 			return clickhouse.Condition{}, err
 		}
@@ -92,25 +96,58 @@ var modifiers = map[string]clickhouse.Op{
 	"contains": clickhouse.Contains, "startswith": clickhouse.StartsWith, "endswith": clickhouse.EndsWith, "cidr": clickhouse.InNetwork,
 }
 
-// field reads "name|modifier: value" or a list of values of which one must fit.
-func field(key, value *yaml.Node) (clickhouse.Condition, error) {
+// option finds the start of an option such as -a or /a, as Sigma defines it.
+var option = regexp.MustCompile(`\B[-/]\b`)
+
+// withOtherDashes returns the value with each character that Windows takes for the start
+// of an option, in every combination.
+func withOtherDashes(value string) ([]string, error) {
+	starts := option.FindAllStringIndex(value, -1)
+	if len(starts) > 3 {
+		return nil, errors.New("too many dashes for windash, which allows 3 options in a value")
+	}
+	values := []string{value}
+	for i := len(starts) - 1; i >= 0; i-- { // from the end, where the positions stay right
+		var next []string
+		for _, v := range values {
+			for _, dash := range []string{"-", "/", "–", "—", "―"} {
+				next = append(next, v[:starts[i][0]]+dash+v[starts[i][1]:])
+			}
+		}
+		values = next
+	}
+	return values, nil
+}
+
+// field reads "name|modifier: value" or a list of values, of which one must fit, or each
+// with the modifier all.
+func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	fail := func(n *yaml.Node, format string, args ...any) (clickhouse.Condition, error) {
 		return clickhouse.Condition{}, at(n, fmt.Errorf(format, args...))
 	}
 	name, modifier, modified := strings.Cut(key.Value, "|")
-	f, ok := schema.Lookup(name)
+	f, ok := fields(name)
 	if !ok {
 		return fail(key, "unknown field %q; use the SIEM's own names, such as source.ip or attributes.url.path", name)
 	}
-	op := clickhouse.Is
+	op, together, dashes := clickhouse.Is, clickhouse.Any, false
 	if modified {
-		if op, ok = modifiers[modifier]; !ok {
-			return fail(key, "the modifier %q isn't supported; use one of contains, startswith, endswith or cidr", modifier)
+		first, all := strings.CutSuffix(modifier, "|all")
+		if modifier == "contains|windash" {
+			first, dashes = "contains", true
+		}
+		if op, ok = modifiers[first]; !ok {
+			return fail(key, "the modifier %q isn't supported; use one of contains, startswith, endswith or cidr, one of them with |all, or contains|windash", modifier)
+		}
+		if all {
+			together = clickhouse.All
 		}
 	}
 	values := []*yaml.Node{value}
 	if value.Kind == yaml.SequenceNode {
 		values = value.Content
+	} else if together == clickhouse.All {
+		return fail(value, "%s: all needs a list of values", name)
 	}
 	var options []clickhouse.Condition
 	for _, v := range values {
@@ -120,19 +157,28 @@ func field(key, value *yaml.Node) (clickhouse.Condition, error) {
 		if v.Tag == "!!null" || v.Value == "" {
 			return fail(v, "%s: null and empty values aren't supported, because the SIEM doesn't tell a missing value from an empty one", name)
 		}
-		c := clickhouse.Condition{Op: op, Field: f, Value: v.Value} // the text as it is written: NO stays NO
-		if f.Type == "String" && op != clickhouse.InNetwork {
+		variants := []string{v.Value} // the text as it is written: NO stays NO
+		if dashes {
 			var err error
-			if c.Op, c.Value, err = wildcards(op, v.Value); err != nil {
+			if variants, err = withOtherDashes(v.Value); err != nil {
 				return fail(v, "%s: %w", name, err)
 			}
 		}
-		if err := c.Validate(); err != nil {
-			return clickhouse.Condition{}, at(v, err)
+		for _, text := range variants {
+			c := clickhouse.Condition{Op: op, Field: f, Value: text}
+			if f.Type == "String" && op != clickhouse.InNetwork {
+				var err error
+				if c.Op, c.Value, err = wildcards(op, text); err != nil {
+					return fail(v, "%s: %w", name, err)
+				}
+			}
+			if err := c.Validate(); err != nil {
+				return clickhouse.Condition{}, at(v, err)
+			}
+			options = append(options, c)
 		}
-		options = append(options, c)
 	}
-	return combine(clickhouse.Any, options, value)
+	return combine(together, options, value)
 }
 
 // wildcards applies Sigma's rules for *, ? and backslashes. A * at an end of the

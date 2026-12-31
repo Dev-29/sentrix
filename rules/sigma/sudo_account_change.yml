@@ -4,7 +4,6 @@ status: test
 description: >
   A command adds or changes an account, the sudo rules or the SSH keys that may log in. Attackers use this
   to keep their access.
-author: Sentrix
 date: 2026-12-29
 tags:
   - attack.persistence

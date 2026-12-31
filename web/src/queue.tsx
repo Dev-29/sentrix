@@ -57,7 +57,7 @@ export function Queue({ alerts, selected, onSelect }: Props) {
                     </code>
                   </span>
                 ))}
-                {a.detail && (
+                {a.events === 0 && a.detail && (
                   <span className="k">
                     <Text>{a.detail}</Text>
                   </span>

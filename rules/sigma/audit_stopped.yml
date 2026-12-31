@@ -4,7 +4,6 @@ status: test
 description: >
   Someone stopped auditd, turned off its recording, or changed its rules or settings. Intruders do that to hide what comes next. After
   that, the host may record nothing more. A normal shutdown and start of the host cause no alert.
-author: Sentrix
 date: 2026-12-31
 tags:
   - attack.defense_evasion

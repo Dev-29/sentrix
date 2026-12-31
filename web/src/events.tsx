@@ -171,11 +171,11 @@ function useOpen(first?: string) {
   return { open, toggle }
 }
 
-function More({ total, shown, more }: { total: number; shown: number; more: () => void }) {
+export function More({ total, shown, what = 'events', more }: { total: number; shown: number; what?: string; more: () => void }) {
   if (total <= shown) return null
   return (
     <button type="button" className="button more" onClick={more}>
-      Show more of the {total} events
+      Show more of the {total} {what}
     </button>
   )
 }

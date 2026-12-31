@@ -230,6 +230,9 @@ func (r Rule) alert(m Match) postgres.Alert {
 		FirstEventAt: m.First, LastEventAt: m.Last, EvidenceTruncated: m.Truncated,
 		AssetCriticality: m.Criticality, ThreatMatch: m.ThreatMatch,
 	}
+	if r.Author != "" {
+		a.Detail = "rule by " + r.Author // the license of the public Sigma rules asks for it in every message
+	}
 	for _, e := range m.Evidence {
 		a.Evidence = append(a.Evidence, postgres.Evidence(e))
 	}

@@ -4,6 +4,7 @@ import { type Rule, type RuleDetail, type RuleInList, post } from '../api'
 import { stages, stagesOf, techniquesOf } from '../attack'
 import { Spark } from '../charts'
 import { Coverage, covered } from '../coverage'
+import { More } from '../events'
 import { Link, navigate } from '../router'
 import { fullTime } from '../time'
 import {
@@ -32,12 +33,17 @@ import {
   useTitle,
 } from '../ui'
 
+const pageSize = 25
+
 export function RulesPage() {
   const { data, error, reload } = useData<{ rules: RuleInList[] }>('/api/rules', 30_000)
   const isAdmin = useMay('admin')
   const [adding, setAdding] = useState(false)
+  const [wanted, setWanted] = useState('')
+  const [shown, setShown] = useState(pageSize)
   const rules = data?.rules.toSorted((a, b) => levels.indexOf(levelClass(a.level)) - levels.indexOf(levelClass(b.level)))
   const own = rules?.filter((r) => r.format !== 'health') ?? []
+  const found = own.filter((r) => r.title.toLowerCase().includes(wanted.trim().toLowerCase()))
   const health = rules?.filter((r) => r.format === 'health') ?? []
   return (
     <Page
@@ -63,8 +69,22 @@ export function RulesPage() {
           <Panel className="s12" title="Coverage by attack stage" side={<div className="key"><span>Has a rule</span></div>}>
             <Coverage rules={rules} />
           </Panel>
-          <Panel className="s8 flush" title="What happens on your hosts" side={<Pill>{own.length}</Pill>}>
-            <RuleTable rules={own} what="Rule" changed={reload} />
+          <Panel
+            className="s8 flush"
+            title="What happens on your hosts"
+            side={
+              <>
+                <input type="search" aria-label="Find a rule" placeholder="Find a rule" value={wanted} onChange={(e) => setWanted(e.target.value)} />
+                <Pill>{found.length}</Pill>
+              </>
+            }
+          >
+            {own.length > 0 && found.length === 0 ? (
+              <p className="empty">No rule has this in its title.</p>
+            ) : (
+              <RuleTable rules={found.slice(0, shown)} what="Rule" changed={reload} />
+            )}
+            <More total={found.length} shown={shown} what="rules" more={() => setShown(shown + pageSize)} />
           </Panel>
           <div className="s4">
             <Panel className="flush" title="Whether Sentrix is working" side={<Pill>{health.length}</Pill>}>

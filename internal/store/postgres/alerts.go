@@ -43,7 +43,7 @@ type Alert struct {
 	CloseReason               string
 	RiskScore                 int
 	Group                     []GroupValue
-	Detail                    string // what a health check saw
+	Detail                    string // what a health check saw, or who wrote the rule
 	FirstEventAt, LastEventAt time.Time
 	CreatedAt                 time.Time  // set by the database
 	AssetCriticality          string     // the highest of all events

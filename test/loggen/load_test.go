@@ -314,6 +314,9 @@ func checkMetrics(t *testing.T, server *stack.Process, agents []*stack.Process) 
 			}
 		}
 	}
+	sum, _ := server.Metric(t.Context(), "rule_run_seconds_sum")
+	runs, _ := server.Metric(t.Context(), "rule_run_seconds_count")
+	t.Logf("%.0f runs of rules, %.3f s each on average", runs, sum/max(runs, 1))
 }
 
 // delays is a list of times in seconds.

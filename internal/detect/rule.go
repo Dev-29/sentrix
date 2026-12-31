@@ -19,6 +19,7 @@ const (
 	maxSource      = 64 << 10
 	maxComparisons = 500
 	maxTitle       = 256
+	maxAuthor      = 1000
 	maxGroupBy     = 5
 	maxWindow      = 24 * time.Hour
 )
@@ -34,7 +35,7 @@ var levels = []string{"informational", "low", "medium", "high", "critical"}
 // Rule is a detection rule that is ready to run.
 type Rule struct {
 	ID, Title, Level, Format string
-	Description              string
+	Description, Author      string
 	Tags                     []string // such as attack.t1110
 
 	groupBy       []schema.Field
@@ -86,6 +87,7 @@ type header struct {
 	ID          string   `yaml:"id"`
 	Title       string   `yaml:"title"`
 	Description string   `yaml:"description"`
+	Author      string   `yaml:"author"`
 	Level       string   `yaml:"level"`
 	Tags        []string `yaml:"tags"`
 }
@@ -102,6 +104,8 @@ func (h header) rule(format string) (Rule, error) {
 		return Rule{}, fmt.Errorf("id %q is not a UUID; alerts need it to know their rule", h.ID)
 	case strings.TrimSpace(h.Title) == "" || len(h.Title) > maxTitle || strings.ContainsFunc(h.Title, unicode.IsControl):
 		return Rule{}, fmt.Errorf("title must be one line of 1 to %d bytes", maxTitle)
+	case len(h.Author) > maxAuthor || strings.ContainsFunc(h.Author, unicode.IsControl):
+		return Rule{}, fmt.Errorf("author must be one line of up to %d bytes", maxAuthor)
 	case !slices.Contains(levels, h.Level):
 		return Rule{}, fmt.Errorf("level %q is not one of %s", h.Level, strings.Join(levels, ", "))
 	}
@@ -110,7 +114,7 @@ func (h header) rule(format string) (Rule, error) {
 			return Rule{}, fmt.Errorf("tag %q must look like attack.t1110", t)
 		}
 	}
-	return Rule{ID: id, Title: h.Title, Level: h.Level, Format: format, Description: strings.TrimSpace(h.Description), Tags: h.Tags}, nil
+	return Rule{ID: id, Title: h.Title, Level: h.Level, Format: format, Description: strings.TrimSpace(h.Description), Author: h.Author, Tags: h.Tags}, nil
 }
 
 // check makes sure that the rule can become a query.

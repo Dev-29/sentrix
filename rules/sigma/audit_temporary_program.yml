@@ -4,7 +4,6 @@ status: test
 description: >
   A program was started from /tmp, /var/tmp or /dev/shm. Everybody may write there, so intruders often put their tools into
   these folders. The rule needs auditd with the rules from deploy/audit-rules.sh.
-author: Sentrix
 date: 2026-12-31
 tags:
   - attack.execution

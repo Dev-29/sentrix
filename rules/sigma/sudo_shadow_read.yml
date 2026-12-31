@@ -4,7 +4,6 @@ status: test
 description: >
   A command reads, copies or edits /etc/shadow, or prints it with getent. It has the hashes of all passwords, which
   attackers try to crack elsewhere.
-author: Sentrix
 date: 2026-12-30
 tags:
   - attack.credential_access

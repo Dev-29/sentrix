@@ -301,7 +301,7 @@ Good to know when you search or write rules:
   | Channel and event ID | `event.action` | Good to know |
   |---|---|---|
   | Security 4624, 4625 | `windows_logon` | `winlog.logon.type` says how, such as `RemoteInteractive` for Remote Desktop, and `event.reason` why it failed. Windows also writes them for its own services, and sometimes two for one login |
-  | Security 4688, Sysmon 1 | `process_start` | if both are on, each process has two events |
+  | Security 4688, Sysmon 1 | `process_start` | if both are on, each process has two events. `process.parent.executable` is the program that started it |
   | Security 4697, System 7045 | `service_installed` | `service.name`, `service.command_line`, `service.account` |
   | Security 4720 | `account_created` | `user.name` is who did it, `user.target.name` the new account |
   | Security 4728, 4732, 4756 | `group_member_added` | `user.target.group.name` is the group. For a local account, `user.target.name` is only its number (SID) |
@@ -434,6 +434,7 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Account became administrator (Windows) | high |
 | Service with a suspicious command installed (Windows) | high |
 | Windows records less than before | high |
+| Password database of Windows copied | high |
 | SSH brute force | medium |
 | Refused sudo command | medium |
 | Repeated wrong sudo passwords | medium |
@@ -446,6 +447,9 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Search for ways to become administrator (Windows) | medium |
 | Windows account created | medium |
 | Web scan | low |
+
+25 more rules come from the public [Sigma](https://github.com/SigmaHQ/sigma) collection, for example "Shadow Copies Deletion Using Operating Systems Utilities" and "Suspicious Microsoft Office Child Process".
+They are about programs and scripts on Windows, and find nothing until Windows [records those](#record-programs-and-scripts-on-windows). [docs/RULES.md](docs/RULES.md#rules-from-the-sigma-project) lists them.
 
 ```sh
 bin/siem admin rule list            # IDs, state, last run and errors
@@ -657,14 +661,41 @@ and may write only to its state directory. These are the settings in `C:\Program
   Remove-Item -Recurse "$env:ProgramFiles\siem-agent", "$env:ProgramData\siem-agent"
   ```
 
-- **Windows doesn't record everything by itself.** `auditpol /get /category:*` shows what it does. Failed logins need "Logon", 4688 needs "Process Creation" and 4697 needs "Security
-  System Extension". The command line in 4688 needs a policy of its own, "Include command line in process creation events".
+- **Windows doesn't record everything by itself.** `auditpol /get /category:*` shows what it does. Failed logins need "Logon", and 4697 needs "Security System Extension". For programs and scripts, see [below](#record-programs-and-scripts-on-windows).
 - **Sysmon** is a separate download from Microsoft. If its channel is missing, the agent says so in its log and keeps looking for it.
 - **First start.** The agent reads the last 24 hours, also of a log that is added later.
 - **Log files** work as on Linux, with an input that has a `path`.
 - **Forwarded events.** The channel ForwardedEvents is refused, because its events have the numbers of other computers. Install the agent there.
 - **Faked events.** Any program can write to the channel Application, also in the name of another one. The SIEM therefore takes an event as a login or a cleared log only if it is in the
   right channel. Only Windows and programs with a special privilege can write to Security.
+
+### Record programs and scripts on Windows
+
+By itself, Windows doesn't record which programs start, and of PowerShell scripts only parts that look suspicious to it. Most rules for Windows need more. The package has a second file to start for that, on a new host or on one that already has the agent:
+**`Install with more logging.cmd`**. It does the same as `Install.cmd`, and then changes four settings of Windows:
+
+| Setting | Effect |
+|---|---|
+| The audit policy "Process Creation" | Each start of a program is recorded in the log Security, as the event 4688 |
+| "Include command line in process creation events" | with its whole command line |
+| "Turn on PowerShell Script Block Logging" | Each PowerShell script is recorded, as the event 4104 |
+| The size of these two logs | at least 128 MB, so that they last longer while the agent is stopped |
+
+At the end it starts a small script and looks for it in both logs. If it isn't there, the agent runs nevertheless, and the script says what is wrong.
+
+- **Passwords are recorded too,** if someone writes them in a command or a script. Everyone who may search in the SIEM can read them. Tell the people who use the host, and check whether the law or a contract asks for more.
+- **There are many more events.** How many depends on what runs on the host. The page "Agents" shows it.
+- **A group policy** of your organisation can overrule these settings. Then change them there.
+- **PowerShell 7** has a setting and a log of its own, which this doesn't change.
+- **Nothing undoes it by itself,** not even removing the agent. In PowerShell as administrator:
+
+  ```powershell
+  auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:disable
+  Remove-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit ProcessCreationIncludeCmdLine_Enabled
+  Remove-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging EnableScriptBlockLogging
+  ```
+
+  The SIEM then reports "Windows records less than before", as it should.
 
 ## How the agent avoids losing logs
 
@@ -719,6 +750,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
+- `Install with more logging.cmd` was tested only with stand-ins for Windows. How many events it adds hasn't been measured yet.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There
@@ -746,5 +778,6 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 ## License
 
 Sentrix is under the [MIT License](LICENSE). The attacks in `test/atomic` come from Atomic Red Team and have
-[a license of their own](test/atomic/LICENSE), also MIT. The programs contain libraries under other permissive licenses. A release has their texts
+[a license of their own](test/atomic/LICENSE), also MIT. The rules in `rules/sigmahq` come from the Sigma project, under the
+[Detection Rule License](rules/sigmahq/LICENSE.md). The programs contain libraries under other permissive licenses. A release has their texts
 in `THIRD_PARTY_LICENSES.txt`, which `make release` collects.

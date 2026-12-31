@@ -118,7 +118,7 @@ func readStep(n *yaml.Node, named bool) (step, uint64, error) {
 	case s.Where.IsZero():
 		return step{}, 0, at(n, errors.New("where is missing"))
 	}
-	where, err := selection(&s.Where)
+	where, err := selection(&s.Where, schema.Lookup)
 	return step{s.Name, where}, s.MinCount, err
 }
 

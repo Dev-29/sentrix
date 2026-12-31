@@ -172,7 +172,13 @@ func windowsProcess(ev *schema.Event, r windowsRecord) {
 	ev.ProcessExecutable, ev.ProcessCommandLine = r.value("NewProcessName"), r.value("CommandLine")
 	ev.ProcessName = windowsBase(ev.ProcessExecutable)
 	ev.ProcessPID = windowsPID(r.value("NewProcessId"))
-	ev.ProcessParentName = windowsBase(r.value("ParentProcessName"))
+	windowsParent(ev, r.value("ParentProcessName"))
+	setPresent(ev.Attributes, "process.integrity_level", r.value("MandatoryLabel"))
+}
+
+func windowsParent(ev *schema.Event, executable string) {
+	ev.ProcessParentName = windowsBase(executable)
+	setPresent(ev.Attributes, "process.parent.executable", executable)
 }
 
 func sysmonProcess(ev *schema.Event, r windowsRecord) {
@@ -186,7 +192,8 @@ func sysmonProcess(ev *schema.Event, r windowsRecord) {
 	ev.ProcessExecutable, ev.ProcessCommandLine = r.value("Image"), r.value("CommandLine")
 	ev.ProcessName = windowsBase(ev.ProcessExecutable)
 	ev.ProcessPID = windowsPID(r.value("ProcessId"))
-	ev.ProcessParentName = windowsBase(r.value("ParentImage"))
+	windowsParent(ev, r.value("ParentImage"))
+	setPresent(ev.Attributes, "process.integrity_level", r.value("IntegrityLevel")) // a word here, a number (SID) in 4688
 }
 
 func windowsService(ev *schema.Event, r windowsRecord) {

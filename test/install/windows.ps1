@@ -20,12 +20,32 @@ function global:Start-Sleep { param($Seconds) Note "sleep $Seconds" }
 function global:sc.exe { Note "sc $args"; $global:LASTEXITCODE = 0 }
 function global:icacls.exe { Note "icacls $args"; $global:LASTEXITCODE = 0 }
 function global:Add-LocalGroupMember { param($SID, $Member) Note "group $SID $Member" }
-function global:New-ItemProperty { param($Path, $Name, $PropertyType, $Value, [switch] $Force) Note "registry $Name" }
+function global:New-ItemProperty { param($Path, $Name, $PropertyType, $Value, [switch] $Force) Note "registry $Name=$Value in $(Split-Path $Path -Leaf)" }
 function global:New-Item {
     param($Path, $ItemType, [switch] $Force)
-    if ($Path -like 'HKLM:*') { Note 'registry'; return }
+    if ($Path -like 'HKLM:*') { Note "registry key $(Split-Path $Path -Leaf)"; return }
     Note "new directory $(Split-Path $Path -Leaf)"
     Microsoft.PowerShell.Management\New-Item -Path $Path -ItemType $ItemType -Force:$Force
+}
+function global:Test-Path {
+    param($LiteralPath)
+    if ($LiteralPath -like 'HKLM:*') { return $global:keys -contains $LiteralPath }
+    Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath
+}
+# What Windows records: a program that starts, once that is turned on
+function global:auditpol.exe { Note "auditpol $args"; $global:LASTEXITCODE = 0 }
+function global:powershell.exe { Note 'try PowerShell'; $global:written = "$args"; $global:LASTEXITCODE = 0 }
+function global:Get-WinEvent {
+    param($ListLog, $FilterHashtable, $ErrorAction)
+    if ($ListLog) {
+        $log = [pscustomobject]@{ LogName = $ListLog; MaximumSizeInBytes = $global:logSize }
+        return $log | Add-Member -MemberType ScriptMethod -Name SaveChanges -Value { Note "size of $($this.LogName): $($this.MaximumSizeInBytes)" } -PassThru
+    }
+    if ($FilterHashtable.LogName -eq $global:silent) { return }
+    if ($global:late -gt 0) { $global:late--; return }
+    foreach ($text in 'something else', $global:written) {
+        [pscustomobject]@{ Text = $text } | Add-Member -MemberType ScriptMethod -Name ToXml -Value { "<Event>$($this.Text)</Event>" } -PassThru
+    }
 }
 function global:Copy-Item {
     param($LiteralPath, $Destination)
@@ -44,6 +64,7 @@ function New-Computer([string] $Url = 'https://siem.example:8443') {
     $dir = Join-Path $root ([guid]::NewGuid())
     $global:calls = [Collections.Generic.List[string]]::new()
     $global:service = ''; $global:startsAs = 'Running'; $global:busy = 0; $global:owner = 'S-1-5-32-544'
+    $global:keys = @(); $global:logSize = 20MB; $global:silent = ''; $global:late = 0; $global:written = ''
     $env:ProgramFiles = Join-Path $dir 'Program Files'; $env:ProgramData = Join-Path $dir 'ProgramData'
     $script:package = Join-Path $dir "O'Brien & Co"
     $script:state = Join-Path $env:ProgramData 'siem-agent'
@@ -65,10 +86,10 @@ exit
     chmod +x "$package/siem-agent.exe"
     $script:computer = $dir
 }
-function Install([string] $Folder = $package) {
+function Install([string] $Folder = $package, [switch] $MoreLogging) {
     $global:calls.Clear()
     [IO.File]::WriteAllText("$computer/program", '')
-    $script:output = & "$Folder/install-agent.ps1" -Server https://siem.example:8444 -CaFingerprint sha256:ab *>&1 | Out-String
+    $script:output = & "$Folder/install-agent.ps1" -Server https://siem.example:8444 -CaFingerprint sha256:ab -MoreLogging:$MoreLogging *>&1 | Out-String
     $script:code = $LASTEXITCODE
     $script:program = [IO.File]::ReadAllText("$computer/program")
 }
@@ -148,6 +169,29 @@ try {
     $bytes = [IO.File]::ReadAllBytes($installed)
     Assert 'only the address is new, without a byte order mark' ([IO.File]::ReadAllText($installed) -ceq $wanted -and $bytes[0] -eq [byte][char]'{')
 
+    # Record more, on a new computer and on one that has the agent
+    New-Computer
+    Install
+    Assert 'without the option, Windows records what it did' ((At 'auditpol*') -lt 0 -and (At 'registry*Logging*') -lt 0 -and (At 'size of*') -lt 0)
+    $global:late = 3
+    Install -MoreLogging
+    Assert 'more logging' ($code -eq 0 -and $output -like '*Updated:*Windows now records*passwords*' -and
+        (At 'auditpol /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable') -gt (At 'start') -and
+        (At 'registry key Audit') -ge 0 -and (At 'registry ProcessCreationIncludeCmdLine_Enabled=1 in Audit') -gt (At 'registry key Audit') -and
+        (At 'registry key ScriptBlockLogging') -ge 0 -and (At 'registry EnableScriptBlockLogging=1 in ScriptBlockLogging') -gt (At 'registry key ScriptBlockLogging') -and
+        (At 'size of Security: 134217728') -ge 0 -and (At 'size of Microsoft-Windows-PowerShell/Operational: 134217728') -ge 0 -and
+        (At 'try PowerShell') -gt (At 'registry EnableScriptBlockLogging*'))
+    # New-Item would empty a key that is there
+    $global:keys = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit', 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging'
+    $global:logSize = 1GB
+    Install -MoreLogging
+    Assert 'more logging again' ($code -eq 0 -and (At 'registry key Audit') -lt 0 -and (At 'registry key ScriptBlockLogging') -lt 0 -and (At 'registry EnableScriptBlockLogging=1*') -ge 0 -and (At 'size of*') -lt 0)
+    foreach ($log in 'Security', 'Microsoft-Windows-PowerShell/Operational') {
+        $global:silent = $log
+        Install -MoreLogging
+        Assert "Windows doesn't record it in $log" ($code -eq 1 -and $service -eq 'Running' -and $output -like "*The agent works*nothing new in the log $log*" -and $output -notlike '*Windows now records*')
+    }
+
     # Someone else was there before
     foreach ($case in 'owner', 'link') {
         New-Computer
@@ -176,7 +220,7 @@ try {
     $env:SENTRIX_FOLDER = "C:\Users\O'Brien & Co\100% new (1)\"
     Invoke-Expression $line.Matches[0].Groups[1].Value
     $output = $started; $code = 0; $program = ''
-    Assert 'Install.cmd' ($started -ceq "powershell.exe RunAs -NoProfile -ExecutionPolicy Bypass -File `"C:\Users\O'Brien & Co\100% new (1)\install-agent.ps1`" -Server {{server}} -CaFingerprint {{fingerprint}} -Pause")
+    Assert 'Install.cmd' ($started -ceq "powershell.exe RunAs -NoProfile -ExecutionPolicy Bypass -File `"C:\Users\O'Brien & Co\100% new (1)\install-agent.ps1`" -Server {{server}} -CaFingerprint {{fingerprint}} -Pause{{options}}")
 } finally {
     if (Test-Path -LiteralPath $root) { [IO.Directory]::Delete($root, $true) }
 }

@@ -265,6 +265,12 @@ It installs auditd if it is missing, so the computer must reach the sources of i
 
 **Check:** at the end it says "auditd records files and programs, and the agent sends that too". If it says nothing about auditd, the package is from before version 1.4.0: download it again. [Read the log of auditd](../README.md#read-the-log-of-auditd) says what is recorded and what isn't.
 
+**Programs and scripts on Windows.** By itself, Windows doesn't record which programs start. Most rules for Windows need that. Choose "Also programs and scripts" under "Add an agent", or simply start `Install with more logging.cmd` instead of `Install.cmd`.
+This also works on a computer that has the agent already, and then it needs no token. Passwords in commands and scripts are recorded too, so tell the people who use the computer.
+
+**Check:** at the end it says "Windows now records each start of a program with its command line, and each PowerShell script". If the file isn't in the package, that is from before version 1.5.0: download it again.
+[Record programs and scripts on Windows](../README.md#record-programs-and-scripts-on-windows) says what is changed and how to undo it.
+
 **Firewalls, switches and other devices** can send [syslog](../README.md#receive-syslog).
 
 ## 9. Get alerts in Slack

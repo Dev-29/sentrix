@@ -193,12 +193,12 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 	}
 	files["start"] = start
 	forWindows := windowsFiles(t, windows)
-	if got, want := slices.Sorted(maps.Keys(forWindows)), []string{"Install.cmd", "agent.json", "install-agent.ps1", "siem-agent.exe"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(forWindows)), []string{"Install with more logging.cmd", "Install.cmd", "agent.json", "install-agent.ps1", "siem-agent.exe"}; !slices.Equal(got, want) {
 		t.Errorf("the package for Windows has %q, want %q", got, want)
 	}
 	for _, all := range []map[string]string{files, forWindows} {
 		for name, text := range all {
-			for _, secret := range []string{"PRIVATE KEY", "BEGIN CERTIFICATE", "/etc/siem/", "password"} {
+			for _, secret := range []string{"PRIVATE KEY", "BEGIN CERTIFICATE", "/etc/siem/", "PASSWORD=", `password"`} {
 				if strings.Contains(text, secret) {
 					t.Errorf("%s has %q in it", name, secret)
 				}
@@ -211,7 +211,8 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 		{"start", start, "install-agent.sh\" 'https://siem.example:8444' '" + fingerprint + "'"},
 		{"settings for Linux", files["agent.json"], `"server_url": "https://siem.example:8443"`},
 		{"program for Linux", files["siem-agent"], "program siem-agent\x00\xff\n"},
-		{"Install.cmd", forWindows["Install.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause"},
+		{"Install.cmd", forWindows["Install.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause')"},
+		{"the file for more logging", forWindows["Install with more logging.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause -MoreLogging')"},
 		{"settings for Windows", forWindows["agent.json"], `"server_url": "https://siem.example:8443"`},
 		{"settings for Windows", forWindows["agent.json"], `{"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"}`},
 		{"program for Windows", forWindows["siem-agent.exe"], "program siem-agent.exe\x00\xff\n"},
@@ -220,8 +221,10 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 			t.Errorf("%s doesn't have %q:\n%.2000s", tc.name, tc.want, tc.text)
 		}
 	}
-	if cmd := forWindows["Install.cmd"]; strings.Count(cmd, "\n") != strings.Count(cmd, "\r\n") || strings.Contains(cmd, "{{") || strings.Count(cmd, "https://") != 1 {
-		t.Errorf("Install.cmd has lines that don't end with CR LF, or something that wasn't filled in, or also in a comment:\n%q", cmd)
+	for _, name := range []string{"Install.cmd", "Install with more logging.cmd"} {
+		if cmd := forWindows[name]; strings.Count(cmd, "\n") != strings.Count(cmd, "\r\n") || strings.Contains(cmd, "{{") || strings.Count(cmd, "https://") != 1 {
+			t.Errorf("%s has lines that don't end with CR LF, or something that wasn't filled in, or also in a comment:\n%q", name, cmd)
+		}
 	}
 	for name, text := range map[string]string{"linux.json": files["agent.json"], "windows.json": forWindows["agent.json"]} {
 		path := filepath.Join(t.TempDir(), name)

@@ -222,6 +222,25 @@ export function tellStory(alert: Alert, evidence: Evidence[]): Story {
   const someone = all('user.name').length > 0 ? oneOf('user.name', 'user') : 'Someone'
   const user = step('User', 'user.name', UserRound, 'user')
   const attribute = (label: string, name: string, icon: LucideIcon, noun: string) => step(label, name, icon, noun, `attributes.${name}`)
+  if (windows && actions.length === 1 && actions[0] === 'process_start') {
+    const lines = all('process.command_line')
+    return {
+      sentence: (
+        <>
+          {someone} ran {lines.length > 0 ? oneOf('process.command_line', 'command') : oneOf('process.executable', 'program')}
+          {onHost}
+          {often}
+        </>
+      ),
+      steps: [
+        ...user,
+        ...step('Started by', 'process.parent.name', Cpu, 'program'),
+        ...step('Program', 'process.name', Terminal, 'program'),
+        ...host,
+        ...step('Command', 'process.command_line', Command, 'command'),
+      ],
+    }
+  }
   if (windows && actions.length === 1 && actions[0] === 'group_members_listed') {
     return {
       sentence: (

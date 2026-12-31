@@ -2,7 +2,6 @@ title: SQL injection attempt
 id: 1133b6c3-4b5a-4cb4-8631-6500b3c4d2b0
 status: test
 description: A query string contains typical parts of an SQL injection. The attempt may have failed.
-author: Sentrix
 date: 2026-12-29
 tags:
   - attack.initial_access

@@ -9,7 +9,7 @@ import { AlertStatus, Queue, reasons } from '../queue'
 import { Link } from '../router'
 import { Chain, tellStory, valueOf } from '../story'
 import { dayTime, fullTime, shortTime } from '../time'
-import { Failure, Icon, LevelPill, Loading, Page, Panel, Pill, Ring, RuleLink, Text, Tile, levelClass, many, onSubmit, useAction, useData, useMay, useTitle } from '../ui'
+import { Failure, Icon, LevelPill, Loading, Page, Panel, Pill, Ring, RuleLink, Text, Tile, capital, levelClass, many, onSubmit, useAction, useData, useMay, useTitle } from '../ui'
 import { Work } from './alerts'
 
 export function AlertPage({ id }: { id: string }) {
@@ -137,6 +137,11 @@ function Facts({ alert, rule }: { alert: AlertDetail; rule: RuleDetail | undefin
         <Fact name="Rule">
           <RuleLink id={alert.rule_id} title={alert.title} />
         </Fact>
+        {alert.events > 0 && alert.detail && (
+          <Fact name="Source">
+            <Text>{capital(alert.detail)}</Text>
+          </Fact>
+        )}
         {techniques.length > 0 && (
           <Fact name="Technique">
             {techniques.map((t) => (

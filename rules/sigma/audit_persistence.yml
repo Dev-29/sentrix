@@ -4,7 +4,6 @@ status: test
 description: >
   A program other than the package manager changed cron jobs, services of systemd, accounts, the rules of sudo or PAM, or who
   may log in by SSH. Intruders do that to keep their access. The rule needs auditd with the rules from deploy/audit-rules.sh.
-author: Sentrix
 date: 2026-12-31
 tags:
   - attack.persistence

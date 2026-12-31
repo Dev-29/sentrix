@@ -216,7 +216,7 @@ function Revoked({ agents }: { agents: Agent[] }) {
 function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[]; onToken: (created: number) => void }) {
   const [system, setSystem] = useState<System>('linux')
   const [address, setAddress] = useState('')
-  const [audit, setAudit] = useState(false)
+  const [more, setMore] = useState(false)
   const [minutes, setMinutes] = useState('15')
   const [token, setToken] = useState<Token>()
   const { busy, error, run } = useAction()
@@ -266,20 +266,20 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
         <li>
           <div>
             <b>Install the agent</b>
+            <div className="row">
+              <label>
+                Collect{' '}
+                <select value={more ? 'more' : ''} onChange={(e) => setMore(e.target.value === 'more')}>
+                  <option value="">{system === 'linux' ? 'Logins, sudo and services' : 'Logins, services and Defender'}</option>
+                  <option value="more">{system === 'linux' ? 'Also files and programs' : 'Also programs and scripts'}</option>
+                </select>
+              </label>
+            </div>
             {system === 'linux' ? (
               <>
-                <div className="row">
-                  <label>
-                    Collect{' '}
-                    <select value={audit ? 'audit' : ''} onChange={(e) => setAudit(e.target.value === 'audit')}>
-                      <option value="">Logins, sudo and services</option>
-                      <option value="audit">Also files and programs</option>
-                    </select>
-                  </label>
-                </div>
                 <p>Copy the package to the host. Run this there, in the folder with the file:</p>
-                <Secret label="Command" value={`sudo sh sentrix-agent-linux.sh${audit ? ' --audit' : ''}`} />
-                {audit && (
+                <Secret label="Command" value={`sudo sh sentrix-agent-linux.sh${more ? ' --audit' : ''}`} />
+                {more && (
                   <p>
                     This also sets up <strong>auditd</strong>, and installs it if it is missing. The kernel then records who tries to open secret files, changes
                     cron jobs, services or accounts, or starts programs from <code>/tmp</code>. Rules that auditd already has stay as they are. It also
@@ -288,11 +288,19 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
                 )}
               </>
             ) : (
-              <p>
-                Copy the package to the host. Right-click it there and choose <strong>Extract All</strong>, then start <strong>Install.cmd</strong> in the
-                new folder. Windows may warn about an unknown publisher, because the package isn’t signed: choose <strong>More info</strong>, then{' '}
-                <strong>Run anyway</strong>.
-              </p>
+              <>
+                <p>
+                  Copy the package to the host. Right-click it there and choose <strong>Extract All</strong>, then start{' '}
+                  <strong>{more ? 'Install with more logging.cmd' : 'Install.cmd'}</strong> in the new folder. Windows may warn about an unknown publisher,
+                  because the package isn’t signed: choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+                </p>
+                {more && (
+                  <p>
+                    Windows then also records each start of a program with its command line, and each PowerShell script. Many rules need that. Passwords in
+                    commands and scripts are recorded too, so tell the people who use the host. It also works on a host that has the agent already.
+                  </p>
+                )}
+              </>
             )}
           </div>
         </li>

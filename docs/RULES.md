@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The 26 rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 52 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -120,7 +120,7 @@ Everything else that a parser finds is an attribute. Write `attributes.` before 
 | `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
 | `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
 | `linux.audit` | `audit.key`, `audit.type`, `audit.id`, `audit.syscall`, `audit.exit`, `audit.op`, `audit.result`, `file.path`, `file.previous_path`, `user.audit.name`, `user.effective.name`, `user.target.name`, `process.parent.pid`, `process.tty`, `process.working_directory`, `service.name` |
-| `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `user.target.group.name`, `file.path`, `malware.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
+| `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `user.target.group.name`, `process.parent.executable`, `process.integrity_level`, `file.path`, `malware.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
 | `json` | every name in the line that isn't a field above |
 | Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
 
@@ -131,8 +131,8 @@ because any name is possible: test the rule.
 
 A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `id` are optional in Sigma, but not here.
 
-**Rules from the public Sigma collection need changes before they work:** their fields have other names, such as
-`cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know.
+**Rules from the public Sigma collection:** those for Windows mostly work as they are, because the SIEM knows their names for fields. On 31 December 2026 it could read 1,090 of the 1,193 about program starts, 152 of the 165 about PowerShell scripts and 132 of the 146
+about the log Security. The others need changes before they work: their fields have other names, such as `cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know. Try each rule with your own events before you rely on it.
 
 | `logsource` | Events |
 |---|---|
@@ -140,17 +140,32 @@ A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `i
 | `product: linux`, `service: sshd` or `sudo` | those of that program |
 | `product: linux`, `service: auditd` | all of `linux.audit` |
 | `category: webserver`, with or without `product: nginx` | `nginx.access` |
+| `product: windows`, `category: process_creation` | started programs, from the event 4688 or from Sysmon |
+| `product: windows`, `category: ps_script` | PowerShell scripts, the event 4104 |
+| `product: windows`, `service: security`, `system`, `powershell` or `windefend` | all of that log |
 
 | Part | Supported | Refused |
 |---|---|---|
 | Selections | fields with a value or a list, lists of such blocks | keywords without a field, `null` and empty values |
-| Modifiers | `contains`, `startswith`, `endswith`, `cidr`, one per field | `all`, `re`, `cased`, `gt`, `lt`, `exists`, `base64`, `windash` and all others |
+| Modifiers | `contains`, `startswith`, `endswith`, `cidr`, one per field. After one of them, `all` means that every value of the list must fit. `contains\|windash` also finds `/x` and longer dashes for `-x` | `re`, `cased`, `gt`, `lt`, `exists`, `base64` and all others |
 | `condition` | `and`, `or`, `not`, brackets, `1 of name_*`, `all of name_*`, `1 of them`, `all of them` | `2 of`, `\| count()` and other aggregations, a list of conditions |
 | Other | the usual descriptive keys | `timeframe`, correlation rules, filters, `taxonomy` |
+
+With `product: windows`, the usual names work next to the SIEM's own:
+
+| Name | Field |
+|---|---|
+| `Image`, `CommandLine`, `ProcessId` | `process.executable`, `process.command_line`, `process.pid` |
+| `ParentImage`, `IntegrityLevel` | `attributes.process.parent.executable`, `attributes.process.integrity_level` |
+| `OriginalFileName`, `Description`, `Product`, `Company`, `FileVersion`, `Hashes`, `CurrentDirectory`, `User`, `LogonId`, `ParentCommandLine`, `ParentProcessId`, `ParentUser` | `attributes.winlog.event_data.<name>`. **Only Sysmon records these.** Without it, a comparison with them never fits, so a rule that needs one finds nothing, and an exception with one doesn't work |
+| `EventID`, `Channel`, `Provider_Name` | `attributes.winlog.event_id`, `attributes.winlog.channel`, `attributes.winlog.provider_name` |
+| any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error |
 
 A selection that the condition doesn't use is refused too, unless its name starts with `_`.
 
 Matching events with the same `host.name` and `source.ip` are one match if they are at most 5 minutes apart.
+
+If a rule has an `author`, its alerts name them, also in messages to Slack and other programs. The license of the public rules asks for that.
 
 ## Testing a rule
 
@@ -247,6 +262,45 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 - **"Windows account created", "Account became administrator" and "Windows records less than before"** need what Windows records by default. If someone turns that off with `auditpol`, the last of them is the only one that reports it.
 - **"Account became administrator"** knows the group Administrators and the three groups of administrators in a domain. It doesn't report someone who gets the same rights in another way, for example with the group Backup Operators.
 - **"Service with a suspicious command installed"** looks at the command only. A service that starts a harmful program from `C:\Windows` looks like any other.
+
+### Rules from the Sigma project
+
+The 25 rules in [rules/sigmahq](../rules/sigmahq) are from the public collection, unchanged and under [a license of their own](../rules/sigmahq/LICENSE.md). They need the [recording of programs and scripts](../README.md#record-programs-and-scripts-on-windows), which `Install with more logging.cmd` turns on.
+They were chosen because they work without Sysmon, cover what attackers do on almost every host, and expect few false alerts.
+
+| Rule | Level |
+|---|---|
+| HackTool - Rubeus Execution | critical |
+| Sticky Key Like Backdoor Execution | critical |
+| Audit Policy Tampering Via Auditpol | high |
+| Boot Configuration Tampering Via Bcdedit.EXE | high |
+| Bypass UAC via Fodhelper.exe | high |
+| HackTool - Bloodhound/Sharphound Execution | high |
+| HackTool - Mimikatz Execution | high |
+| HackTool - Potential Impacket Lateral Movement Activity | high |
+| HackTool - winPEAS Execution | high |
+| LSASS Dump Keyword In CommandLine | high |
+| PowerShell Download and Execution Cradles | high |
+| PowerView PowerShell Cmdlets - ScriptBlock | high |
+| Process Memory Dump Via Comsvcs.DLL | high |
+| Remotely Hosted HTA File Executed Via Mshta.EXE | high |
+| Security Privileges Enumeration Via Whoami.EXE | high |
+| Shadow Copies Deletion Using Operating Systems Utilities | high |
+| Suspicious Command Patterns In Scheduled Task Creation | high |
+| Suspicious Double Extension File Execution | high |
+| Suspicious Eventlog Clearing or Configuration Change Activity | high |
+| Suspicious Microsoft Office Child Process | high |
+| Suspicious PowerShell Encoded Command Patterns | high |
+| Suspicious Process By Web Server Process | high |
+| Suspicious Process Created Via Wmic.EXE | high |
+| Firewall Disabled via Netsh.EXE | medium |
+| Suspicious Download Via Certutil.EXE | medium |
+
+For 13 of them, the Sigma project has an event recorded during such an attack, and each finds its own. All 25 were also tried with invented events. How often they are wrong on ordinary computers hasn't been measured yet. Known limits:
+
+- **They look at names and command lines.** Whoever renames a tool or writes an option in another way gets past many of them.
+- **"HackTool - winPEAS Execution"** knows the file names and options of `winPEAS.exe`. The script `winPEAS.ps1` raises the two alerts described above.
+- **"Password database of Windows copied"** isn't from the collection. The public rule for it needs regular expressions, which the SIEM doesn't support.
 
 So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

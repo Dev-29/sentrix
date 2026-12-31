@@ -4,7 +4,6 @@ status: test
 description: >
   A request for a file with secrets, or one that leaves the web directory, was answered with content.
   Check what the server sent, and replace any password or key in it.
-author: Sentrix
 date: 2026-12-29
 tags:
   - attack.credential_access

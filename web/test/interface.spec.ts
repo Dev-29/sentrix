@@ -346,6 +346,11 @@ test('events of Windows and their alerts say what happened', async () => {
       ['powershell.exe asked who is in the group Guests', `powershell.exe asked who is in the group ${setup.hostile}`],
       'powershell.exe asked who is in 2 different groups on win11-07 as alice',
     ],
+    [
+      [event('r', 'process_start', { 'user.name': 'alice', 'process.name': 'whoami.exe', 'process.parent.name': 'cmd.exe', 'process.command_line': `whoami ${setup.hostile}` }, {})],
+      [`whoami ${setup.hostile}`],
+      `alice ran whoami ${setup.hostile} on win11-07`,
+    ],
     [[event('c', 'account_created', alice, { 'user.target.name': setup.hostile })], [`Account ${setup.hostile} created`], `alice created the account ${setup.hostile} on win11-07`],
     [
       [event('d', 'group_member_added', alice, { 'user.target.name': 'S-1-5-21-1', 'user.target.group.name': 'Administrators' })],
@@ -378,7 +383,7 @@ test('events of Windows and their alerts say what happened', async () => {
   ]
   for (const [i, [events, lines, sentence]] of cases.entries()) {
     const alert = {
-      ...{ id: 900 + i, rule_id: setup.rule, title: 'T', level: 'high', status: 'open', risk_score: 73, group: [], threat_match: false, more_events: false },
+      ...{ id: 900 + i, rule_id: setup.rule, title: 'T', detail: `rule by A. Writer ${setup.hostile}`, level: 'high', status: 'open', risk_score: 73, group: [], threat_match: false, more_events: false },
       ...{ first_event_at: time, last_event_at: time, created_at: time, events: events.length, notes: [], notifications: [] },
     }
     await page.route(`**/api/alerts/${alert.id}`, (route) => route.fulfill({ status: 200, json: alert }))
@@ -386,6 +391,7 @@ test('events of Windows and their alerts say what happened', async () => {
     await page.goto(`/alerts/${alert.id}`)
     await expect(page.locator('.story h2')).toContainText(sentence)
     await expect(page.locator('.event .summary code')).toHaveText(lines)
+    await expect(page.getByText(`Rule by A. Writer ${setup.hostile}`)).toBeVisible()
     await picture(page, `alert-windows-${i}`)
   }
 
@@ -493,12 +499,16 @@ test('an admin adds an agent', async () => {
   await page.getByRole('button', { name: 'Add an agent' }).click()
   await expect(page.getByText('only from the computer it runs on')).toBeVisible() // the test's gateway is on 127.0.0.1
   await page.getByLabel('System').selectOption('windows')
-  await expect(page.getByText('Install.cmd')).toBeVisible()
+  await expect(page.getByText('Install.cmd', { exact: true })).toBeVisible()
   const zip = await downloadPackage(page)
   expect(zip.name).toBe('sentrix-agent-windows.zip')
   expect(zip.data.subarray(0, 2).toString()).toBe('PK')
-  for (const file of ['Install.cmd', 'install-agent.ps1', 'agent.json', 'siem-agent.exe']) expect(zip.data.includes(file), file).toBe(true)
+  for (const file of ['Install.cmd', 'Install with more logging.cmd', 'install-agent.ps1', 'agent.json', 'siem-agent.exe']) expect(zip.data.includes(file), file).toBe(true)
+  await page.getByLabel('Collect').selectOption('Also programs and scripts')
+  await expect(page.getByText('Install with more logging.cmd', { exact: true })).toBeVisible()
+  await expect(page.getByText('Passwords in commands and scripts are recorded too')).toBeVisible()
   await picture(page, 'add-windows')
+  await page.getByLabel('Collect').selectOption('Logins, services and Defender')
 
   await page.getByLabel('System').selectOption('linux')
   const command = page.locator('.secret').filter({ hasText: 'Command' }).locator('code')
@@ -556,6 +566,16 @@ test('an admin manages rules, agents and users', async ({ browser }) => {
   await expect(page.locator('pre')).toContainText('min_count: 4')
 
   await page.goto('/rules')
+  const listed = page.locator('.panel').filter({ hasText: 'What happens on your hosts' }).locator('tbody tr')
+  await expect(listed).toHaveCount(25)
+  await page.getByRole('button', { name: 'Show more of the 53 rules' }).click()
+  await expect(listed).toHaveCount(50)
+  await expect(page.locator('header.page')).toContainText('of the 14 attack stages')
+  await page.getByLabel('Find a rule').fill('nothing like this')
+  await expect(page.getByText('No rule has this in its title.')).toBeVisible()
+  await page.getByLabel('Find a rule').fill('login FAILED')
+  await expect(listed).toHaveCount(1)
+  await picture(page, 'rules-found')
   const isOn = page.getByRole('switch', { name: /^Login failed/ })
   await expect(isOn).not.toBeChecked()
   await isOn.click()

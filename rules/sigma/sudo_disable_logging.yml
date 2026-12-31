@@ -4,7 +4,6 @@ status: test
 description: >
   A command stops a logging service or the SIEM's agent, or deletes files below /var/log. Attackers do
   this to hide what comes next.
-author: Sentrix
 date: 2026-12-29
 tags:
   - attack.defense_evasion

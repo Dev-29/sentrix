@@ -482,3 +482,18 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
     With the rules in the running server, the next runs raised the alerts about the script, the search and the malware within a minute of the events.
     They also showed that the rule about a weakened Defender missed when malware that Defender had found is allowed. That was added.
   - **Not tested yet:** other attacks on a real Windows, and more than this one laptop.
+- **The package for Windows can turn on more logging,** the second part of the plan. As with `--audit` on Linux, it is a choice, because it records what people do on the computer, with any passwords in their commands.
+  - **It is a second file to start,** `Install with more logging.cmd`, because a double click can't add an option. Both files are made from one template and start the same script. There is still one package for all computers.
+  - **The agent comes first.** If Windows doesn't record more afterwards, for example because of a group policy, the agent runs nevertheless, and the script ends with an error that says so. It finds out by running a small script and looking for it in both logs.
+  - **Both logs get at least 128 MB,** because Windows overwrites the oldest events when a log is full, and the usual 20 and 15 MB fill much faster now.
+  - **It isn't undone when the agent is removed.** Someone else may rely on it by then. The README has the commands.
+- **Sigma rules for Windows work with their usual field names.** Of the 1,193 public rules about program starts, 1,090 can be read. The plan had estimated 1,035 with the modifier `all`. That alone gave only 1,011, so `windash` was added as well, which 81 rules use.
+  - **Names that only Sysmon records are accepted,** although Windows alone never fills them, because most rules offer them as one of two ways. The documentation says which these are.
+  - **`windash` allows 3 options in a value.** Each has five ways to write its dash, so a short rule could otherwise grow without limit.
+- **25 rules of the Sigma project come with Sentrix, unchanged.** Their license asks to name the authors in the rules and in every message about a match. So alerts now say who wrote the rule, on the page, in `siem admin alert show`, and in messages to Slack and webhooks.
+  The line `author: Sentrix` was removed from the project's own rules, so that their alerts don't say it each time.
+  - 13 of the 25 were tried with events that the Sigma project recorded during real attacks. Each raised its alert.
+  - Newer rules name the stages of an attack as ATT&CK does since 2026, with "Stealth" and "Defense Impairment" instead of "Defense Evasion". The interface counts both under the old name, so that it doesn't mix two versions.
+- **The page "Rules" shows 25 rules at a time and has a search,** because the list had become too long for a phone. A test for the length of pages noticed it.
+- **52 rules take about 1 second a round.** In a load test of 2 minutes with 5,000 lines per second, on the laptop described above, each took 0.021 s on average. None of those lines came from Windows, so the 35 rules for Windows had nothing to look through.
+- **Not tested yet:** more logging on a real Windows, how many events it adds, and how often the new rules are wrong there.
