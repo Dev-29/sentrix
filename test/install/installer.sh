@@ -62,7 +62,8 @@ install 0 --admin maya
 says "https://siem.example:8445"
 password="$(sed -n 's/^First password: *\([^ ]*\).*/\1/p' "$VM_DIR/output")"
 [[ ${#password} -gt 20 ]] || fail "it shows no password"
-is "the number of rules" 'sudo siem-admin rule list 2>/dev/null | grep -c " on .* title="' 19 # 13 and 6 about the SIEM itself
+is "the number of rules" 'sudo siem-admin rule list 2>/dev/null | grep -c " on .* title="' \
+  $(($(tar -tzf "$release" | grep -c '/rules/.*\.yml$') + 6)) # and 6 about the SIEM itself
 is "the users" 'sudo siem-admin user list 2>/dev/null | cut -d" " -f1,2' "maya role=admin"
 is "the programs for agents" 'ls /usr/local/lib/siem/agents | tr "\n" " "' "siem-agent siem-agent.exe "
 is "the log's rights" 'sudo stat -c "%U %a" /var/log/sentrix-install.log' "root 600"
