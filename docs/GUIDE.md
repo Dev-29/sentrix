@@ -70,7 +70,7 @@ make release
 ls dist/sentrix-*.tar.gz
 ```
 
-**Check:** the last command shows one file, such as `dist/sentrix-v1.3.0.tar.gz`. It has everything that the server and the agents need. If you built
+**Check:** the last command shows one file, such as `dist/sentrix-v1.4.0.tar.gz`. It has everything that the server and the agents need. If you built
 it on another computer, copy it to your home directory on the server:
 
 ```
@@ -263,7 +263,7 @@ sudo sh sentrix-agent-linux.sh --audit
 
 It installs auditd if it is missing, so the computer must reach the sources of its packages. Rules that auditd already has stay as they are.
 
-**Check:** at the end it says "auditd records files and programs, and the agent sends that too". If it says nothing about auditd, the package is older than this option: download it again. [Read the log of auditd](../README.md#read-the-log-of-auditd) says what is recorded and what isn't.
+**Check:** at the end it says "auditd records files and programs, and the agent sends that too". If it says nothing about auditd, the package is from before version 1.4.0: download it again. [Read the log of auditd](../README.md#read-the-log-of-auditd) says what is recorded and what isn't.
 
 **Firewalls, switches and other devices** can send [syslog](../README.md#receive-syslog).
 
