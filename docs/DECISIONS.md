@@ -433,7 +433,8 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - It doesn't work between different networks, and not over IPv6. A name in the DNS is the answer there.
   - Tested on 31 December 2026 with a server and two agents in virtual machines, Debian 13 and Ubuntu 26.04, which moved to another network while they were connected: both agents sent again after 30 seconds.
   - Also on 31 December 2026, the laptop with Windows 11 was updated with the package, more than twelve hours after its last event had arrived. Its settings still had the server's old address, and it found the new one by itself. It kept its identity,
-    and 2,857 events arrived without a gap in the numbers of the four channels. A change of the network while the agent runs hasn't been tried on Windows yet.
+    and 2,857 events arrived without a gap in the numbers of the four channels. Then both changed
+    the Wi-Fi while everything was running: the laptop's events arrived again 99 seconds after the server had joined the new network, also without a gap. When the laptop itself had joined it isn't known.
 - **A new certificate for the server keeps the names of the old one,** because agents check for the one they were installed with. Before, `certs.sh` dropped every name that wasn't given again, and would have locked these agents out.
 - **An agent gives up a silent connection after 30 seconds.** When a computer changes its network, nobody closes the old connection, and the agent could wait for it for many minutes.
 - **The agent's service on Linux may also use `AF_NETLINK`,** to learn in which networks it can search. It is a way to ask the kernel, and without privileges it can't change anything.
