@@ -102,6 +102,7 @@ The server listens on these ports. Open only those that you need in your firewal
 |---|---|---|
 | 8443 | agents | all addresses |
 | 8444 | enrolling new agents | all addresses |
+| 8443 and 8444 over UDP | agents that search for the server in their own network, because its address has changed | all addresses |
 | 8445 | browsers | `127.0.0.1`, or all addresses if you allowed that during the installation |
 | 6514 | syslog over TLS | `127.0.0.1`, once `syslog.sources` is set. See [the README](../README.md#receive-syslog) |
 | 9464 | metrics, without authentication | `127.0.0.1` |
@@ -217,8 +218,7 @@ sudo siem-admin user list
 
 Use `sudo siem-admin user disable` and `sudo siem-admin agent revoke`. The page "Agents" lists the agents.
 
-**3. Let the agents reach the new host.** They connect by themselves and send what they have kept. If its name or address isn't in the certificate, [make a new one](#renew-the-servers-certificate). Agents that connect to an address instead of a
-name need the new one in `server_url`.
+**3. Let the agents reach the new host.** They connect by themselves and send what they have kept, [also at a new address](#if-the-servers-address-changes) in their own network.
 
 ### Move to another host
 
@@ -258,17 +258,26 @@ Upgrade the agents afterwards: download the package on the page "Agents" again, 
 
 ### Renew the server's certificate
 
-Name the host as you did during the installation. Use the same command if the host gets another name or address:
+Name the host as you did during the installation:
 
 ```sh
 sudo /usr/local/lib/siem/certs.sh /etc/siem/certs siem.example 192.0.2.10
 sudo systemctl restart siem
 ```
 
-Agents don't notice, because the CA is the same.
+Agents don't notice, because the CA is the same. The new certificate also has the names and addresses of the old one, because agents know the server by them.
 
-If the host got another name or address, new packages have it, but agents that are already installed go on using the old one. On each host, change `server_url` in the agent's settings, which are in `/etc/siem-agent/agent.json` or
-`C:\Program Files\siem-agent\agent.json`, and restart the service `siem-agent`. A name in the DNS spares you this, because only its address changes.
+### If the server's address changes
+
+**In the same network, there is nothing to do.** This is so after a change of the Wi-Fi, for example. An agent that can't reach the server where it was asks the computers in its network, and accepts only the one with this server's certificate. In the tests that took
+less than a minute. Until then it keeps its events. Packages from before the change also still work. Agents before version 1.3.0 can't do this: install the new package once, over the old agent.
+
+This can't work in these cases:
+
+- **The server and the agent are in different networks,** such as two Wi-Fis, or a network for guests that keeps its computers apart. The best answer is a name in the DNS, because only its address changes then. Otherwise
+  [make a new certificate](#renew-the-servers-certificate) with the new address, change `server_url` in the agent's settings, and restart the service `siem-agent`. The settings are in `/etc/siem-agent/agent.json` or `C:\Program Files\siem-agent\agent.json`.
+- **A firewall is in the way.** The server needs the ports 8443 and 8444 over UDP too. On a Linux host with `ufw`, the server's answer has to get in: `sudo ufw allow proto udp from any port 8443,8444`. Windows lets it in by default.
+- **The network has only IPv6,** or `gateway.addr` names a single address.
 
 ### Replace the CA
 
@@ -317,6 +326,7 @@ A line with bytes that aren't valid UTF-8 has an empty `raw`, and the original i
 |---|---|
 | `the server didn't start` | `sudo journalctl -u siem` says why. A message that names a setting means a mistake in `siem.json` or `siem.env` |
 | `the databases aren't empty` when you restore | there are volumes of an earlier installation. If you don't need them, [remove them](#remove-the-server) |
+| The agent logs `the server wasn't found in the local network either` | is the server running, and in the same network? [If the server's address changes](#if-the-servers-address-changes) says when an agent can find it |
 | The agent logs `certificate is valid for …, not …` | the server's certificate doesn't have the name in `server_url`. [Make a new one](#renew-the-servers-certificate) with that name |
 | The agent logs `certificate signed by unknown authority` | the CA was replaced since the agent enrolled, or it reaches another server. Enrol it again |
 | The server doesn't accept a token (`status 403`) | it was used already, has expired or isn't complete. Create a new one |

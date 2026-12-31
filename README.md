@@ -629,6 +629,9 @@ and may write only to its state directory. These are the settings in `C:\Program
 - **The Windows Event Log.** The position is a bookmark of Windows, with the number and the time of the last event. The numbers of a channel go on after it was
   cleared, so the agent also notices if events were cleared or overwritten before it could read them. If the numbers start again, because someone deleted the
   channel's file, the agent reads the new one from its beginning.
+- **A new address.** If the server isn't where it was, for example after a change of the Wi-Fi, the agent asks for it in its local networks,
+  over UDP on the same port. It connects to the computers that answer, and accepts only the one that has this server's certificate.
+  [docs/OPERATIONS.md](docs/OPERATIONS.md#if-the-servers-address-changes) says when that can't work.
 - **Heartbeat.** Every 30 seconds each agent reports its version, buffer usage and last event time to
   the `agents` table in PostgreSQL.
 

@@ -24,6 +24,7 @@ import (
 	"sentrix/internal/detect"
 	"sentrix/internal/gateway"
 	"sentrix/internal/httpserver"
+	"sentrix/internal/locate"
 	"sentrix/internal/metrics"
 	"sentrix/internal/pki"
 	"sentrix/internal/processor"
@@ -124,6 +125,16 @@ func (c cli) serve(ctx context.Context, args []string) int {
 		group.Go(func() error {
 			return httpserver.Run(ctx, gw.EnrolmentServer(cfg.Gateway.EnrolmentAddr, enrolmentTLS))
 		})
+		for _, addr := range []string{cfg.Gateway.Addr, cfg.Gateway.EnrolmentAddr} {
+			server, err := locate.Listen(ctx, addr, pki.Fingerprint(ca.Certificate), log)
+			switch {
+			case errors.Is(err, locate.ErrOneAddress): // the operator wants exactly this one
+			case err != nil:
+				log.Warn("agents can't find this server by themselves if its address changes", "addr", addr, "error", err)
+			default:
+				group.Go(func() error { server.Run(ctx); return nil })
+			}
+		}
 	}
 	if runsSyslog {
 		receiver, err := syslog.Listen(ctx, cfg.Syslog, q.Publish, log)

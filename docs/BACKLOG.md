@@ -59,3 +59,5 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Install the server on other systems than Debian 13, with Docker from their own sources, or offer it as a ready virtual machine.
 - Let one enrolment token serve several computers, for a rollout with the company's own tools.
 - Update agents from the server, once releases are signed, and remove one with a single command.
+- Let agents find a server that has moved over IPv6 too, with multicast.
+- Tell agents a second address for the server, such as one that also works from other networks.

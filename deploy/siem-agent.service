@@ -43,8 +43,9 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 
-# It only needs the network and ordinary system calls.
-RestrictAddressFamilies=AF_INET AF_INET6
+# It only needs the network and ordinary system calls. With AF_NETLINK, it asks the kernel
+# for the networks in which it can search for the server.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources

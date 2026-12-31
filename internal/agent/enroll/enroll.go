@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"sentrix/internal/envelope"
+	"sentrix/internal/locate"
 	"sentrix/internal/pki"
 )
 
@@ -47,8 +49,9 @@ func Prepare(stateDir string) error {
 	return errors.Join(f.Close(), os.Remove(f.Name()))
 }
 
-// Enroll trades a token for a new identity at the server's enrolment address. It
-// sends the token only to a server whose CA has the given fingerprint.
+// Enroll trades a token for a new identity at the server's enrolment address, or where
+// it finds the server in the local network. It sends the token only to a server whose CA
+// has the given fingerprint.
 func Enroll(ctx context.Context, serverURL, fingerprint, token string) (*Identity, error) {
 	server, err := url.Parse(serverURL)
 	if err != nil || server.Scheme != "https" || server.Hostname() == "" {
@@ -66,19 +69,19 @@ func Enroll(ctx context.Context, serverURL, fingerprint, token string) (*Identit
 		return nil, err
 	}
 
-	var ca *x509.Certificate
+	dialer := locate.NewDialer(fingerprint, slog.New(slog.DiscardHandler))
 	client := &http.Client{
 		Timeout: timeout,
-		Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{
+		Transport: &http.Transport{DisableKeepAlives: true, DialTLSContext: dialer.DialTLS(&tls.Config{
 			MinVersion: tls.VersionTLS13,
 			// The CA isn't known yet, only its fingerprint. VerifyConnection does the
 			// whole check before anything is sent.
 			InsecureSkipVerify: true, //nolint:gosec // see above
-			VerifyConnection: func(state tls.ConnectionState) (err error) {
-				ca, err = verify(state.PeerCertificates, server.Hostname(), fingerprint)
+			VerifyConnection: func(state tls.ConnectionState) error {
+				_, err := verify(state.PeerCertificates, server.Hostname(), fingerprint)
 				return err
 			},
-		}},
+		})},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.JoinPath("/v1/enrol").String(), bytes.NewReader(body))
@@ -109,6 +112,10 @@ func Enroll(ctx context.Context, serverURL, fingerprint, token string) (*Identit
 	cert, err := pki.ParseCertificate([]byte(response.Certificate))
 	if err != nil {
 		return nil, fmt.Errorf("read the server's answer: %w", err)
+	}
+	ca, err := verify(resp.TLS.PeerCertificates, server.Hostname(), fingerprint)
+	if err != nil {
+		return nil, err
 	}
 	return newIdentity(key, cert, ca)
 }

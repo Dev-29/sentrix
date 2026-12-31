@@ -14,19 +14,22 @@ import (
 	"time"
 
 	"sentrix/internal/envelope"
+	"sentrix/internal/locate"
 )
 
 // Sender talks to the gateway.
 type Sender struct {
 	url       string
+	dialer    *locate.Dialer
 	client    atomic.Pointer[http.Client]
 	log       *slog.Logger
 	base, max time.Duration
+	silence   time.Duration // after which a connection has to show that it still works
 }
 
-// New returns a sender for the gateway at serverURL.
-func New(serverURL string, tlsConfig *tls.Config, log *slog.Logger) *Sender {
-	s := &Sender{url: serverURL, log: log, base: time.Second, max: time.Minute}
+// New returns a sender for the gateway at serverURL, or wherever dialer finds it.
+func New(serverURL string, tlsConfig *tls.Config, dialer *locate.Dialer, log *slog.Logger) *Sender {
+	s := &Sender{url: serverURL, dialer: dialer, log: log, base: time.Second, max: time.Minute, silence: 15 * time.Second}
 	s.SetTLS(tlsConfig)
 	return s
 }
@@ -34,8 +37,16 @@ func New(serverURL string, tlsConfig *tls.Config, log *slog.Logger) *Sender {
 // SetTLS makes all further requests use a new connection with tlsConfig. Requests
 // that are running finish on the old one.
 func (s *Sender) SetTLS(tlsConfig *tls.Config) {
+	tlsConfig = tlsConfig.Clone()
+	if tlsConfig != nil {
+		tlsConfig.NextProtos = []string{"h2", "http/1.1"} // http.Transport adds it only if it connects itself
+	}
 	old := s.client.Swap(&http.Client{
-		Transport:     &http.Transport{TLSClientConfig: tlsConfig, ForceAttemptHTTP2: true, IdleConnTimeout: time.Minute},
+		Transport: &http.Transport{
+			DialTLSContext: s.dialer.DialTLS(tlsConfig), ForceAttemptHTTP2: true, IdleConnTimeout: time.Minute,
+			// If one of the two has moved to another network, nobody closes the connection.
+			HTTP2: &http.HTTP2Config{SendPingTimeout: s.silence, PingTimeout: s.silence},
+		},
 		Timeout:       90 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	})

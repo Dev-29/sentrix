@@ -74,15 +74,15 @@ if [[ -f "$settings/agent.json" ]]; then
   agent=$!
 fi
 
-# Agents on other computers connect only if the certificate has the address they use.
+# Agents find the server at a new address, but only within its network.
 if ss -Hltnp | grep "pid=$server," | grep -qvF '127.0.0.1:'; then
   address="$(ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
   if [[ -z "$address" ]]; then
     echo "NOTE: this computer has no network, so agents on others can't connect."
   elif ! openssl x509 -in deploy/certs/gateway.pem -noout -checkip "$address" | grep -q 'does match'; then
-    echo "NOTE: the server's certificate doesn't have this computer's address $address."
-    echo "      Agents that use this address can't connect. To add it, stop with Ctrl+C and run:"
-    echo "      deploy/certs.sh deploy/certs $address"
+    echo "NOTE: this computer's address is $address now, which the server's certificate doesn't have."
+    echo "      Agents in the same network find it by themselves. Only for agents elsewhere, stop"
+    echo "      with Ctrl+C, run deploy/certs.sh deploy/certs $address, and change their server_url."
   fi
 fi
 

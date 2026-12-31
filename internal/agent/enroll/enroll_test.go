@@ -142,6 +142,7 @@ func TestTokenIsSentOnlyToTheRightServer(t *testing.T) {
 		"the right CA, but for another host": {good, right, "127.0.0.2"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // each of them also searches the local network
 			s := startOn(t, tc.host, ca, tc.certificate)
 			if _, err := Enroll(t.Context(), s.url, tc.fingerprint, "secret-token"); err == nil || !strings.Contains(err.Error(), "token was not sent") {
 				t.Errorf("got %v", err)

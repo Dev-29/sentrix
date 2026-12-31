@@ -424,3 +424,15 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **A search also counts:** how many events there are, when they happened, and the most frequent values of nine fields. It has 3 seconds and the same limits as the search itself. If that isn't enough, the events are shown without a chart, and the page says why.
   The most frequent values are estimated by ClickHouse, which keeps 1,000 candidates for each field.
 - **The fonts Instrument Sans and Commit Mono and the icons of Lucide are new packages** and a part of the binary. The browser still loads nothing from elsewhere: the Content Security Policy got `font-src 'self'`, and nothing else was relaxed.
+- **An agent finds its server again after the server's address has changed.** Until now it knew one address, so a change of the Wi-Fi cut it off until someone edited its settings. The owner of the project wanted that an agent, once installed, never needs that.
+  - Only when it can't reach the server, it sends a broadcast over UDP to the port that it tried over TCP. The server answers, and the agent connects to where the answer came from.
+  - The answer isn't trusted. The certificate must still come from the agent's CA, for the name or address in `server_url`. So nothing about the server's identity was relaxed, and existing certificates and settings work as they are.
+  - There is no setting for it. The server answers if the gateway listens on all addresses, which is what `install.sh` sets up. It now also has the ports 8443 and 8444 open over UDP.
+  - The agent keeps the new address in memory only. After a restart it tries the old one first and then searches again, which takes some seconds.
+  - mDNS would have been the standard for this, but it needs a library or a service on both sides, and it announces the server to everyone.
+  - It doesn't work between different networks, and not over IPv6. A name in the DNS is the answer there.
+  - Tested on 31 December 2026 with a server and two agents in virtual machines, Debian 13 and Ubuntu 26.04, which moved to another network while they were connected: both agents sent again after 30 seconds. The agent for Windows is
+    the same code, but nobody has tried this on a real Windows yet.
+- **A new certificate for the server keeps the names of the old one,** because agents check for the one they were installed with. Before, `certs.sh` dropped every name that wasn't given again, and would have locked these agents out.
+- **An agent gives up a silent connection after 30 seconds.** When a computer changes its network, nobody closes the old connection, and the agent could wait for it for many minutes.
+- **The agent's service on Linux may also use `AF_NETLINK`,** to learn in which networks it can search. It is a way to ask the kernel, and without privileges it can't change anything.

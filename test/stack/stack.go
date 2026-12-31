@@ -44,6 +44,7 @@ type Stack struct {
 
 	repo, project              string
 	gatewayAddr, enrolmentAddr string
+	enrolmentURL               string
 	env                        map[string]string
 	serverArgs                 []string
 }
@@ -64,7 +65,8 @@ func Start(t *testing.T) *Stack {
 		enrolmentAddr: FreeAddr(t),
 		env:           map[string]string{},
 	}
-	s.GatewayURL, s.StateDir, s.Config = "https://"+s.gatewayAddr, filepath.Join(s.Dir, "agent-state"), filepath.Join(s.Dir, "config")
+	s.GatewayURL, s.enrolmentURL = "https://"+s.gatewayAddr, "https://"+s.enrolmentAddr
+	s.StateDir, s.Config = filepath.Join(s.Dir, "agent-state"), filepath.Join(s.Dir, "config")
 	certs := filepath.Join(s.Config, "certs")
 	if out, err := s.Script(nil, "certs.sh", certs); err != nil {
 		t.Fatalf("create certificates: %v\n%s", err, out)
@@ -127,7 +129,29 @@ func (s *Stack) Configure(t *testing.T, content string) {
 }
 
 // EnrolmentURL is where new agents enrol.
-func (s *Stack) EnrolmentURL() string { return "https://" + s.enrolmentAddr }
+func (s *Stack) EnrolmentURL() string { return s.enrolmentURL }
+
+// MoveFrom makes it look as if the server had the address old before. Agents that start
+// later know only that one, and so does the server's certificate. The servers that start
+// later listen on all addresses, and none of them is old.
+func (s *Stack) MoveFrom(t *testing.T, old string) {
+	t.Helper()
+	if out, err := s.Script(nil, "certs.sh", filepath.Join(s.Config, "certs"), old); err != nil {
+		t.Fatalf("create certificate: %v\n%s", err, out)
+	}
+	for _, listener := range []struct {
+		setting, addr string
+		url           *string
+	}{
+		{"SIEM_GATEWAY_ADDR", s.gatewayAddr, &s.GatewayURL}, {"SIEM_GATEWAY_ENROLMENT_ADDR", s.enrolmentAddr, &s.enrolmentURL},
+	} {
+		_, port, err := net.SplitHostPort(listener.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.env[listener.setting], *listener.url = ":"+port, "https://"+net.JoinHostPort(old, port)
+	}
+}
 
 // Token creates an enrolment token with the siem command.
 func (s *Stack) Token(t *testing.T, ttl time.Duration) (token, fingerprint string) {

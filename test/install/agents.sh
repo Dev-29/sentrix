@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs the agent from its package on a fresh Debian and a fresh Ubuntu machine. Both
-# can reach nothing but the server's two ports for agents. The first token is wrong.
+# can reach the server, but not the internet. The first token is wrong. At the end all three
+# get other addresses, as in another Wi-Fi, and the agents have to find the server again.
 # Usage: test/install/agents.sh   (after make release)
 set -euo pipefail
 
@@ -22,20 +23,21 @@ each() { # command that gets the name of a computer; all at the same time
 
 step "install the server and start two computers"
 vm_image debian ubuntu
-ingest="$(vm_free_port)" enrolment="$(vm_free_port)"
-VM_MEMORY=3840 VM_PUBLISH="$ingest:8443 $enrolment:8444" vm_start server internet
+address=192.168.77.10
+VM_MEMORY=3840 VM_LAN="$address/24" vm_start server internet
 vm_copy server "$release" /home/debian
-vm server 'tar -xzf sentrix-*.tar.gz && cd sentrix-*/ && sudo ./install.sh --address siem.example --address 10.0.2.100 --admin maya --web local </dev/null' >"$VM_DIR/server.out" 2>&1 &
+vm server 'tar -xzf sentrix-*.tar.gz && cd sentrix-*/ && sudo ./install.sh --address siem.example --address '"$address"' --admin maya --web local </dev/null' >"$VM_DIR/server.out" 2>&1 &
 installing=$!
+declare -A number=([debian]=31 [ubuntu]=32)
 for name in "${computers[@]}"; do
   # Ubuntu doesn't start with less.
   if [[ $name == ubuntu ]]; then memory=1536; else memory=768; fi
-  VM_MEMORY=$memory VM_SYSTEM="$name" VM_FORWARD="8443:$ingest 8444:$enrolment" vm_start "$name" isolated
+  VM_MEMORY=$memory VM_SYSTEM="$name" VM_LAN="192.168.77.${number[$name]}/24" vm_start "$name" isolated
 done
 wait "$installing" || { tail -20 "$VM_DIR/server.out"; fail "the server isn't installed"; }
 
 step "make the packages"
-vm server 'sudo siem-admin agent package linux --address 10.0.2.100; sudo siem-admin agent package windows' 2>&1 | tee "$VM_DIR/packages"
+vm server "sudo siem-admin agent package linux --address $address; sudo siem-admin agent package windows" 2>&1 | tee "$VM_DIR/packages"
 for file in sentrix-agent-linux.sh sentrix-agent-windows.zip; do
   vm server "cat $file" >"$VM_DIR/$file"
   grep -q "^SHA-256: $(sha256sum <"$VM_DIR/$file" | cut -d' ' -f1)$" "$VM_DIR/packages" || fail "the checksum of $file is wrong"
@@ -65,7 +67,7 @@ done
 step "their messages arrive"
 arrives() { # user, computer
   vm "$2" "logger -p authpriv.info -t 'sshd[811]' 'Failed password for $1 from 203.0.113.9 port 52144 ssh2'"
-  vm server "for _ in \$(seq 60); do sudo siem-admin search --last 1h --field host.name=$2 2>/dev/null | grep -q 'Failed password for $1' && exit 0; sleep 1; done; exit 1" ||
+  vm server "for _ in \$(seq 90); do sudo siem-admin search --last 1h --field host.name=$2 2>/dev/null | grep -q 'Failed password for $1' && exit 0; sleep 1; done; exit 1" ||
     { vm "$2" 'sudo journalctl -u siem-agent -n 5'; fail "nothing about $1 from $2"; }
 }
 each arrives alice
@@ -92,5 +94,24 @@ update() {
 }
 each update
 each arrives bob
+
+step "everyone moves to another network, while the agents are connected"
+vm_move server 10.77.0.20/24
+move() { vm_move "$1" "10.77.0.${number[$1]}/24"; }
+each move
+! vm debian "ping -c 1 -W 2 $address" >/dev/null || fail "the server still has its old address, so this proves nothing"
+moved=$SECONDS
+each arrives carol
+echo "both send again after $((SECONDS - moved)) s"
+for name in "${computers[@]}"; do
+  vm "$name" 'sudo journalctl -u siem-agent -o cat | grep "found the server at another address"' | tail -1 | tee "$VM_DIR/found"
+  grep -q '"address":"10.77.0.20:8443","before":"'"$address"':8443"' "$VM_DIR/found" || fail "$name found the server elsewhere"
+done
+
+step "a computer joins with the package from before the move"
+vm ubuntu 'sudo systemctl stop siem-agent && sudo rm /var/lib/siem-agent/identity.pem'
+install_agent ubuntu || { cat "$VM_DIR/ubuntu.out"; fail "it can't be installed"; }
+grep 'enrolled as ' "$VM_DIR/ubuntu.out" || fail "it isn't enrolled"
+arrives dave ubuntu
 echo
 echo "PASSED after $SECONDS s"

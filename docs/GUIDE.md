@@ -110,6 +110,7 @@ If the server has a firewall, open the ports 8443 and 8444 for the hosts that yo
 
 ```
 sudo ufw allow from 192.0.2.0/24 to any port 8443,8444 proto tcp
+sudo ufw allow from 192.0.2.0/24 to any port 8443,8444 proto udp
 ```
 
 ## 4. Log in
@@ -146,6 +147,8 @@ In the web interface, open the page "Agents" and choose "Add an agent". It leads
 **Check:** the page says that the computer has joined, within half a minute.
 
 If the installation stops half-way, start it again: it goes on where it stopped. If the page keeps waiting, the computer can't reach port 8443 of the server.
+
+**If the server gets another address,** for example in another Wi-Fi, the agents in the same network find it again by themselves, usually within a minute. They need no new package. [More about this](OPERATIONS.md#if-the-servers-address-changes).
 
 The agent runs without root or administrator rights. On Linux it reads the journal of systemd, which has the logins, `sudo` and the messages of all services. On Windows it reads the most important channels of the event log.
 
@@ -305,6 +308,7 @@ sudo userdel siem-agent
 | The installation of the agent can't connect | does the name lead to the server? Try `getent hosts siem.example`. Is port 8444 open in the firewall? |
 | The server doesn't accept the token | it was used already, is older than 15 minutes, or isn't complete. Create a new one |
 | "The server's certificate has no name or address that other computers can use" | [make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with the name of the server |
+| A host has stopped reporting since the server or the host changed its network | both must be in the same network, and the agent must be version 1.3.0 or newer. [When an agent can find the server](OPERATIONS.md#if-the-servers-address-changes) |
 | The agent runs, but its host isn't on the page "Agents" | `sudo journalctl -u siem-agent` on the host says why. Often port 8443 is closed |
 | `certificate is valid for ..., not ...` | the agent uses a name or address that you didn't give during the installation. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
 | No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 13 rules and more? Does the search find `event.action` = `sudo_command`? |

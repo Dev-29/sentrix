@@ -68,6 +68,9 @@ func (i *Identity) TLS() *tls.Config {
 	}
 }
 
+// CAFingerprint identifies the CA, and with it the server.
+func (i *Identity) CAFingerprint() string { return pki.Fingerprint(i.ca) }
+
 // Expires returns when the certificate ends.
 func (i *Identity) Expires() time.Time { return i.cert.NotAfter }
 

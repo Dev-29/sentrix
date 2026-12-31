@@ -77,6 +77,9 @@ expect "Seccomp" "$(get Seccomp)" 2
 ports="$(sudo ss -Hltn | awk '{print $4}' | grep -v '^127\.' | grep -v '^\[::1\]' | sed 's/.*://' | sort -nu | tr '\n' ' ')"
 echo "ports that other computers can reach: $ports"
 expect "the open ports" "$(tr ' ' '\n' <<<"$ports" | grep -vE '^(22|5355)?$' | tr '\n' ' ')" "8443 8444 " # besides ssh and LLMNR of Debian
+ports="$(sudo ss -Huln | awk '{print $4}' | grep -v '^127\.' | grep -v '^\[::1\]' | sed 's/.*://' | sort -nu | tr '\n' ' ')"
+echo "UDP ports that other computers can reach: $ports"
+expect "the open UDP ports" "$(tr ' ' '\n' <<<"$ports" | grep -vE '^(68|5355)?$' | tr '\n' ' ')" "8443 8444 " # besides DHCP and LLMNR of Debian
 [[ $bad == 0 ]]
 CHECK
 

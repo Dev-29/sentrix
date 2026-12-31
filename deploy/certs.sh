@@ -3,7 +3,9 @@
 # only this CA. They get their own certificates from the server by enrolment.
 # Usage: certs.sh <directory> [name or address]...
 # Creates the CA first, unless the directory has one. The server's certificate is
-# replaced. It is valid for localhost and for the names and addresses given here.
+# replaced. It is valid for localhost, for the names and addresses given here, and for
+# those of the certificate that it replaces, because agents know the server by them. To
+# drop these, delete gateway.pem first.
 set -euo pipefail
 
 (($# > 0)) || { sed -n 's/^# \(Usage:\)/\1/p' "$0" >&2; exit 2; }
@@ -35,16 +37,23 @@ if [[ ! -e "$dir/ca.pem" ]]; then
   echo "created a CA in $dir"
 fi
 
+old=""
+if [[ -e "$dir/gateway.pem" ]]; then
+  old="$(openssl x509 -in "$dir/gateway.pem" -noout -ext subjectAltName | tr ',' '\n' | sed -n 's/^ *\(DNS\|IP Address\):\([A-Za-z0-9.:-]*\)$/\2/p')" ||
+    echo "NOTE: the certificate in $dir can't be read, so its names are not kept." >&2
+fi
 names="DNS:localhost,IP:127.0.0.1"
-for name in "$@"; do
+# shellcheck disable=SC2086 # they are words
+for name in "$@" $old; do
   if [[ "$name" =~ ^[0-9.]+$ || "$name" == *:* ]]; then
-    names+=",IP:$name"
+    name="IP:$name"
   elif [[ "$name" =~ ^[A-Za-z0-9.-]+$ ]]; then
-    names+=",DNS:$name"
+    name="DNS:$name"
   else
     echo "certs.sh: $name is neither a host name nor an address" >&2
     exit 1
   fi
+  [[ ",$names," == *",$name,"* ]] || names+=",$name"
 done
 new_cert gateway "/CN=gateway" 365 -CA "$dir/ca.pem" -CAkey "$dir/ca.key" \
   -addext "basicConstraints=critical,CA:FALSE" -addext "keyUsage=critical,digitalSignature" \

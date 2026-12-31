@@ -16,6 +16,7 @@ import (
 	"sentrix/internal/buildinfo"
 	"sentrix/internal/config"
 	"sentrix/internal/envelope"
+	"sentrix/internal/locate"
 	"sentrix/internal/metrics"
 )
 
@@ -67,7 +68,7 @@ func Run(ctx context.Context, cfg config.Agent, log *slog.Logger) error {
 	defer store.Close() //nolint:errcheck // every write is already synced
 
 	log.Info("agent started", "agent_id", identity.AgentID, "inputs", len(cfg.Inputs))
-	send := sender.New(cfg.ServerURL, identity.TLS(), log)
+	send := sender.New(cfg.ServerURL, identity.TLS(), locate.NewDialer(identity.CAFingerprint(), log), log)
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return metrics.Serve(ctx, cfg.MetricsAddr) })
 	group.Go(func() error { trackBuffer(ctx, store); return nil })

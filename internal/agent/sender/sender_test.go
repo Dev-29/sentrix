@@ -6,16 +6,24 @@ import (
 	"crypto/x509"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"sentrix/internal/envelope"
+	"sentrix/internal/locate"
 	"sentrix/internal/testenv"
 )
+
+func newSender(url string, config *tls.Config) *Sender {
+	log := slog.New(slog.DiscardHandler)
+	return New(url, config, locate.NewDialer("sha256:00", log), log)
+}
 
 func event(raw string) envelope.Envelope {
 	return envelope.Envelope{
@@ -67,7 +75,7 @@ func newHarness(t *testing.T, status func(request int, raws []string) int) *harn
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	h.sender = New(srv.URL, nil, slog.New(slog.DiscardHandler))
+	h.sender = newSender(srv.URL, nil)
 	h.sender.base, h.sender.max = time.Millisecond, 5*time.Millisecond
 	return h
 }
@@ -144,7 +152,7 @@ func TestHeartbeat(t *testing.T) {
 }
 
 func TestBackoffIsBounded(t *testing.T) {
-	s := New("https://x", nil, slog.New(slog.DiscardHandler))
+	s := newSender("https://x", nil)
 	for attempt := range 100 {
 		limit := time.Minute
 		if attempt < 6 {
@@ -173,7 +181,7 @@ func TestSetTLSTakesEffectAtOnce(t *testing.T) {
 	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: ca.Pool()}
 	srv.StartTLS()
 	defer srv.Close()
-	s := New(srv.URL, ca.Client(t, "old", x509.ExtKeyUsageClientAuth), slog.New(slog.DiscardHandler))
+	s := newSender(srv.URL, ca.Client(t, "old", x509.ExtKeyUsageClientAuth))
 	for i := range 4 {
 		if i == 2 {
 			s.SetTLS(ca.Client(t, "new", x509.ExtKeyUsageClientAuth))
@@ -184,5 +192,82 @@ func TestSetTLSTakesEffectAtOnce(t *testing.T) {
 	}
 	if want := []string{"old", "old", "new", "new"}; !slices.Equal(seen, want) {
 		t.Errorf("certificates used: %v, want %v", seen, want)
+	}
+}
+
+// After one of the two has moved to another network, nothing arrives on the open
+// connection any more, and nobody closes it.
+func TestLeavesADeadConnection(t *testing.T) {
+	ca := testenv.NewCA(t)
+	var protocol atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { protocol.Store(int32(r.ProtoMajor)) }))
+	cert, err := tls.LoadX509KeyPair(ca.IssueFiles(t, "gateway", x509.ExtKeyUsageServerAuth))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv.EnableHTTP2 = true
+	srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
+	defer srv.Close()
+
+	// The way to the gateway: connections from before the move lead nowhere.
+	way, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer way.Close()
+	var place, connections atomic.Int32
+	go func() {
+		for {
+			agent, err := way.Accept()
+			if err != nil {
+				return
+			}
+			gateway, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			from := place.Load()
+			forward := func(to, source net.Conn) {
+				data := make([]byte, 32<<10)
+				for {
+					n, err := source.Read(data)
+					if err != nil {
+						_ = to.Close()
+						return
+					}
+					if place.Load() == from {
+						_, _ = to.Write(data[:n])
+					}
+				}
+			}
+			go forward(agent, gateway)
+			go forward(gateway, agent)
+		}
+	}()
+
+	s := newSender("https://"+way.Addr().String(), nil)
+	s.silence = 100 * time.Millisecond
+	s.SetTLS(ca.Client(t, "agent-7", x509.ExtKeyUsageClientAuth))
+	beat := func(ctx context.Context) error {
+		return s.Heartbeat(ctx, envelope.Heartbeat{Version: "v", HostName: "h"})
+	}
+	for range 2 {
+		if err := beat(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if protocol.Load() != 2 || connections.Load() != 1 {
+		t.Errorf("HTTP/%d over %d connections, want HTTP/2 over 1", protocol.Load(), connections.Load())
+	}
+	place.Add(1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := beat(ctx); err == nil {
+		t.Error("the dead connection works, so this proves nothing")
+	}
+	if err := beat(ctx); err != nil {
+		t.Errorf("after the move: %v", err)
 	}
 }

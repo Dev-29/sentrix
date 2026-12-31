@@ -15,6 +15,10 @@
 # VM_PUBLISH="20001:8443" makes port 8443 of a new machine reachable at port 20001 of
 # this computer, and of no other.
 #
+# VM_LAN="192.168.77.10/24" gives a new machine a second network card with this address. All
+# such machines of a test share one network, also with broadcasts, and nobody else is in it.
+# vm_move web01 10.77.0.10/24 changes the address, as another Wi-Fi does.
+#
 # Call vm_stop_all at the end. Nothing of the machines remains but their logs, in
 # VM_DIR.
 
@@ -48,6 +52,8 @@ vm_image() { # systems, debian unless given
 }
 
 vm_free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+VM_CARDS=0
+VM_LAN_PORT="$(vm_free_port)" # so that every test has a network of its own
 
 vm_start() { # name, internet or isolated
   local name="$1" net="$2" dir="$VM_DIR/$1" system="${VM_SYSTEM:-debian}" port options pair
@@ -55,9 +61,9 @@ vm_start() { # name, internet or isolated
   [[ -e "$VM_DIR/key" ]] || ssh-keygen -q -t ed25519 -N '' -C test -f "$VM_DIR/key"
   printf 'instance-id: %s\nlocal-hostname: %s\n' "$name" "$name" >"$dir/seed/meta-data"
   printf '#cloud-config\nssh_authorized_keys: ["%s"]\n' "$(<"$VM_DIR/key.pub")" >"$dir/seed/user-data"
-  if [[ "$system/$net" == ubuntu/isolated ]]; then
-    # Its start would wait two minutes for a name server that can be reached.
-    printf 'version: 2\nethernets: {all: {match: {name: "en*"}, dhcp4: true, optional: true}}\n' >"$dir/seed/network-config"
+  if [[ "$system/$net" == ubuntu/isolated || "${VM_LAN:-}" ]]; then
+    # Without "optional", the start would wait two minutes for a name server that can be reached.
+    printf 'version: 2\nethernets:\n  net: {match: {macaddress: "52:54:00:12:34:56"}, dhcp4: true, optional: true}\n' >"$dir/seed/network-config"
   fi
   qemu-img create -q -f qcow2 -b "$VM_CACHE/${VM_IMAGE[$system]}" -F qcow2 "$dir/disk.qcow2" 20G
   port="$(vm_free_port)"
@@ -68,11 +74,17 @@ vm_start() { # name, internet or isolated
     # One nc for each connection. Without it, all of them would share a single one.
     for pair in ${VM_FORWARD:-}; do options+=",guestfwd=tcp:10.0.2.100:${pair%:*}-cmd:nc 127.0.0.1 ${pair#*:}"; done
   fi
+  local cards=(-netdev "$options" -device virtio-net-pci,netdev=net,mac=52:54:00:12:34:56) mac
+  if [[ "${VM_LAN:-}" ]]; then
+    mac="$(printf '52:54:00:00:77:%02x' $((++VM_CARDS)))"
+    printf '  lan: {match: {macaddress: "%s"}, addresses: ["%s"], optional: true}\n' "$mac" "$VM_LAN" >>"$dir/seed/network-config"
+    cards+=(-netdev "socket,id=lan,mcast=239.255.77.1:$VM_LAN_PORT,localaddr=127.0.0.1" -device "virtio-net-pci,netdev=lan,mac=$mac")
+  fi
   # With snapshot=on, all changes go to a file in TMPDIR that has no name any more.
   TMPDIR="$dir" qemu-system-x86_64 -enable-kvm -cpu host -smp 4 -m "$VM_MEMORY" -display none -serial "file:$dir/console" \
     -drive "file=$dir/disk.qcow2,if=virtio,snapshot=on" \
     -drive "file.driver=vvfat,file.dir=$dir/seed,file.label=CIDATA,format=raw,if=virtio,read-only=on" \
-    -netdev "$options" -device virtio-net-pci,netdev=net 2>"$dir/qemu.log" &
+    "${cards[@]}" 2>"$dir/qemu.log" &
   VM_PID[$name]=$! VM_PORT[$name]=$port VM_USER[$name]=$system
   for _ in {1..90}; do
     if vm "$name" true 2>/dev/null; then
@@ -101,6 +113,10 @@ vm_copy() { # name, files, directory
   shift
   # shellcheck disable=SC2046
   scp -q $(vm_options) -P "${VM_PORT[$name]}" -r "${@:1:$#-1}" "${VM_USER[$name]}@127.0.0.1:${!#}"
+}
+
+vm_move() { # name, address/length
+  vm "$1" "card=\$(ip -br link | awk '\$3 ~ /^52:54:00:00:77:/ {print \$1}'); sudo ip addr flush dev \$card && sudo ip addr add $2 broadcast + dev \$card"
 }
 
 vm_stop_all() {
