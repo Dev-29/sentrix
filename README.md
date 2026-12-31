@@ -418,6 +418,7 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | SSH brute force | medium |
 | Refused sudo command | medium |
 | Repeated wrong sudo passwords | medium |
+| Search for ways to become root | medium |
 | Account or access changed with sudo | medium |
 | SQL injection attempt | medium |
 | Web scan | low |

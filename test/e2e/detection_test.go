@@ -81,7 +81,7 @@ func TestReferenceScenario(t *testing.T) {
 	restart()
 	testenv.Eventually(t, 30*time.Second, "another run of all rules", func() bool {
 		n, ok := detector.Metric(t.Context(), "rule_run_seconds_count")
-		return ok && n >= 13
+		return ok && n >= 14
 	})
 	alerts = siem("admin", "alert", "list")
 	t.Logf("siem admin alert list\n%s", alerts)
@@ -98,7 +98,7 @@ func TestReferenceScenario(t *testing.T) {
 	if slack, webhook := len(receiver.Slack()), len(receiver.Webhook()); slack != 1 || webhook != 1 {
 		t.Errorf("%d messages to Slack and %d to the webhook, want one each", slack, webhook)
 	}
-	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 19 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
+	if out := siem("admin", "rule", "list"); strings.Count(out, " on  ") != 20 || strings.Contains(out, "error=") || strings.Contains(out, "never") {
 		t.Errorf("rules:\n%s", out)
 	}
 }

@@ -311,7 +311,7 @@ sudo userdel siem-agent
 | A host has stopped reporting since the server or the host changed its network | both must be in the same network, and the agent must be version 1.3.0 or newer. [When an agent can find the server](OPERATIONS.md#if-the-servers-address-changes) |
 | The agent runs, but its host isn't on the page "Agents" | `sudo journalctl -u siem-agent` on the host says why. Often port 8443 is closed |
 | `certificate is valid for ..., not ...` | the agent uses a name or address that you didn't give during the installation. [Make a new certificate](OPERATIONS.md#renew-the-servers-certificate) with it |
-| No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 13 rules and more? Does the search find `event.action` = `sudo_command`? |
+| No alert in step 6 | wait two minutes. Does `sudo siem-admin rule list` show 14 rules and more? Does the search find `event.action` = `sudo_command`? |
 | The code from the app is refused | the clocks of the phone and the server must agree within 30 seconds |
 | You lost your password or phone | `sudo siem-admin user reset alice` prints a new password |
 

@@ -55,7 +55,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Send several of an agent's small batches with one flush to disk. With 50 agents the flushes limit the rate to about 10,000 events per second.
 - Parse sshd's message that it drops the connections of an address after failed logins, and add a rule for it. Since OpenSSH 9.8, an address rarely gets to 50 failures.
 - Add rules for more of what the tests with Atomic Red Team missed, first for changes to `journald.conf`.
-- Read the log of auditd, to see changes to files such as `authorized_keys` and `/etc/cron.d`.
+- Read the log of auditd, to see changes to files such as `authorized_keys` and `/etc/cron.d`, and refused tries to read files such as `/etc/shadow`, as linPEAS makes them.
 - Install the server on other systems than Debian 13, with Docker from their own sources, or offer it as a ready virtual machine.
 - Let one enrolment token serve several computers, for a rollout with the company's own tools.
 - Update agents from the server, once releases are signed, and remove one with a single command.

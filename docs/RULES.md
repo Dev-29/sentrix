@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The thirteen rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The fourteen rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -191,10 +191,19 @@ attacks that nobody prepared for. Each test is a file in [test/atomic/tests](../
 |---|---|
 | Write a file into `/etc/cron.d`, change `authorized_keys`, delete the shell's history, delete logs as root without `sudo` (T1053.003, T1098.004, T1070.003, T1685) | nothing logs them. This needs a watch on files, for example with auditd |
 
-Two limits of the rules that were added:
+Limits of the rules that were added:
 
 - **Wrong passwords.** The rule counts commands that `sudo` refused, and needs 3 in 10 minutes. The guessing above made just that many. If one of the three tries for a command is right, `sudo` doesn't log the wrong ones before it as a refusal, so they don't count.
 - **`/etc/shadow`.** The rule sees the command, not the file. `sudo sh` and then `cat /etc/shadow` leaves only `sh` in the log, and a script that reads the file only its own name.
+
+**linPEAS,** a script that searches a host for ways to become root, was not one of these tests. On a Kali Linux with an agent it ran for minutes and left three useful lines in the journal: twice that it listed the cron jobs, and once that `sudo` refused to
+list the user's rights. "Search for ways to become root" was added for that. It stays silent in these cases:
+
+- **The user may use `sudo` without a password,** or the script knows the password. Then `sudo` shows the rights and logs nothing.
+- **The script does only one of the two,** or in the other order.
+- **The agent reads `auth.log`** instead of the journal, because the cron jobs aren't in there.
+
+If the user has no rights with `sudo` at all, "Refused sudo command" reports it too. What linPEAS mostly does is reading files, and that leaves no trace without auditd.
 
 So the rules see mostly what goes through `sudo`, SSH, `su` and the web server. **They miss what an intruder does in a root shell.** Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

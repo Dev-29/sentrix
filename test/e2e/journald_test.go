@@ -35,12 +35,13 @@ func TestJournald(t *testing.T) {
 	sh := func(script string) { t.Helper(); host.Run(t, "", script) }
 
 	// sshd is reachable from this computer only, and the password is new each time. By
-	// default it would soon refuse the address of the attacker.
+	// default it would soon refuse the address of the attacker. With Type=notify, systemctl
+	// waits until it is ready.
 	_, port, _ := net.SplitHostPort(stack.FreeAddr(t))
 	sh(`useradd --create-home --shell /bin/bash alice; useradd --create-home mallory
 head -c 18 /dev/urandom | base64 > password; echo "alice:$(cat password)" | chpasswd
 mkdir -p /run/sshd
-printf '[Service]\nExecStart=/usr/sbin/sshd -D -o ListenAddress=127.0.0.1 -o MaxStartups=100 -o PerSourcePenalties=no -p ` + port + `\n' > /etc/systemd/system/test-sshd.service
+printf '[Service]\nType=notify\nExecStart=/usr/sbin/sshd -D -o ListenAddress=127.0.0.1 -o MaxStartups=100 -o PerSourcePenalties=no -p ` + port + `\n' > /etc/systemd/system/test-sshd.service
 systemctl daemon-reload; systemctl start test-sshd`)
 	const login = `sshpass -p "$password" ssh -n -q -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -p %s alice@127.0.0.1 %s`
 	attempts := func(n int) {
@@ -73,7 +74,10 @@ systemctl daemon-reload; systemctl start test-sshd`)
 logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.100.7 port 50022 ssh2"'`)
 	attempts(15)
 	sh(fmt.Sprintf(`password=$(cat password); `+login, port, `"logger -t shell '<script>alert(1)</script>'; su -c true mallory || true"`))
-	sh("sudo useradd eve; journalctl --sync")
+	sh("sudo useradd eve")
+	// These two commands are from linPEAS, a script that searches for ways to become root.
+	sh(`echo "alice ALL=(ALL) ALL" >/etc/sudoers.d/alice
+runuser -u alice -- sh -c "crontab -l; echo '' | timeout 1 sudo -S -l" || true; journalctl --sync`)
 
 	for _, e := range find("the failed su", func(e schema.Event) bool { return e.EventAction == "su" }) {
 		if e.UserName != "alice" || e.Attributes["user.target.name"] != "mallory" || e.EventOutcome != "failure" || e.ProcessExecutable != "/usr/bin/su" {
@@ -107,13 +111,13 @@ logger -p authpriv.info -t "sshd[811]" "Accepted password for root from 198.51.1
 	// Rules read the journal like auth.log. The second alert is about the new user, and
 	// there is none about the installation of the agent, which also creates one.
 	var alerts string
-	testenv.Eventually(t, 90*time.Second, "both alerts", func() bool {
+	testenv.Eventually(t, 90*time.Second, "all alerts", func() bool {
 		alerts = siem("admin", "alert", "list")
-		return strings.Contains(alerts, "successful login") && strings.Contains(alerts, "changed with sudo")
+		return strings.Contains(alerts, "successful login") && strings.Contains(alerts, "changed with sudo") && strings.Contains(alerts, "ways to become root")
 	})
 	t.Logf("siem admin alert list\n%s", alerts)
-	if strings.Count(alerts, "#") != 2 {
-		t.Error("want exactly two alerts")
+	if strings.Count(alerts, "#") != 3 {
+		t.Error("want exactly three alerts")
 	}
 	for line := range strings.Lines(alerts) {
 		if number, _, _ := strings.Cut(line, " "); strings.Contains(line, "changed with sudo") {

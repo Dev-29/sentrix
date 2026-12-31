@@ -523,8 +523,8 @@ func starterRules(t *testing.T) (sources []string) {
 func starterFiles(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob("../../rules/*/*.yml")
-	if err != nil || len(files) != 13 {
-		t.Fatalf("found %d starter rules, want 13: %v", len(files), err)
+	if err != nil || len(files) != 14 {
+		t.Fatalf("found %d starter rules, want 14: %v", len(files), err)
 	}
 	return files
 }
