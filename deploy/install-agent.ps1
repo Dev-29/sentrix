@@ -11,8 +11,10 @@ for the enrolment token. It is safe to run again: it keeps the settings, the ide
 the events that wait, and goes on where it stopped.
 
 With -MoreLogging, which "Install with more logging.cmd" uses, Windows also records each
-start of a program with its command line, and each PowerShell script. Nothing turns that
-off again by itself. README.md says how to.
+start of a program with its command line, and each PowerShell script. With -Sysmon, which
+"Install with Sysmon.cmd" adds to that, the Sysmon of Windows records connections, DNS
+queries, changes in the registry and more. Nothing turns these off again by itself.
+README.md says how to.
 #>
 param(
     [Parameter(Mandatory)] [string] $Server,         # such as https://siem.example:8444
@@ -20,6 +22,7 @@ param(
     [string] $Agent,   # siem-agent.exe next to this script, unless given
     [string] $Config,  # agent.json next to this script, unless given
     [switch] $MoreLogging,
+    [switch] $Sysmon,
     [switch] $Pause    # wait at the end, so that the messages in a new window can be read
 )
 Set-StrictMode -Version 2
@@ -28,6 +31,8 @@ $ErrorActionPreference = 'Stop'
 # Not as defaults above, where Windows PowerShell 5.1 doesn't know $PSScriptRoot yet.
 if (-not $Agent) { $Agent = Join-Path $PSScriptRoot 'siem-agent.exe' }
 if (-not $Config) { $Config = Join-Path $PSScriptRoot 'agent.json' }
+
+$sysmonSettings = Join-Path $PSScriptRoot 'sysmon.xml'
 
 $name = 'siem-agent'
 $account = "NT SERVICE\$name"
@@ -80,6 +85,34 @@ function Add-DefenderLog {
     }
 }
 
+# A full log loses its oldest events. A larger one lasts longer while the agent is stopped.
+function Set-LogSize([string] $LogName) {
+    $log = Get-WinEvent -ListLog $LogName
+    if ($log.MaximumSizeInBytes -lt 128MB) {
+        $log.MaximumSizeInBytes = 128MB
+        $log.SaveChanges()
+    }
+}
+
+# Runs a small script, and returns the first of these logs that says nothing about it.
+function Find-SilentLog([hashtable[]] $Logs) {
+    $mark = "Sentrix $([guid]::NewGuid())"
+    $since = (Get-Date).AddSeconds(-5)
+    Invoke-Program 'powershell.exe' @('-NoProfile', '-Command', "'$mark'") | Out-Null
+    foreach ($search in $Logs) {
+        $search.StartTime = $since
+        for ($try = 1; ; $try++) {
+            # No event is an error that can be ignored, and a log that doesn't open one that must be caught.
+            try {
+                $found = @(Get-WinEvent -FilterHashtable $search -ErrorAction SilentlyContinue | Where-Object { $_.ToXml() -like "*$mark*" })
+            } catch { $found = @() }
+            if ($found.Count) { break }
+            if ($try -ge 10) { return $search.LogName }
+            Start-Sleep -Seconds 1
+        }
+    }
+}
+
 # Changes what Windows records, and tries it out.
 function Enable-MoreLogging {
     # "Process Creation", whose name depends on the language
@@ -94,36 +127,66 @@ function Enable-MoreLogging {
     }
 
     $programs, $scripts = 'Security', 'Microsoft-Windows-PowerShell/Operational'
-    # A full log loses its oldest events. A larger one lasts longer while the agent is stopped.
-    foreach ($name in $programs, $scripts) {
-        $log = Get-WinEvent -ListLog $name
-        if ($log.MaximumSizeInBytes -lt 128MB) {
-            $log.MaximumSizeInBytes = 128MB
-            $log.SaveChanges()
-        }
-    }
-
-    # One script, whose text must be in both logs
-    $mark = "Sentrix $([guid]::NewGuid())"
-    $since = (Get-Date).AddSeconds(-5)
-    Invoke-Program 'powershell.exe' @('-NoProfile', '-Command', "'$mark'") | Out-Null
-    foreach ($search in @{ LogName = $programs; Id = 4688; StartTime = $since }, @{ LogName = $scripts; Id = 4104; StartTime = $since }) {
-        for ($try = 1; ; $try++) {
-            # Without any event, it is an error.
-            $found = @(Get-WinEvent -FilterHashtable $search -ErrorAction SilentlyContinue | Where-Object { $_.ToXml() -like "*$mark*" })
-            if ($found.Count) { break }
-            if ($try -ge 10) {
-                throw "The agent works, but there is nothing new in the log $($search.LogName). Start the computer again and repeat this. If it stays like that, a group policy decides what Windows records."
-            }
-            Start-Sleep -Seconds 1
-        }
+    Set-LogSize $programs
+    Set-LogSize $scripts
+    $silent = Find-SilentLog @{ LogName = $programs; Id = 4688 }, @{ LogName = $scripts; Id = 4104 }
+    if ($silent) {
+        throw "The agent works, but there is nothing new in the log $silent. Start the computer again and repeat this. If it stays like that, a group policy decides what Windows records."
     }
     Write-Host 'Windows now records each start of a program with its command line, and each PowerShell script. The agent sends that too, with any passwords in it.'
 }
 
+function Get-SysmonFeature { Get-WindowsOptionalFeature -Online | Where-Object { $_.FeatureName -eq 'Sysmon' } }
+
+# Turns on the Sysmon that is a part of newer versions of Windows, and tries it out. One
+# that someone else has set up stays as it is.
+function Enable-Sysmon {
+    $log = 'Microsoft-Windows-Sysmon/Operational'
+    $feature = Get-SysmonFeature
+    $isThere = [bool] (Get-Service -Name 'Sysmon*')
+    if ($isThere -and (-not $feature -or $feature.State -ne 'Enabled')) {
+        Write-Host "NOTE: there is a Sysmon already that isn't the part of Windows. It stays as it is, and the agent reads its log."
+        return
+    }
+    if (-not $feature) {
+        Write-Host "NOTE: this Windows doesn't have Sysmon. Windows 11 and Windows Server 2025 do, with the latest updates. The agent works without it."
+        return
+    }
+    if ($feature.State -ne 'Enabled') {
+        Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart -WarningAction SilentlyContinue | Out-Null
+        if ((Get-SysmonFeature).State -ne 'Enabled') {
+            throw "The agent works, but Windows has to restart before Sysmon can. Restart the computer."
+        }
+    }
+
+    # An update replaces settings that came from here, and no others. Sysmon says which it
+    # uses, with their hash. The copy next to the agent tells the next update what came from here.
+    $copy = Join-Path $programDir 'sysmon.xml'
+    if (-not $isThere) {
+        Invoke-Program 'sysmon.exe' @('-i', $sysmonSettings) | Out-Null
+    } else {
+        # Some programs of Sysinternals write two bytes for each character, and the second one is zero.
+        $used = ((Invoke-Program 'sysmon.exe' @('-c')) -join ' ') -replace "`0"
+        if ($used -notlike "*$((Get-FileHash -LiteralPath $sysmonSettings).Hash)*") {
+            if (-not (Test-Path -LiteralPath $copy) -or $used -notlike "*$((Get-FileHash -LiteralPath $copy).Hash)*") {
+                Write-Host "NOTE: Sysmon has other settings than those in this package, and keeps them. The agent reads its log."
+                return
+            }
+            Invoke-Program 'sysmon.exe' @('-c', $sysmonSettings) | Out-Null
+        }
+    }
+    Copy-Item -LiteralPath $sysmonSettings -Destination $copy
+
+    if (Find-SilentLog @{ LogName = $log; Id = 1 }) {
+        throw "The agent works and Sysmon runs, but there is nothing in the log of Sysmon yet. Restart the computer."
+    }
+    Set-LogSize $log
+    Write-Host 'Sysmon now records connections, DNS queries, changes in the registry and more. The agent sends that too, with the names of the websites that people visit.'
+}
+
 function Install-Agent {
     # Look at everything first, so that nothing is changed if something is missing.
-    foreach ($file in $Agent, $Config) {
+    foreach ($file in @($Agent, $Config) + @(if ($Sysmon) { $sysmonSettings })) {
         if (-not (Test-Path -LiteralPath $file)) { throw "$file is missing. Unpack the whole package first." }
     }
     if (Test-Path -LiteralPath $stateDir) { Assert-OwnStateDir }
@@ -219,6 +282,7 @@ $code = 0
 try {
     Install-Agent
     if ($MoreLogging) { Enable-MoreLogging }
+    if ($Sysmon) { Enable-Sysmon }
 } catch {
     Write-Host "The installation isn't finished: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'When the cause is gone, start it again: it goes on where it stopped.'

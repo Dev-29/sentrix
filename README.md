@@ -710,32 +710,28 @@ At the end it starts a small script and looks for it in both logs. If it isn't t
 Sysmon is a monitoring program from Microsoft. It has been [a part of Windows 11](https://learn.microsoft.com/en-us/windows/security/operating-system-security/sysmon/overview) since 2026 that is turned off by default. It records what the logs above don't have: the connections and DNS queries of each program, changes in the registry, new files, access to the memory of other programs, and the hash and the original name of each program, so that a renamed one is still recognised.
 [deploy/sysmon.xml](deploy/sysmon.xml) says what it records for Sentrix. It only writes to its log, and blocks nothing.
 
-Copy `deploy/sysmon.xml` from the release to the host. Then run this in PowerShell as administrator, in the same folder:
+The package for Windows has a third file to start for that, on a new host or on one that already has the agent: **`Install with Sysmon.cmd`**. It does the same as [`Install with more logging.cmd`](#record-programs-and-scripts-on-windows), turns on Sysmon with these settings, and lets its log grow to at least 128 MB. At the end it starts a small script and looks for it in the log.
 
-```powershell
-Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart
-sysmon -i sysmon.xml
-$log = Get-WinEvent -ListLog Microsoft-Windows-Sysmon/Operational
-$log.MaximumSizeInBytes = 128MB
-$log.SaveChanges()
-```
-
-If Windows says that a restart is needed after the first command, restart before the second one. Then check that the log opens:
-
-```powershell
-Get-WinEvent -LogName Microsoft-Windows-Sysmon/Operational -MaxEvents 1
-```
-
-If that fails, restart Windows. The laptop of the test needed it, although Microsoft says that no restart is necessary. The agent finds the new log by itself within a minute.
-
+- **It can ask for a restart.** Then restart Windows and start the same file again: it goes on where it stopped. The laptop of the test needed that before the log opened, although Microsoft says that no restart is necessary.
+- **If this Windows has no Sysmon,** it says so, and the agent works without it. Windows 11 and Windows Server 2025 have it with the latest updates. For others, Sysmon is a separate [download from Microsoft](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), whose license doesn't allow Sentrix to include it. The two can't run on the same host.
+- **A Sysmon that is there already** keeps its settings, unless they came from Sentrix. The SIEM reads its log, and its rules find what those settings record.
 - **It also records which websites people visit,** because it sees the DNS queries and connections of all programs, also of browsers. Everyone who may search in the SIEM can see that. Tell the people who use the host, and check whether the law or a contract asks for more.
 - **Expect about twice as many events.** In 14 minutes of light use, a laptop sent 675 events without those of Sysmon, and Sysmon added 630. Right after a start of Windows there are many more. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
 - **The search for devices in the network is left out,** because it was most of the connections: packets to all devices at once, and what Windows and installed programs ask a device of the local network on the ports 53, 1900 and 5353. Other programs are recorded there too.
 - **While Windows starts, Sysmon can lose events,** because more happen than it can take. It then writes an event `sysmon_error` with the numbers. No rule reports that. On the laptop it lost about 66,000 in 10 seconds: almost all were changes in the registry, before the settings chose the few to keep, but 150 were started programs.
-- **If Sysmon is there already** with settings of its own, leave it as it is. The SIEM reads its log, and its rules find what those settings record.
-- **On other versions of Windows,** Sysmon is a separate [download from Microsoft](https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon), whose license doesn't allow Sentrix to include it. The two can't run on the same host.
-- **After a change of `sysmon.xml`,** load it with `sysmon -c sysmon.xml`. The SIEM reports that, unless they are the settings that came with it.
+- **To change the settings,** edit a copy of `sysmon.xml` and load it with `sysmon -c <file>`. The SIEM reports that, as it should. A later update leaves such settings alone, but replaces those that came from Sentrix.
 - **To remove it,** run `sysmon -u` and then `Disable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart`. The SIEM reports that too.
+- **By hand,** without the file from the package, run this in PowerShell as administrator, in a folder with `deploy/sysmon.xml`:
+
+  ```powershell
+  Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart
+  sysmon -i sysmon.xml
+  $log = Get-WinEvent -ListLog Microsoft-Windows-Sysmon/Operational
+  $log.MaximumSizeInBytes = 128MB
+  $log.SaveChanges()
+  ```
+
+  Restart Windows if the first command asks for it, or if the log doesn't open at the end. The agent finds the new log by itself within a minute.
 
 ## How the agent avoids losing logs
 
@@ -789,7 +785,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10 and a full or cleared Security channel haven't been
   tested on a real Windows.
-- Sysmon was tried on that laptop only, for about an hour, and five of its rules found what they should. The others were tried with invented events or some that others recorded.
+- Sysmon was tried on that laptop only, for about an hour, and turned on by hand there. `Install with Sysmon.cmd` was tested without a real Windows only. Of the rules, five found what they should. The others were tried with invented events or some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent

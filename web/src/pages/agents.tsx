@@ -216,10 +216,12 @@ function Revoked({ agents }: { agents: Agent[] }) {
 function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[]; onToken: (created: number) => void }) {
   const [system, setSystem] = useState<System>('linux')
   const [address, setAddress] = useState('')
-  const [more, setMore] = useState(false)
+  const [choice, setChoice] = useState<'' | 'more' | 'sysmon'>('')
   const [minutes, setMinutes] = useState('15')
   const [token, setToken] = useState<Token>()
   const { busy, error, run } = useAction()
+  const more = choice !== ''
+  const sysmon = choice === 'sysmon' && system === 'windows'
   const createToken = async () => {
     const created = await post<Token>('/api/agents/tokens', { minutes: Number(minutes) })
     setToken(created)
@@ -269,9 +271,10 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
             <div className="row">
               <label>
                 Collect{' '}
-                <select value={more ? 'more' : ''} onChange={(e) => setMore(e.target.value === 'more')}>
+                <select value={sysmon ? 'sysmon' : more ? 'more' : ''} onChange={(e) => setChoice(e.target.value as typeof choice)}>
                   <option value="">{system === 'linux' ? 'Logins, sudo and services' : 'Logins, services and Defender'}</option>
                   <option value="more">{system === 'linux' ? 'Also files and programs' : 'Also programs and scripts'}</option>
+                  {system === 'windows' && <option value="sysmon">Also connections, DNS and the registry</option>}
                 </select>
               </label>
             </div>
@@ -291,13 +294,20 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
               <>
                 <p>
                   Copy the package to the host. Right-click it there and choose <strong>Extract All</strong>, then start{' '}
-                  <strong>{more ? 'Install with more logging.cmd' : 'Install.cmd'}</strong> in the new folder. Windows may warn about an unknown publisher,
+                  <strong>{sysmon ? 'Install with Sysmon.cmd' : more ? 'Install with more logging.cmd' : 'Install.cmd'}</strong> in the new folder. Windows may warn about an unknown publisher,
                   because the package isn’t signed: choose <strong>More info</strong>, then <strong>Run anyway</strong>.
                 </p>
                 {more && (
                   <p>
                     Windows then also records each start of a program with its command line, and each PowerShell script. Many rules need that. Passwords in
                     commands and scripts are recorded too, so tell the people who use the host. It also works on a host that has the agent already.
+                  </p>
+                )}
+                {sysmon && (
+                  <p>
+                    This also turns on <strong>Sysmon</strong>, a part of Windows 11 and Windows Server 2025. It records the connections and DNS queries of each
+                    program, and so also which websites people visit. Expect about twice as many events. Windows may need a restart, and then the same file
+                    again. A Sysmon that is there already keeps its settings.
                   </p>
                 )}
               </>

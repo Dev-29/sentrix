@@ -12,7 +12,11 @@ $root = Join-Path ([IO.Path]::GetTempPath()) "sentrix-$([guid]::NewGuid())"
 $failed = 0
 
 function global:Note([string] $What) { $global:calls.Add($What) }
-function global:Get-Service { param($Name, $ErrorAction) if ($global:service) { [pscustomobject]@{ Name = $Name; Status = $global:service } } }
+function global:Get-Service {
+    param($Name, $ErrorAction)
+    if ($Name -like 'Sysmon*') { if ($global:sysmon) { [pscustomobject]@{ Name = 'Sysmon'; Status = 'Running' } }; return }
+    if ($global:service) { [pscustomobject]@{ Name = $Name; Status = $global:service } }
+}
 function global:New-Service { param($Name, $DisplayName, $StartupType, $Description, $BinaryPathName) Note "create service: $BinaryPathName"; $global:service = 'Stopped' }
 function global:Stop-Service { param($Name) Note 'stop'; $global:service = 'Stopped' }
 function global:Start-Service { param($Name) Note 'start'; $global:service = $global:startsAs }
@@ -41,10 +45,31 @@ function global:Get-WinEvent {
         $log = [pscustomobject]@{ LogName = $ListLog; MaximumSizeInBytes = $global:logSize }
         return $log | Add-Member -MemberType ScriptMethod -Name SaveChanges -Value { Note "size of $($this.LogName): $($this.MaximumSizeInBytes)" } -PassThru
     }
+    if ($FilterHashtable.LogName -eq $global:broken) { throw 'The instance name passed was not recognized as valid by a WMI data provider' }
     if ($FilterHashtable.LogName -eq $global:silent) { return }
     if ($global:late -gt 0) { $global:late--; return }
     foreach ($text in 'something else', $global:written) {
         [pscustomobject]@{ Text = $text } | Add-Member -MemberType ScriptMethod -Name ToXml -Value { "<Event>$($this.Text)</Event>" } -PassThru
+    }
+}
+# Sysmon. $global:sysmon is the hash of the settings in use, and $global:feature what Windows says about its part
+function global:Get-WindowsOptionalFeature {
+    param([switch] $Online)
+    [pscustomobject]@{ FeatureName = 'TelnetClient'; State = 'Disabled' }
+    if ($global:feature) { [pscustomobject]@{ FeatureName = 'Sysmon'; State = $global:feature } }
+}
+function global:Enable-WindowsOptionalFeature {
+    param([switch] $Online, $FeatureName, [switch] $NoRestart, $WarningAction)
+    Note "turn on $FeatureName, no restart: $NoRestart"
+    $global:feature = $global:featureThen
+}
+function global:sysmon.exe {
+    Note "sysmon $args"
+    $global:LASTEXITCODE = $global:sysmonFails
+    if ($global:sysmonFails) { return }
+    if ($args.Count -eq 2) { $global:sysmon = (Get-FileHash -LiteralPath $args[1]).Hash; return }
+    foreach ($line in 'Current configuration:', " - Config hash: SHA256=$global:sysmon") {
+        if ($global:wide) { ($line.ToCharArray() | ForEach-Object { "$_`0" }) -join '' } else { $line }
     }
 }
 function global:Copy-Item {
@@ -65,12 +90,13 @@ function New-Computer([string] $Url = 'https://siem.example:8443') {
     $global:calls = [Collections.Generic.List[string]]::new()
     $global:service = ''; $global:startsAs = 'Running'; $global:busy = 0; $global:owner = 'S-1-5-32-544'
     $global:keys = @(); $global:logSize = 20MB; $global:silent = ''; $global:late = 0; $global:written = ''
+    $global:sysmon = ''; $global:feature = 'Disabled'; $global:featureThen = 'Enabled'; $global:sysmonFails = 0; $global:wide = $false; $global:broken = ''
     $env:ProgramFiles = Join-Path $dir 'Program Files'; $env:ProgramData = Join-Path $dir 'ProgramData'
     $script:package = Join-Path $dir "O'Brien & Co"
     $script:state = Join-Path $env:ProgramData 'siem-agent'
     $script:installed = Join-Path (Join-Path $env:ProgramFiles 'siem-agent') 'agent.json'
     foreach ($d in $env:ProgramFiles, $env:ProgramData, $package) { [void] [IO.Directory]::CreateDirectory($d) }
-    [IO.File]::Copy("$repo/deploy/install-agent.ps1", "$package/install-agent.ps1")
+    foreach ($file in 'install-agent.ps1', 'sysmon.xml') { [IO.File]::Copy("$repo/deploy/$file", "$package/$file") }
     [IO.File]::WriteAllText("$package/agent.json", "{`n  `"server_url`": `"$Url`",`n  `"state_dir`": `"$state`",`n  `"inputs`": []`n}`n")
     [IO.File]::WriteAllText("$package/siem-agent.exe", @"
 #!/bin/sh
@@ -86,10 +112,10 @@ exit
     chmod +x "$package/siem-agent.exe"
     $script:computer = $dir
 }
-function Install([string] $Folder = $package, [switch] $MoreLogging) {
+function Install([string] $Folder = $package, [switch] $MoreLogging, [switch] $Sysmon) {
     $global:calls.Clear()
     [IO.File]::WriteAllText("$computer/program", '')
-    $script:output = & "$Folder/install-agent.ps1" -Server https://siem.example:8444 -CaFingerprint sha256:ab -MoreLogging:$MoreLogging *>&1 | Out-String
+    $script:output = & "$Folder/install-agent.ps1" -Server https://siem.example:8444 -CaFingerprint sha256:ab -MoreLogging:$MoreLogging -Sysmon:$Sysmon *>&1 | Out-String
     $script:code = $LASTEXITCODE
     $script:program = [IO.File]::ReadAllText("$computer/program")
 }
@@ -191,6 +217,72 @@ try {
         Install -MoreLogging
         Assert "Windows doesn't record it in $log" ($code -eq 1 -and $service -eq 'Running' -and $output -like "*The agent works*nothing new in the log $log*" -and $output -notlike '*Windows now records*')
     }
+
+    # Sysmon, on a new computer. Then the same again, and with newer settings
+    $sysmonLog = 'Microsoft-Windows-Sysmon/Operational'
+    $works = '*Sysmon now records*websites*'
+    New-Computer
+    Install -MoreLogging
+    Assert 'without the option, Sysmon stays off' ($code -eq 0 -and $feature -eq 'Disabled' -and (At 'sysmon*') -lt 0 -and $output -notlike '*Sysmon*')
+    New-Computer
+    $copy = Join-Path (Join-Path $env:ProgramFiles 'siem-agent') 'sysmon.xml'
+    $global:late = 3
+    Install -MoreLogging -Sysmon
+    Assert 'Sysmon' ($code -eq 0 -and $output -like '*Done:*Windows now records*' -and $output -like $works -and
+        (At 'turn on Sysmon, no restart: True') -gt (At 'start') -and (At "sysmon -i $package/sysmon.xml") -gt (At 'turn on Sysmon*') -and
+        (At "size of ${sysmonLog}: 134217728") -gt (At 'sysmon -i*') -and (Get-FileHash $copy).Hash -eq (Get-FileHash "$repo/deploy/sysmon.xml").Hash)
+    $global:logSize = 1GB
+    foreach ($wide in $false, $true) {
+        $global:wide = $wide
+        Install -MoreLogging -Sysmon
+        Assert "Sysmon again (two bytes for each character: $wide)" ($code -eq 0 -and $output -like $works -and (At 'turn on*') -lt 0 -and
+            (At 'sysmon -c') -ge 0 -and (At 'sysmon -? *') -lt 0 -and (At 'size of*') -lt 0)
+    }
+    [IO.File]::AppendAllText("$package/sysmon.xml", "<!-- newer -->`n")
+    $global:sysmonFails = 1
+    Install -MoreLogging -Sysmon
+    Assert 'Sysmon refuses' ($code -eq 1 -and $output -like '*sysmon.exe failed with exit code 1*' -and $service -eq 'Running')
+    $global:sysmonFails = 0
+    Install -MoreLogging -Sysmon
+    Assert 'newer settings for Sysmon' ($code -eq 0 -and $output -like $works -and (At "sysmon -c $package/sysmon.xml") -ge 0 -and
+        (Get-FileHash $copy).Hash -eq $sysmon -and $sysmon -eq (Get-FileHash "$package/sysmon.xml").Hash)
+    New-Computer
+    $global:feature = 'Enabled'; $global:sysmon = (Get-FileHash "$package/sysmon.xml").Hash
+    Install -MoreLogging -Sysmon
+    Assert 'an admin has loaded our settings by hand' ($code -eq 0 -and $output -like $works -and (At 'sysmon -? *') -lt 0)
+
+    # A Sysmon that someone else set up, and a Windows without it
+    foreach ($case in @(
+            @('other settings', 'Enabled', '00AB', '*NOTE: *other settings*keeps them*'),
+            @('not the one of Windows', 'Disabled', '00AB', "*NOTE: *isn't the part of Windows*"),
+            @('not the one of Windows, which has none', '', '00AB', "*NOTE: *isn't the part of Windows*"),
+            @('a Windows without Sysmon', '', '', "*NOTE: *this Windows doesn't have Sysmon*"))) {
+        New-Computer
+        $what, $global:feature, $global:sysmon, $says = $case
+        Install -MoreLogging -Sysmon
+        Assert "Sysmon: $what" ($code -eq 0 -and $service -eq 'Running' -and $output -like '*Windows now records*' -and $output -like $says -and $output -notlike $works -and
+            (At 'turn on*') -lt 0 -and (At 'sysmon -? *') -lt 0 -and (At "size of $sysmonLog*") -lt 0 -and $sysmon -eq $case[2])
+    }
+
+    # Windows wants a restart, before Sysmon starts or before its log opens
+    New-Computer
+    $global:featureThen = 'EnablePending'
+    Install -MoreLogging -Sysmon
+    Assert 'a restart before Sysmon starts' ($code -eq 1 -and $service -eq 'Running' -and $output -like '*The agent works*Restart the computer*' -and (At 'sysmon*') -lt 0)
+    $global:feature = 'Enabled'
+    foreach ($case in 'broken', 'silent') {
+        Set-Variable -Scope Global -Name $case -Value $sysmonLog
+        Install -MoreLogging -Sysmon
+        Assert "a restart before the log opens ($case)" ($code -eq 1 -and $sysmon -and $output -like '*The agent works*Restart the computer*' -and $output -notlike $works)
+        Set-Variable -Scope Global -Name $case -Value ''
+    }
+    Install -MoreLogging -Sysmon
+    Assert 'after the restart' ($code -eq 0 -and $output -like $works -and (At 'sysmon -? *') -lt 0 -and (At "size of $sysmonLog*") -ge 0)
+
+    New-Computer
+    [IO.File]::Delete("$package/sysmon.xml")
+    Install -MoreLogging -Sysmon
+    Assert 'a package without the settings for Sysmon' ($code -eq 1 -and $output -like '*sysmon.xml is missing*' -and $calls.Count -eq 0)
 
     # Someone else was there before
     foreach ($case in 'owner', 'link') {

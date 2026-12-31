@@ -2,7 +2,8 @@
 rem Installs the Sentrix agent on this computer, or updates it. Windows first asks for the
 rem rights of an administrator. Then install-agent.ps1 asks for a token, which an admin
 rem creates on the page "Agents". The server that made this package filled in its address.
-rem "Install with more logging.cmd" is the same with one option more: -MoreLogging.
+rem "Install with more logging.cmd" is the same with one option more, -MoreLogging, and
+rem "Install with Sysmon.cmd" with two: -MoreLogging and -Sysmon.
 if not exist "%~dp0install-agent.ps1" (
   echo Unpack the whole ZIP file first: right-click it and choose "Extract All".
   echo Then start the same file in the new folder.

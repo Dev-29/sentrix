@@ -271,6 +271,12 @@ This also works on a computer that has the agent already, and then it needs no t
 **Check:** at the end it says "Windows now records each start of a program with its command line, and each PowerShell script". If the file isn't in the package, that is from before version 1.5.0: download it again.
 [Record programs and scripts on Windows](../README.md#record-programs-and-scripts-on-windows) says what is changed and how to undo it.
 
+**Connections, DNS and the registry on Windows.** Sysmon, a part of Windows 11 and Windows Server 2025 that is turned off by default, records these. Choose "Also connections, DNS and the registry" under "Add an agent", or simply start `Install with Sysmon.cmd` instead.
+It also does all that `Install with more logging.cmd` does, and works on a computer that has the agent already. It records which websites people visit, so tell those who use the computer. Expect about twice as many events.
+
+**Check:** at the end it says "Sysmon now records connections, DNS queries, changes in the registry and more". If it asks for a restart, restart the computer and start the same file again. If it says that this Windows doesn't have Sysmon, everything else works without it.
+If the file isn't in the package, that is from before version 1.6.0: download it again. [Record more with Sysmon](../README.md#record-more-with-sysmon) says more.
+
 **Firewalls, switches and other devices** can send [syslog](../README.md#receive-syslog).
 
 ## 9. Get alerts in Slack

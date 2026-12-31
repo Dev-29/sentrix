@@ -120,7 +120,7 @@ func TestWindowsScriptFindsItsFolder(t *testing.T) {
 	if strings.Contains(parameters, "$PSScriptRoot") {
 		t.Error("a parameter's default uses $PSScriptRoot")
 	}
-	for _, file := range []string{"siem-agent.exe", "agent.json"} {
+	for _, file := range []string{"siem-agent.exe", "agent.json", "sysmon.xml"} {
 		if !strings.Contains(body, "Join-Path $PSScriptRoot '"+file+"'") {
 			t.Errorf("the script doesn't look for %s in its own folder", file)
 		}

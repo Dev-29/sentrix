@@ -193,7 +193,7 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 	}
 	files["start"] = start
 	forWindows := windowsFiles(t, windows)
-	if got, want := slices.Sorted(maps.Keys(forWindows)), []string{"Install with more logging.cmd", "Install.cmd", "agent.json", "install-agent.ps1", "siem-agent.exe"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(forWindows)), []string{"Install with Sysmon.cmd", "Install with more logging.cmd", "Install.cmd", "agent.json", "install-agent.ps1", "siem-agent.exe", "sysmon.xml"}; !slices.Equal(got, want) {
 		t.Errorf("the package for Windows has %q, want %q", got, want)
 	}
 	for _, all := range []map[string]string{files, forWindows} {
@@ -213,6 +213,7 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 		{"program for Linux", files["siem-agent"], "program siem-agent\x00\xff\n"},
 		{"Install.cmd", forWindows["Install.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause')"},
 		{"the file for more logging", forWindows["Install with more logging.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause -MoreLogging')"},
+		{"the file for Sysmon", forWindows["Install with Sysmon.cmd"], "-Server https://siem.example:8444 -CaFingerprint " + fingerprint + " -Pause -MoreLogging -Sysmon')"},
 		{"settings for Windows", forWindows["agent.json"], `"server_url": "https://siem.example:8443"`},
 		{"settings for Windows", forWindows["agent.json"], `{"type": "eventlog", "channel": "Microsoft-Windows-Windows Defender/Operational"}`},
 		{"program for Windows", forWindows["siem-agent.exe"], "program siem-agent.exe\x00\xff\n"},
@@ -221,10 +222,14 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 			t.Errorf("%s doesn't have %q:\n%.2000s", tc.name, tc.want, tc.text)
 		}
 	}
-	for _, name := range []string{"Install.cmd", "Install with more logging.cmd"} {
+	for _, name := range []string{"Install.cmd", "Install with more logging.cmd", "Install with Sysmon.cmd"} {
 		if cmd := forWindows[name]; strings.Count(cmd, "\n") != strings.Count(cmd, "\r\n") || strings.Contains(cmd, "{{") || strings.Count(cmd, "https://") != 1 {
 			t.Errorf("%s has lines that don't end with CR LF, or something that wasn't filled in, or also in a comment:\n%q", name, cmd)
 		}
+	}
+	// A rule knows the hash of this file, so not one byte may be different.
+	if settings, err := os.ReadFile("../../deploy/sysmon.xml"); err != nil || forWindows["sysmon.xml"] != string(settings) {
+		t.Errorf("the package has other settings for Sysmon than deploy/sysmon.xml (%v)", err)
 	}
 	for name, text := range map[string]string{"linux.json": files["agent.json"], "windows.json": forWindows["agent.json"]} {
 		path := filepath.Join(t.TempDir(), name)
