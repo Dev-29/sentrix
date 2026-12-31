@@ -277,6 +277,7 @@ The `source_type` of an agent's input chooses the parser:
 | `json` | one JSON object per line |
 | `syslog` | the header of any syslog message, from the network or from a file such as `/var/log/syslog`: time, program, process ID, facility, severity and the structured data of RFC 5424 |
 | `journald` | entries of systemd's journal, see [Read the journal of systemd](#read-the-journal-of-systemd): time, program, process, unit, user ID, facility and severity, and the messages that `linux.auth` knows |
+| `linux.audit` | the log of auditd, see [Read the log of auditd](#read-the-log-of-auditd): files, started programs, changes to auditd itself, accounts, services and logins |
 | `windows.eventlog` | events of the Windows Event Log as XML, see [Install the agent on a Windows host](#install-the-agent-on-a-windows-host): logins, started processes, installed services and cleared logs. The values of all other events become attributes |
 
 Each event has a `parse_status`. The metric `processor_events_total` counts them:
@@ -293,6 +294,8 @@ Good to know when you search or write rules:
 - **Repeated messages.** When rsyslog writes `message repeated 5 times`, the event has `event.count=5`.
 - **sudo and su.** `user.name` is the user who ran the command. The account they wanted is in the attribute
   `user.target.name`.
+- **auditd.** Its events have a user twice: `user.name` is whose rights the program had, and `user.audit.name` who had logged in, also after `sudo` or `su`. It is `unset` for services.
+  Logins have the outcome `unknown`, because `auth.log` or the journal has them too. The result is in `audit.result`. For SSH keys it can be `failure`, although the login worked.
 - **Windows.** The SIEM knows these events. All others have the status `ok`, but no category:
 
   | Channel and event ID | `event.action` | Good to know |
@@ -414,11 +417,15 @@ Once a minute it runs every enabled rule on the events that have arrived, late o
 | Logging stopped or logs deleted with sudo | high |
 | Password hashes read with sudo | high |
 | Windows event log cleared | high |
+| auditd stopped or its rules changed | high |
 | Web server delivered a sensitive file | high |
 | SSH brute force | medium |
 | Refused sudo command | medium |
 | Repeated wrong sudo passwords | medium |
 | Search for ways to become root | medium |
+| Many refused tries to open secret files | medium |
+| Cron jobs, services, accounts or SSH access changed | medium |
+| Program started from a temporary folder | medium |
 | Account or access changed with sudo | medium |
 | SQL injection attempt | medium |
 | Web scan | low |
@@ -567,6 +574,37 @@ It takes no other setting, and it works with the installation above.
   their order from run to run. If an entry is over 256 KB, its longest fields are cut, and the event is flagged.
 - **Other distributions.** If the agent logs that it lacks a permission, add its user to the group `systemd-journal`.
 
+### Read the log of auditd
+
+The journal says who logged in and what ran with `sudo`. It doesn't say which files someone tried to read, or changed. The kernel can record that, and auditd
+writes it to a file. On the host, in the folder of the release:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y auditd
+sudo sh deploy/audit-rules.sh | sudo tee /etc/audit/rules.d/sentrix.rules >/dev/null
+sudo augenrules --load
+```
+
+Then add this to `inputs` in `/etc/siem-agent/agent.json`, next to the journal, and restart the agent with `sudo systemctl restart siem-agent`:
+
+```json
+{"path": "/var/log/audit/audit.log", "source_type": "linux.audit", "timezone": "UTC"}
+```
+
+Four rules of the SIEM use these events. The first alert usually comes at once: "auditd stopped or its rules changed", because you have just loaded rules.
+
+- **What is recorded** is little: refused tries to open secret files such as `/etc/shadow`, changes to cron jobs, services, accounts, `sudo`, PAM and `authorized_keys`,
+  programs that start from `/tmp`, `/var/tmp` or `/dev/shm`, changes to the settings of auditd, and runs of `systemctl`. auditd itself adds logins and services. [audit-rules.sh](deploy/audit-rules.sh) explains each rule.
+- **Users.** Run the last two commands again after adding a user, so that their `authorized_keys` is watched too.
+- **Your own rules** in other files of `/etc/audit/rules.d` stay as they are, and their events arrive as well, with their key in `audit.key`. `augenrules --load` drops rules that were only loaded by hand.
+- **Speed.** With the rules, each system call took about 0.06 µs longer, and opening and closing a file 0.3 µs longer (1.3 instead of 1.0), measured in a virtual machine with Debian 13. Starting a program took as long as before.
+- **One event for each action.** auditd writes several lines about one action, and mixes those of different actions if the computer is busy. The agent puts them together, so `raw` has several lines.
+  If auditd starts a new file in the middle, the action becomes two events with the same `audit.id`.
+- **Other distributions.** On Debian and Ubuntu, the group `adm` may read the file. Elsewhere, set `log_group = adm` in `/etc/audit/auditd.conf`.
+- **What it can't do.** Whoever is root can turn it off. The SIEM reports that, but then the host is blind. `kill -9` leaves no trace at all. The kernel doesn't tell containers
+  from the host. And io_uring, another way to open files, isn't covered by these rules.
+
 ## Install the agent on a Windows host
 
 **So far this has run on one real Windows,** a laptop with Windows 11, also the package. [docs/DECISIONS.md](docs/DECISIONS.md#after-100) says what was tested there and what wasn't. Try it on a host that you can do without first.
@@ -638,7 +676,7 @@ and may write only to its state directory. These are the settings in `C:\Program
 
 `make chaos` tests this: it writes 100,000 numbered lines while it kills the agent, stops the gateway
 and ClickHouse, restarts NATS and rotates the log, and checks that each line is stored under exactly
-one event ID. It does the same with a real journald, whose files it rotates and which it restarts. Each happens 5 times, 3 at once, which
+one event ID. It does the same with the log of auditd, and with a real journald, whose files it rotates and which it restarts. Each happens 5 times, 3 at once, which
 takes about 6 minutes together. At the same time it kills NATS and ClickHouse while a device sends
 syslog over TCP, and stops ClickHouse or PostgreSQL under the detector and checks that the attack from that time still becomes one alert. Another test kills an agent
 while Slack is down, and checks that the health alert comes within 2 minutes and is sent later. `CHAOS_RUNS`, `CHAOS_PARALLEL`,
@@ -661,6 +699,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
+- The log of auditd was tested with auditd 4.0 on Debian 13 and 4.1 on Ubuntu 26.04. There is no option for it in the agent's package yet.
 - The agent for Windows has been tested on one laptop with Windows 11 only, for less than a day. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent

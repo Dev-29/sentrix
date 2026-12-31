@@ -254,6 +254,9 @@ sudo systemctl restart siem-agent
 
 [Log formats](../README.md#log-formats) lists all that it understands. Don't read `/var/log/auth.log` next to the journal: it has the same logins again, and they would count twice.
 
+**Files and programs on Linux.** With auditd, the SIEM also sees who searches a computer for secrets, changes cron jobs or `authorized_keys`, or starts programs from `/tmp`.
+[Read the log of auditd](../README.md#read-the-log-of-auditd) has the commands.
+
 **Firewalls, switches and other devices** can send [syslog](../README.md#receive-syslog).
 
 ## 9. Get alerts in Slack

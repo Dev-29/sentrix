@@ -28,7 +28,9 @@ const samples = "../../../test/testdata/parsers"
 // lines in syslog.log were sent by logger, Python and rsyslog, five others are
 // examples from RFC 3164 and RFC 5424, and the rest were written by hand. In
 // journald.log the entries with a cursor are from systemd 257 on Debian 13, where
-// logger and a copy of it called sudo wrote the forged ones.
+// logger and a copy of it called sudo wrote the forged ones. In
+// audit.log, the events before 09:50 are from auditd 4.0 on Debian 13, with other names,
+// and the rest were written by hand.
 //
 // None in windows.log was taken from a computer. The first five are the examples in
 // Microsoft's documentation, in the form in which Windows writes XML. The rest were
@@ -42,6 +44,7 @@ var golden = []struct{ file, sourceType, timezone string }{
 	{"json", "json", "Asia/Dubai"},
 	{"syslog", "syslog", "UTC"},
 	{"journald", "journald", "UTC"},
+	{"audit", "linux.audit", "UTC"},
 	{"windows", "windows.eventlog", "UTC"},
 }
 
@@ -82,7 +85,11 @@ func sampleLines(t testing.TB, file string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	for i := range lines {
+		lines[i] = strings.ReplaceAll(lines[i], "⏎", "\n") // an event with several lines
+	}
+	return lines
 }
 
 // describe lists every field that the parser has set, one per line.

@@ -84,6 +84,7 @@ var logSources = map[[3]string]clickhouse.Condition{
 	{"", "linux", "auth"}:      linuxAuth,
 	{"", "linux", "sshd"}:      both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")),
 	{"", "linux", "sudo"}:      both(linuxAuth, is("process.name", "sudo")),
+	{"", "linux", "auditd"}:    is("source_type", "linux.audit"),
 	{"webserver", "", ""}:      is("source_type", "nginx.access"),
 	{"webserver", "nginx", ""}: is("source_type", "nginx.access"),
 }
@@ -102,7 +103,7 @@ func logSource(n *yaml.Node) (clickhouse.Condition, error) {
 	c, ok := logSources[source]
 	if !ok {
 		return clickhouse.Condition{}, at(n, errors.New("the SIEM has no events of this logsource; "+
-			"use product: linux with service: auth, sshd or sudo, or category: webserver"))
+			"use product: linux with service: auth, sshd, sudo or auditd, or category: webserver"))
 	}
 	return c, nil
 }

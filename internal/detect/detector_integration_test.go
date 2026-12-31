@@ -523,8 +523,8 @@ func starterRules(t *testing.T) (sources []string) {
 func starterFiles(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob("../../rules/*/*.yml")
-	if err != nil || len(files) != 14 {
-		t.Fatalf("found %d starter rules, want 14: %v", len(files), err)
+	if err != nil || len(files) != 18 {
+		t.Fatalf("found %d starter rules, want 18: %v", len(files), err)
 	}
 	return files
 }
@@ -585,11 +585,12 @@ func TestLinuxLogSources(t *testing.T) {
 {"source_type": "journald", "host.name": "h", "user.name": "journal", "raw": "{\"_UID\":\"0\",\"_TRANSPORT\":\"syslog\",\"SYSLOG_FACILITY\":\"4\",\"SYSLOG_IDENTIFIER\":\"sshd-session\",\"__REALTIME_TIMESTAMP\":\"1798538405000000\",\"MESSAGE\":\"Failed password for journal from 203.0.113.9 port 1 ssh2\"}"}
 {"source_type": "journald", "host.name": "h", "user.name": "journal", "raw": "{\"_UID\":\"0\",\"_TRANSPORT\":\"syslog\",\"SYSLOG_FACILITY\":\"10\",\"SYSLOG_IDENTIFIER\":\"sudo\",\"__REALTIME_TIMESTAMP\":\"1798538406000000\",\"MESSAGE\":\"   journal : TTY=pts/0 ; PWD=/ ; USER=root ; COMMAND=/bin/ls\"}"}
 {"source_type": "journald", "host.name": "h", "user.name": "kernel", "raw": "{\"_TRANSPORT\":\"kernel\",\"SYSLOG_FACILITY\":\"0\",\"SYSLOG_IDENTIFIER\":\"kernel\",\"__REALTIME_TIMESTAMP\":\"1798538407000000\",\"MESSAGE\":\"x\"}"}
+{"source_type": "linux.audit", "host.name": "h", "user.name": "audit", "raw": "type=USER_AUTH msg=audit(1798538408.000:7): pid=1 uid=0 msg='op=PAM:authentication acct=\"audit\" exe=\"/usr/bin/sudo\" res=failed'"}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for service, want := range map[string]int{"auth": 4, "sshd": 2, "sudo": 2} {
+	for service, want := range map[string]int{"auth": 4, "sshd": 2, "sudo": 2, "auditd": 1} {
 		rule, err := Parse(fmt.Appendf(nil, "title: T\nid: 6f1c7f0e-6a55-4d0c-9d0f-0a8f5c1b7e21\nlevel: low\nlogsource: {product: linux, service: %s}\n"+
 			"detection: {s: {host.name: h}, condition: s}\n", service))
 		if err != nil {

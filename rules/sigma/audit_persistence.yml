@@ -1,0 +1,42 @@
+title: Cron jobs, services, accounts or SSH access changed
+id: 1820428e-e0c9-4226-b046-030c647b8163
+status: test
+description: >
+  A program other than the package manager changed cron jobs, services of systemd, accounts, the rules of sudo or PAM, or who
+  may log in by SSH. Intruders do that to keep their access. The rule needs auditd with the rules from deploy/audit-rules.sh.
+author: Sentrix
+date: 2026-12-31
+tags:
+  - attack.persistence
+  - attack.t1053.003
+  - attack.t1098.004
+  - attack.t1136.001
+  - attack.t1543.002
+logsource:
+  product: linux
+  service: auditd
+detection:
+  changed:
+    attributes.audit.key: sentrix_persistence
+    event.outcome: success
+  packages:
+    process.executable:
+      - /usr/bin/dpkg
+      - /usr/bin/rpm
+      - /usr/lib/snapd/snapd
+  snapd:
+    process.executable|startswith: /snap/snapd/
+  # What dpkg starts for packages with a service
+  helper:
+    process.executable: /usr/bin/perl
+    process.command_line|startswith: '/usr/bin/perl /usr/bin/deb-systemd-helper '
+  preset:
+    process.executable: /usr/bin/systemctl
+    process.command_line|startswith: 'systemctl --root=/ --system --preset-mode=enable-only preset '
+  condition: changed and not (packages or snapd or helper or preset)
+falsepositives:
+  - Maintenance by an administrator
+  - Users who change their password or their own cron jobs
+  - Packages that create an account when they are installed
+  - Tools that manage hosts, such as Ansible
+level: medium

@@ -1,0 +1,14 @@
+id: a1f14fa2-269f-4f49-98f3-e5ae6e91fa46
+title: Many refused tries to open secret files
+description: >
+  One user tried 20 times or more within 5 minutes to open files that only root may read, such as /etc/shadow or the folder
+  /root, and was refused. Scripts that search for ways to become root do that, such as linPEAS. Check which programs the user
+  ran. If the user is an account of a service, such as www-data, someone may have broken into that service. The rule needs
+  auditd with the rules from deploy/audit-rules.sh.
+level: medium
+type: threshold
+group_by: [host.name, user.name]
+window: 5m
+where: { attributes.audit.key: sentrix_refused, event.outcome: failure }
+min_count: 20
+tags: [attack.discovery, attack.t1083]

@@ -40,6 +40,26 @@ function parseCommand(line: string): { program: string; file: string; reads: boo
   return { program, file: args.findLast((a) => a.startsWith('/')) ?? '', reads: readers.includes(baseName(program)) }
 }
 
+const fileVerbs: Record<string, string> = {
+  file_open: 'open',
+  file_write: 'write',
+  file_create: 'create',
+  file_delete: 'delete',
+  file_rename: 'rename',
+  file_change: 'change',
+}
+
+// recorded says what auditd recorded. Its raw text is hard to read.
+function recorded(v: (name: string) => string): string {
+  const action = v('event.action')
+  if (action === 'process_start') return v('process.command_line')
+  const verb = fileVerbs[action]
+  if (!verb) return [action.replaceAll('_', ' '), v('service.name') || v('user.target.name') || v('process.command_line')].filter(Boolean).join(': ')
+  let end = ''
+  if (v('event.outcome') === 'failure') end = ['-1', '-13'].includes(v('audit.exit')) ? ' (refused)' : ' (failed)'
+  return `${v('process.name')}: ${verb} ${v('file.path')}${end}`
+}
+
 // oneLine says in a few words what an event is about.
 export function oneLine(event: LogEvent): string {
   const v = (name: string) => valueOf(event, name)
@@ -51,6 +71,7 @@ export function oneLine(event: LogEvent): string {
   }
   if (v('http.request.method')) return [v('http.request.method'), v('url.path') + (v('url.query') ? `?${v('url.query')}` : ''), v('http.response.status_code')].join(' ')
   if (action === 'log_cleared' && v('winlog.cleared_channel')) return `Log ${v('winlog.cleared_channel')} cleared`
+  if (v('audit.type')) return recorded(v) || v('raw')
   return v('message') || v('raw')
 }
 

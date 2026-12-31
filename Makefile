@@ -129,6 +129,7 @@ test-install: release ## Install the server and agents on fresh machines under K
 	test/install/docs.sh
 	test/install/installer.sh
 	test/install/agents.sh
+	test/install/auditd.sh
 
 .PHONY: test-atomic
 test-atomic: release ## Run attacks from Atomic Red Team in an isolated virtual machine, and show which raise an alert

@@ -1,6 +1,6 @@
 # Create Systemd Service (d9e4f24f-aa67-4c6e-bcbf-85622b697a7c)
 # As: root
-# Expect: nothing
+# Expect: Cron jobs, services, accounts or SSH access changed
 echo "[Unit]" > /etc/systemd/system/art-systemd-service.service
 echo "Description=Atomic Red Team Systemd Service" >> /etc/systemd/system/art-systemd-service.service
 echo "" >> /etc/systemd/system/art-systemd-service.service

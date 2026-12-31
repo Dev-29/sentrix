@@ -1,0 +1,23 @@
+title: Program started from a temporary folder
+id: 373f847c-e343-4939-bb76-4d490adbdfbe
+status: test
+description: >
+  A program was started from /tmp, /var/tmp or /dev/shm. Everybody may write there, so intruders often put their tools into
+  these folders. The rule needs auditd with the rules from deploy/audit-rules.sh.
+author: Sentrix
+date: 2026-12-31
+tags:
+  - attack.execution
+logsource:
+  product: linux
+  service: auditd
+detection:
+  started:
+    attributes.audit.key: sentrix_temporary
+    event.action: process_start
+    event.outcome: success
+  condition: started
+falsepositives:
+  - Installers that unpack themselves
+  - Compilers and tests, such as go run and go test
+level: medium

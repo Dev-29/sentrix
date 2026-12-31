@@ -21,6 +21,7 @@ var bySourceType = map[string]parser{
 	"json":         jsonLine,
 	"syslog":       syslogRecord,
 	"journald":     journaldEntry,
+	"linux.audit":  auditEvent,
 
 	"windows.eventlog": windowsEvent,
 }
@@ -51,6 +52,7 @@ func Parse(e envelope.Envelope) (schema.Event, error) {
 const (
 	authentication = "authentication"
 	configuration  = "configuration"
+	file           = "file"
 	network        = "network"
 	process        = "process"
 	session        = "session"

@@ -1,0 +1,52 @@
+title: auditd stopped or its rules changed
+id: accd4d9a-6590-4d93-8a06-ff7d0e15e2f0
+status: test
+description: >
+  Someone stopped auditd, turned off its recording, or changed its rules or settings. Intruders do that to hide what comes next. After
+  that, the host may record nothing more. A normal shutdown and start of the host cause no alert.
+author: Sentrix
+date: 2026-12-31
+tags:
+  - attack.defense_evasion
+  - attack.t1562.001
+  - attack.t1562.012
+logsource:
+  product: linux
+  service: auditd
+detection:
+  stopped:
+    event.action: audit_stop
+  # systemd also stops it when the host shuts down. For the rest, see the selections with systemctl.
+  shutdown:
+    attributes.audit.type: DAEMON_END
+    process.pid: 1
+  removed:
+    event.action: audit_rule_remove
+  changed:
+    event.action:
+      - audit_rule_add
+      - audit_config_change
+  # When the host starts, auditd loads its rules without anybody being logged in.
+  start:
+    attributes.user.audit.name: unset
+  settings:
+    attributes.audit.key: sentrix_audit
+    event.outcome: success
+  packages:
+    process.executable:
+      - /usr/bin/dpkg
+      - /usr/bin/rpm
+  systemctl:
+    attributes.audit.key: sentrix_systemctl
+    process.command_line|contains: auditd
+  verb:
+    process.command_line|contains:
+      - ' stop '
+      - ' kill '
+      - ' disable '
+      - ' mask '
+  condition: (stopped and not shutdown) or removed or (changed and not start) or (settings and not packages) or (systemctl and verb)
+falsepositives:
+  - An administrator who changes the rules, also with audit-rules.sh
+  - Updates of auditd on systems where they load the rules again, such as Ubuntu
+level: high

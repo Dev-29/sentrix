@@ -127,8 +127,8 @@ func TestPrintableIsSafeForATerminal(t *testing.T) {
 
 func TestReadRules(t *testing.T) {
 	rules, err := readRules([]string{"../../rules"})
-	if err != nil || len(rules) != 14 {
-		t.Fatalf("read %d rules, %v; want the 14 starter rules", len(rules), err)
+	if err != nil || len(rules) != 18 {
+		t.Fatalf("read %d rules, %v; want the 18 starter rules", len(rules), err)
 	}
 	if r := rules[0]; r.ID == "" || r.Title == "" || r.Level == "" || r.Format != "native" || !strings.Contains(r.Source, r.Title) {
 		t.Errorf("first rule: %+v", r)

@@ -298,6 +298,32 @@ test('the search on every page guesses what the text is', async () => {
   await expect(rows(page)).toHaveCount(5)
 })
 
+test('events of auditd say what happened', async () => {
+  const page = as('viewer')
+  const event = (id: string, fields: Record<string, string>, attributes: Record<string, string>) => ({
+    id,
+    time: '2026-01-02T03:04:05Z',
+    fields: { raw: 'type=SYSCALL msg=audit(1.000:1): x\ntype=PATH msg=audit(1.000:1): y', 'process.name': 'cat', ...fields },
+    attributes: { 'audit.type': 'SYSCALL', ...attributes },
+    shortened: false,
+  })
+  const events = [
+    event('a', { 'event.action': 'file_open', 'event.outcome': 'failure' }, { 'file.path': '/etc/shadow', 'audit.exit': '-13' }),
+    event('b', { 'event.action': 'file_rename', 'event.outcome': 'failure' }, { 'file.path': setup.hostile, 'audit.exit': '-2' }),
+    event('c', { 'event.action': 'process_start', 'process.command_line': '/tmp/x one two' }, {}),
+    event('d', { 'event.action': 'service_stop' }, { 'service.name': 'nginx' }),
+    event('e', { 'event.action': 'audit_stop', 'process.command_line': 'auditctl -e 0' }, {}),
+    event('f', {}, {}),
+  ]
+  await page.route('**/api/search', (route) => route.fulfill({ status: 200, json: { events } }))
+  await page.goto('/search?range=30d')
+  const want = ['cat: open /etc/shadow (refused)', `cat: rename ${setup.hostile} (failed)`, '/tmp/x one two', 'service stop: nginx', 'audit stop: auditctl -e 0', 'type=SYSCALL']
+  await expect(rows(page)).toHaveCount(want.length)
+  for (const [i, text] of want.entries()) await expect(rows(page).nth(i)).toContainText(text)
+  await picture(page, 'search-auditd')
+  await page.unroute('**/api/search')
+})
+
 // The server's own tests make real searches run into the limits. Here its answers
 // are given, to see what the page does with them.
 test('a search that reaches a limit says so and can go on', async () => {

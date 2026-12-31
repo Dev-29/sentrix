@@ -19,6 +19,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"sentrix/internal/agent/buffer"
+	"sentrix/internal/agent/input"
 	"sentrix/internal/config"
 	"sentrix/internal/envelope"
 	"sentrix/internal/testenv"
@@ -30,6 +31,7 @@ var fast = timing{poll: 2 * time.Millisecond, batchAge: 10 * time.Millisecond, s
 type fixture struct {
 	t         *testing.T
 	path, dir string
+	source    string
 	maxBytes  int64
 	store     *buffer.Store
 	received  []envelope.Envelope
@@ -44,7 +46,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := os.Mkdir(filepath.Join(dir, "log"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t: t, path: filepath.Join(dir, "log", "auth.log"), dir: filepath.Join(dir, "state"), maxBytes: 100 << 20, timing: fast,
+	return &fixture{t: t, path: filepath.Join(dir, "log", "auth.log"), dir: filepath.Join(dir, "state"), source: "linux.auth", maxBytes: 100 << 20, timing: fast,
 		gaps: prometheus.NewCounter(prometheus.CounterOpts{Name: "gaps"}), log: slog.New(slog.DiscardHandler)}
 }
 
@@ -86,8 +88,18 @@ func (f *fixture) start() (stop func()) {
 	f.t.Helper()
 	return f.begin(func(ctx context.Context) {
 		fl := &follower{agentID: "a1", hostName: "h", store: f.store, log: f.log, gaps: f.gaps, timing: f.timing,
-			input: config.Input{Path: f.path, SourceType: "linux.auth", Timezone: "UTC"}}
+			input: config.Input{Path: f.path, SourceType: f.source, Timezone: "UTC"}}
 		fl.run(ctx)
+	})
+}
+
+// scanned waits until the agent knows which files there are. It skips those that were
+// rotated before.
+func (f *fixture) scanned() {
+	f.t.Helper()
+	testenv.Eventually(f.t, 10*time.Second, "the first scan is done", func() bool {
+		_, known, err := f.store.Bookmarks(f.path)
+		return known && err == nil
 	})
 }
 
@@ -610,10 +622,7 @@ func TestRandomRotationsAndRestarts(t *testing.T) {
 	f := newFixture(t)
 	f.write("")
 	stop := f.start()
-	testenv.Eventually(t, 10*time.Second, "the first scan is done", func() bool {
-		_, known, err := f.store.Bookmarks(f.path)
-		return known && err == nil
-	})
+	f.scanned()
 	var text strings.Builder
 	for i := range total {
 		fmt.Fprintf(&text, "line %d %s\n", i, strings.Repeat("x", random.IntN(200)))
@@ -654,6 +663,157 @@ func TestRandomRotationsAndRestarts(t *testing.T) {
 	if len(f.received) != total || len(ids) != total || len(numbers) != total {
 		t.Errorf("%d events, %d event IDs and %d line numbers, want %d of each", len(f.received), len(ids), len(numbers), total)
 	}
+}
+
+func auditLine(kind string, number int) string {
+	return fmt.Sprintf("type=%s msg=audit(1798710468.085:%d): pid=1 \x1dUID=\"root\"\n", kind, number)
+}
+
+// joined is what the agent sends for whole lines of one event.
+func joined(lines ...string) string { return strings.TrimSuffix(strings.Join(lines, ""), "\n") }
+
+func TestJoinsTheLinesOfAuditd(t *testing.T) {
+	f := newFixture(t)
+	f.source = auditLog
+	a := auditLine
+	f.write(a("SYSCALL", 1) + a("SYSCALL", 2) + a("CWD", 1) + a("PROCTITLE", 1))
+	stop := f.start()
+	f.expect(joined(a("SYSCALL", 1), a("CWD", 1), a("PROCTITLE", 1)), joined(a("SYSCALL", 2))) // nothing more came in time
+	stop()
+
+	// Event 3 is saved while the lines of event 4 are held back. When the agent stops
+	// then, it has to read them again.
+	f.timing.batchAge = time.Hour
+	stop = f.start()
+	f.write(a("SYSCALL", 3) + a("PROCTITLE", 3) + a("SYSCALL", 4) + a("CWD", 4))
+	testenv.Eventually(t, 10*time.Second, "event 3 has arrived", func() bool { f.drain(); return len(f.received) == 3 })
+	stop()
+	f.write(a("PROCTITLE", 4))
+	f.start()
+	f.expect(joined(a("SYSCALL", 1), a("CWD", 1), a("PROCTITLE", 1)), joined(a("SYSCALL", 2)),
+		joined(a("SYSCALL", 3), a("PROCTITLE", 3)), joined(a("SYSCALL", 4), a("CWD", 4), a("PROCTITLE", 4)))
+	f.expectGaps(0)
+}
+
+func TestAuditEventSplitByARotation(t *testing.T) {
+	f := newFixture(t)
+	f.source = auditLog
+	f.timing.batchAge = time.Hour // nothing is sent because of its age
+	a := auditLine
+	f.write(a("SYSCALL", 1) + a("CWD", 1))
+	f.start()
+	f.scanned()
+	f.rotate()
+	f.write(a("PROCTITLE", 1))
+	f.rotate()
+	f.write("")
+	f.expect(joined(a("SYSCALL", 1), a("CWD", 1)), joined(a("PROCTITLE", 1)))
+	f.expectGaps(0)
+}
+
+func TestHeldLinesSurviveATruncation(t *testing.T) {
+	f := newFixture(t)
+	f.write(auditLine("SYSCALL", 1) + auditLine("CWD", 1))
+	store, err := buffer.Open(f.dir, 1<<20)
+	f.must(err)
+	defer store.Close()
+	fl := &follower{agentID: "a1", hostName: "h", store: store, log: f.log, gaps: f.gaps, timing: fast, input: config.Input{Path: f.path, SourceType: auditLog}}
+	targets, err := fl.scan("")
+	f.must(err)
+	file, err := input.Open(f.path, targets[0].mark)
+	f.must(err)
+	defer file.Close()
+	// As the next scan is always due, each call reads only one line.
+	r := reading{follower: fl, target: targets[0], open: file, join: &input.Joiner{}}
+	for range 2 {
+		if batch, state, err := r.collect(t.Context()); len(batch) != 0 || state != more || err != nil {
+			t.Fatalf("got %d events, state %d, error %v while the event isn't complete", len(batch), state, err)
+		}
+	}
+	f.must(os.Truncate(f.path, 0))
+	batch, state, err := r.collect(t.Context())
+	f.must(err)
+	if want := joined(auditLine("SYSCALL", 1), auditLine("CWD", 1)); state != truncated || len(batch) != 1 || string(batch[0].Raw) != want {
+		t.Errorf("state %d with %d events, want the two lines", state, len(batch))
+	}
+}
+
+// TestAuditLinesSurviveRotationsAndRestarts writes the lines of eight events at a time
+// in a random order, as the kernel does when it is busy. auditd rotates its log between
+// any two lines.
+func TestAuditLinesSurviveRotationsAndRestarts(t *testing.T) {
+	seed := uint64(time.Now().UnixNano())
+	t.Logf("seed %d", seed)
+	random := rand.New(rand.NewPCG(seed, 0))
+	const events = 1500
+	f := newFixture(t)
+	f.source = auditLog
+	f.write("")
+	stop := f.start()
+	f.scanned()
+	written, total := map[string]bool{}, 0
+	for first := 0; first < events; first += 8 {
+		var queues [][]string
+		for n := first; n < first+8; n++ {
+			lines := []string{auditLine("SYSCALL", n), auditLine("CWD", n)}
+			for item := range random.IntN(4) {
+				lines = append(lines, strings.Replace(auditLine("PATH", n), "pid=1", fmt.Sprint("item=", item), 1))
+			}
+			queues = append(queues, append(lines, auditLine("PROCTITLE", n)))
+		}
+		for len(queues) > 0 {
+			i := random.IntN(len(queues))
+			f.write(queues[i][0])
+			written[strings.TrimSuffix(queues[i][0], "\n")] = true
+			total++
+			if queues[i] = queues[i][1:]; len(queues[i]) == 0 {
+				queues = slices.Delete(queues, i, i+1)
+			}
+			switch random.IntN(100) {
+			case 0:
+				f.rotate()
+			case 1:
+				stop()
+				stop = f.start()
+			case 2:
+				f.drain()
+			case 3, 4, 5: // so that the agent saves something between the restarts
+				time.Sleep(time.Duration(random.IntN(15)) * time.Millisecond)
+			}
+		}
+	}
+	count := func() (lines int) {
+		f.drain()
+		for _, e := range f.received {
+			lines += 1 + bytes.Count(e.Raw, []byte("\n"))
+		}
+		return lines
+	}
+	testenv.Eventually(t, 60*time.Second, "all lines have arrived", func() bool { return count() >= total })
+	f.never("a line was repeated")
+	ids, whole := map[string]bool{}, 0
+	for _, e := range f.received {
+		ids[e.EventID] = true
+		lines := strings.Split(string(e.Raw), "\n")
+		number := lines[0][strings.Index(lines[0], "msg="):strings.Index(lines[0], "): ")]
+		for _, line := range lines {
+			if !written[line] {
+				t.Fatalf("a line arrived twice or was changed: %q", line)
+			}
+			delete(written, line)
+			if !strings.Contains(line, number+"): ") {
+				t.Fatalf("lines of different events were joined: %q", e.Raw)
+			}
+		}
+		if strings.HasPrefix(lines[0], "type=SYSCALL") && strings.HasPrefix(lines[len(lines)-1], "type=PROCTITLE") {
+			whole++
+		}
+	}
+	if count() != total || len(written) != 0 || len(ids) != len(f.received) {
+		t.Errorf("%d lines of %d, %d missing, %d IDs for %d events", count(), total, len(written), len(ids), len(f.received))
+	}
+	t.Logf("%d of %d events arrived whole", whole, events)
+	f.expectGaps(0)
 }
 
 func TestDeliver(t *testing.T) {

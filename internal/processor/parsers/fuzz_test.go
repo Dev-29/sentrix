@@ -17,6 +17,7 @@ func FuzzJSON(f *testing.F)  { fuzzLine(f, "json", "json") }
 
 func FuzzJournald(f *testing.F) { fuzzLine(f, "journald", "journald") }
 func FuzzWindows(f *testing.F)  { fuzzLine(f, "windows", "windows.eventlog") }
+func FuzzAudit(f *testing.F)    { fuzzLine(f, "audit", "linux.audit") }
 
 // FuzzSyslog gives each parser what stands behind a syslog header. Both the header and
 // the message can have attributes.

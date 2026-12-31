@@ -99,7 +99,7 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 
 | | Threat | Answer | Shown by |
 |---|---|---|---|
-| S | A line looks like one from another program, or a name in it looks like the rest of a message | The parsers read each format from the side that the program controls. What stays unclear is marked `partial` | `TestLinuxAuthResistsForgery`, `TestWindowsLogCleared`, `TestParseSyslogKeepsTheHeader` |
+| S | A line looks like one from another program, or a name in it looks like the rest of a message | The parsers read each format from the side that the program controls. What stays unclear is marked `partial` | `TestLinuxAuthResistsForgery`, `TestAuditNamesStayNames`, `TestWindowsLogCleared`, `TestParseSyslogKeepsTheHeader` |
 | S | A line sets fields that the SIEM decides, such as the agent's ID | The parsers can't set them | `TestJSON`, `TestLookupAttributes` |
 | T | A value becomes a part of an SQL statement | Values are bound as parameters. Names of fields come from a fixed list | `TestHostileFilterValuesAreData`, `TestRuleValuesAreData`, `TestValuesStayOutOfTheSQL`, `TestLookupRejectsColumnNamesAndSQL` |
 | T | A value runs as a script in the browser | Text is only ever text, and the page's policy forbids foreign scripts | `TestInterface` |
@@ -108,7 +108,7 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 | T | A line claims a time that hides it, or has it deleted soon | A time that can't be true is replaced and flagged | `TestEventTime` |
 | R | A line is changed or lost because no parser understands it | It is stored as it came, and marked | `TestNormaliseKeepsWhatDidNotParse`, `TestBatchKeepsRawBytes`, `TestStoresParsedFailedAndDeadLetters` |
 | I | A log holds a password, and everyone who can log in can find it | Nothing hides such text | R7 |
-| D | A line stops a parser, or takes it very long | Every parser is fuzzed, and attributes are limited | `FuzzSSHD`, `FuzzSudo`, `FuzzSu`, `FuzzJSON`, `FuzzNginx`, `FuzzSyslog`, `FuzzJournald`, `FuzzWindows`, `TestSyslogLimitsAttributes`, `TestWindowsLimits` |
+| D | A line stops a parser, or takes it very long | Every parser is fuzzed, and attributes are limited | `FuzzSSHD`, `FuzzSudo`, `FuzzSu`, `FuzzJSON`, `FuzzNginx`, `FuzzSyslog`, `FuzzJournald`, `FuzzAudit`, `FuzzWindows`, `TestSyslogLimitsAttributes`, `TestWindowsLimits` |
 | D | Many values, or strange ones, stop a rule or cause a flood of alerts | A rule stops only itself. An attack that goes on stays one alert, and the matches of a run are limited | `TestHostileGroupValuesDontStopARule`, `TestBrokenRuleDoesntStopOthers`, `TestLongAttackIsOneAlert`, `TestLimits`, R8 |
 
 ## 5. Browsers to the API

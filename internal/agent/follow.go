@@ -15,6 +15,10 @@ import (
 	"sentrix/internal/envelope"
 )
 
+// auditLog is the source type of the log of auditd. It is the only one whose events have
+// several lines.
+const auditLog = "linux.audit"
+
 // follower reads one log, through all its rotations, into the disk buffer.
 type follower struct {
 	agentID, hostName string
@@ -98,12 +102,15 @@ func (f *follower) follow(ctx context.Context, t target) error {
 	defer file.Close() //nolint:errcheck // read-only file
 
 	r := reading{follower: f, target: t, open: file, nextScan: time.Now().Add(f.timing.rescan)}
+	if f.input.SourceType == auditLog {
+		r.join = &input.Joiner{}
+	}
 	for {
 		batch, state, err := r.collect(ctx)
 		if err != nil {
 			return err
 		}
-		mark := file.Bookmark()
+		mark := r.join.Bookmark(file.Bookmark())
 		// After a truncation, leave the bookmark open if text is known to be
 		// missing. The next scan then finds the copy or counts the gap.
 		mark.Finished = state == finished || state == truncated && !file.Unread()
@@ -142,6 +149,7 @@ type reading struct {
 	*follower
 	target
 	open     *input.File
+	join     *input.Joiner // nil if every line is an event
 	nextScan time.Time
 	goneAt   time.Time // when the file was first seen to be rotated away
 }
@@ -153,45 +161,55 @@ func (r *reading) scanDue() bool { return r.file.Current && !time.Now().Before(r
 func (r *reading) collect(ctx context.Context) (batch []envelope.Envelope, state outcome, err error) {
 	var size int
 	var deadline time.Time
-	add := func(rec input.Record) {
+	add := func(records []input.Record) {
 		now := time.Now().UTC()
 		if len(batch) == 0 {
 			deadline = now.Add(r.timing.batchAge)
 		}
-		if rec.Truncated {
-			truncatedEvents.Inc()
+		for _, rec := range records {
+			if rec.Truncated {
+				truncatedEvents.Inc()
+			}
+			batch = append(batch, envelope.Envelope{
+				EventID:     envelope.FileEventID(r.agentID, r.input.Path, r.mark.GenerationID, rec.Offset, rec.Raw),
+				SourceType:  r.input.SourceType,
+				SourceID:    r.input.Path,
+				HostName:    r.hostName,
+				Timezone:    r.input.Timezone,
+				CollectedAt: now,
+				Truncated:   rec.Truncated,
+				Raw:         rec.Raw,
+			})
+			size += len(rec.Raw)
 		}
-		batch = append(batch, envelope.Envelope{
-			EventID:     envelope.FileEventID(r.agentID, r.input.Path, r.mark.GenerationID, rec.Offset, rec.Raw),
-			SourceType:  r.input.SourceType,
-			SourceID:    r.input.Path,
-			HostName:    r.hostName,
-			Timezone:    r.input.Timezone,
-			CollectedAt: now,
-			Truncated:   rec.Truncated,
-			Raw:         rec.Raw,
-		})
-		size += len(rec.Raw)
 	}
 	for {
+		var before buffer.Bookmark
+		if r.join != nil {
+			before = r.open.Bookmark()
+		}
 		rec, ok, err := r.open.Next()
 		if errors.Is(err, input.ErrTruncated) {
+			add(r.join.Flush())
 			return batch, truncated, nil
 		}
 		if err != nil {
 			return nil, more, err
 		}
 		if ok {
-			add(rec)
+			add(r.join.Add(rec, before))
 		} else if done, err := r.done(); err != nil {
 			return nil, more, err
 		} else if done {
 			if rec, ok := r.open.Rest(); ok {
-				add(rec)
+				add(r.join.Add(rec, before))
 			}
+			add(r.join.Flush())
 			return batch, finished, nil
+		} else if r.join.Held(r.timing.batchAge) {
+			add(r.join.Flush())
 		}
-		if len(batch) == maxBatch || size >= maxBatchBytes || len(batch) > 0 && !time.Now().Before(deadline) || r.scanDue() {
+		if len(batch) >= maxBatch || size >= maxBatchBytes || len(batch) > 0 && !time.Now().Before(deadline) || r.scanDue() {
 			return batch, more, nil
 		}
 		if !ok {

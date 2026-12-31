@@ -39,6 +39,7 @@ printf '[Service]\nRestartSec=500ms\n' > /etc/systemd/system/siem-agent.service.
 
 func (j *journalSource) kills() int64   { return j.killed.Load() }
 func (j *journalSource) output() string { return j.AgentLog() }
+func (j *journalSource) query() string  { return everyLine }
 
 func (j *journalSource) metric(ctx context.Context, name string) (float64, bool) {
 	return j.agent.Metric(ctx, name)

@@ -441,3 +441,15 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
 - **A rule for linPEAS looks for one of its habits,** because the owner of the project ran it and got no alert: it lists the cron jobs of the user twice within half a second. In the events of that computer, more than 54,000, nothing else did that.
   - The first version of the rule looked for a list of the cron jobs and then a refused `sudo -l`. It missed the second run, most likely because `sudo` still remembered the password. `sudo` 1.9.16 logs `sudo -l` only if it refuses.
   - More would need the log of auditd.
+- **The agent also reads the log of auditd,** because linPEAS mostly reads files, and nothing else logs that. It reads `/var/log/audit/audit.log` and not the journal: journald can collect these events too, but that is turned off on Debian,
+  can't be turned on while journald runs, and would fill the journal with them.
+  - **The agent joins the lines of one event.** The kernel writes several about one action. On a busy virtual machine, 1,628 of 35,232 lines came after a line of another event, up to 90 lines later, so joining only neighbours would tear events apart, and the server can't join them,
+    because it handles each event by itself. The agent holds lines back until no event lacks its last line, for 2 seconds or 400 lines at most, and never saves a bookmark in between. If an event is torn apart nevertheless, no line is lost, and both parts have the same `audit.id`.
+  - **The rules for the kernel record little.** A first version recorded every refused file and every program: 168,263 lines within minutes, and the older log was overwritten. Now a minute without work leaves none, and one run of linPEAS 91 refused tries, and 429 runs of `systemctl`.
+    Commands that run as root aren't recorded either, by decision of the owner of the project: installing one package already led to more than 1,000 lines.
+  - **`systemctl` is the exception.** `systemctl stop auditd` looks exactly like a shutdown in the log. Only the start of `systemctl` itself shows the difference, so that a normal shutdown causes no alert.
+  - **Logins in this log don't count for the rules,** because `auth.log` or the journal has them too. For SSH with a key, `USER_LOGIN` even says that it failed, although it worked.
+  - **The package manager is left out by its programs:** `dpkg`, `rpm`, `snapd`, and the two that `dpkg` uses for services. Someone who is root can pretend to be one of them.
+  - **The rules cost little.** On a virtual machine with Debian 13, a system call took 0.16 instead of 0.10 µs, and opening and closing a file 1.3 instead of 1.0 µs. For starting a program, no difference could be measured.
+  - The rules are made for 64 bits and for 32 bits, because every program can use both kinds of system calls on x86-64.
+  - `audit-rules.sh` prints the rules instead of being a fixed file: auditd refuses a rule for a folder that doesn't exist and then loads none of the following ones, and there is no pattern for the folders of all users.

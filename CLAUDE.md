@@ -44,16 +44,16 @@ make vuln              # govulncheck and npm audit
 make e2e               # real binaries on their own throwaway stack, and the interface in Chromium
 make load              # 50 agents, 5,000 lines per second, 10 minutes (LOAD_DURATION=30s for a try), about 13 minutes
 make release           # programs, scripts, rules and docs in dist/sentrix-VERSION.tar.gz
-make test-install      # install the server and agents on fresh machines under KVM, as docs/OPERATIONS.md says and with difficulties, about 10 minutes (needs pwsh)
+make test-install      # install the server and agents on fresh machines under KVM, as docs/OPERATIONS.md says and with difficulties, about 14 minutes (needs pwsh)
 make test-atomic       # attacks from Atomic Red Team in an isolated virtual machine, about 4 minutes
-make chaos             # 5 runs with random faults for files and 5 for journald, 3 at once, about 6 minutes (CHAOS_RUNS=1 for one)
+make chaos             # 5 runs with random faults for each of files, journald and auditd, 3 at once, about 6 minutes (CHAOS_RUNS=1 for one)
 ```
 
 ## Conventions
 
 - Integration tests use the `integration` build tag and `internal/testenv`, which gives each test its
   own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, the load test `load`, all with `test/stack`.
-- `make test-install` runs every `sh` block of the chapters it tests in `docs/OPERATIONS.md`, exactly as written. Each threat in
+- `make test-install` runs every `sh` block of the chapters it tests in `docs/OPERATIONS.md` and of "Read the log of auditd" in `README.md`, exactly as written. Each threat in
   `docs/THREAT_MODEL.md` needs a test that exists or an accepted risk; `make test` checks that.
 - Parser samples and golden files are in `test/testdata/parsers`. After a wanted change, run
   `go test ./internal/processor/parsers -run TestGolden -update` and read the whole diff.

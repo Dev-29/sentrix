@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The fourteen rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 18 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -107,6 +107,7 @@ Everything else that a parser finds is an attribute. Write `attributes.` before 
 |---|---|
 | `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
 | `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
+| `linux.audit` | `audit.key`, `audit.type`, `audit.id`, `audit.syscall`, `audit.exit`, `audit.op`, `audit.result`, `file.path`, `file.previous_path`, `user.audit.name`, `user.effective.name`, `user.target.name`, `process.parent.pid`, `process.tty`, `process.working_directory`, `service.name` |
 | `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
 | `json` | every name in the line that isn't a field above |
 | Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
@@ -125,6 +126,7 @@ A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `i
 |---|---|
 | `product: linux`, `service: auth` | all of `linux.auth`, and those of `journald` with the facility `auth` or `authpriv` |
 | `product: linux`, `service: sshd` or `sudo` | those of that program |
+| `product: linux`, `service: auditd` | all of `linux.audit` |
 | `category: webserver`, with or without `product: nginx` | `nginx.access` |
 
 | Part | Supported | Refused |
@@ -166,30 +168,34 @@ alert, and `<rule>.other.ndjson`, with similar events that must not cause one. `
 
 ## What the starter rules find
 
-`make test-atomic` runs 20 tests in a virtual machine that can reach nothing but the server, whose agent reads the journal. They are 18
+`make test-atomic` runs 20 tests in a virtual machine that can reach nothing but the server. Its agent reads the journal and, since 31 December 2026, the log of auditd. The tests are 18
 attacks from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team), and two of them again with `sudo` in front of each command.
-**The rules caught 8 of the 20, or 6 of the 18 unchanged ones.** After that, two rules were added for attacks that had been missed, so now it is 10 of the 20. The first figure says more about
-attacks that nobody prepared for. Each test is a file in [test/atomic/tests](../test/atomic/tests) that you can read.
+Each is a file in [test/atomic/tests](../test/atomic/tests) that you can read.
+
+| The rules caught | of 20 |
+|---|---|
+| at first, with the journal only | 8 |
+| after two rules were added for attacks that had been missed | 10 |
+| with auditd as well | 15 |
+
+The first figure says more about attacks that nobody prepared for. The rules for auditd were written with the missed attacks in mind.
 
 | Caught | Alert |
 |---|---|
 | Create an account, or reactivate a locked one, with `sudo` (T1136.001, T1078.003) | Account or access changed with sudo |
 | View the `sudo` rules, or weaken them in two ways (T1087.001, T1548.003) | Account or access changed with sudo |
 | Stop journald, delete the journal, delete another log (T1685) | Logging stopped or logs deleted with sudo |
-| Read `/etc/shadow` with `sudo` (T1003.008), added afterwards | Password hashes read with sudo |
-| Guess the password of `sudo` (T1110.001), added afterwards | Repeated wrong sudo passwords |
+| Read `/etc/shadow` with `sudo` (T1003.008) | Password hashes read with sudo |
+| Guess the password of `sudo` (T1110.001) | Repeated wrong sudo passwords |
+| Create an account, or reactivate a locked one, as root without `sudo` (T1136.001, T1078.003). **Only with auditd** | Cron jobs, services, accounts or SSH access changed |
+| Write a file into `/etc/cron.d`, change `authorized_keys`, install a service (T1053.003, T1098.004, T1543.002). **Only with auditd** | Cron jobs, services, accounts or SSH access changed |
 
-| Missed, but the events are there | Why |
+| Missed | Why |
 |---|---|
-| Change `journald.conf` with `sudo` (T1685) | the rule knows commands that stop logging, not changes to its settings |
+| Change `journald.conf` with `sudo` (T1685) | the rules know commands that stop logging, not changes to its settings |
 | Stop the service cron with `sudo` (T1489) | no rule, because administrators do that every day |
 | Guess passwords over SSH (T1110.004) | **OpenSSH ended it after 6 to 8 failures.** Since version 9.8 it drops the connections of such an address for a while, so the 50 failures of "SSH brute force" are only reached on hosts with an older version or without `PerSourcePenalties` |
-| Create an account, or reactivate a locked one, as root without `sudo` (T1136.001, T1078.003) | `useradd` and `usermod` say so in the log, but the SIEM doesn't parse them yet |
-| Install a service (T1543.002) | systemd logs only its name when it starts |
-
-| Missed without a trace | Why |
-|---|---|
-| Write a file into `/etc/cron.d`, change `authorized_keys`, delete the shell's history, delete logs as root without `sudo` (T1053.003, T1098.004, T1070.003, T1685) | nothing logs them. This needs a watch on files, for example with auditd |
+| Delete the shell's history, delete logs as root without `sudo` (T1070.003, T1685) | nothing records it. The rules for auditd don't watch these files |
 
 Limits of the rules that were added:
 
@@ -204,9 +210,18 @@ Limits of the rules that were added:
 - **The agent has to read the journal.** `auth.log` doesn't have the cron jobs.
 
 linPEAS also runs `sudo -l`. `sudo` logs that only if it refuses. If the user has no rights with `sudo` at all, "Refused sudo command" reports it. Otherwise that isn't reliable: it logs nothing if the user needs no password, or typed it a short time ago.
-What linPEAS mostly does is reading files, and that leaves no trace without auditd.
+What linPEAS mostly does is reading files, and only auditd shows that.
 
-So the rules see mostly what goes through `sudo`, SSH, `su` and the web server. **They miss what an intruder does in a root shell.** Only a small part of Atomic Red Team was tried,
+**The four rules for auditd** need the setup from [Read the log of auditd](../README.md#read-the-log-of-auditd). Without it they find nothing. Their limits:
+
+- **"Many refused tries to open secret files"** needs 20 tries of one user within 5 minutes. One run of linPEAS makes about 90, the first 20 of them within 17 seconds; `find /` alone makes 4 or 5. So someone who only tries `/etc/shadow`, or takes their time, stays below it.
+  Search for `attributes.audit.key` = `sentrix_refused` to see such tries too. Whoever is root already is never refused anything.
+- **"Cron jobs, services, accounts or SSH access changed"** also reports administrators and users who change their password. The package manager is left out, but not a package that creates an account. Add a [suppression](../README.md#suppressions)
+  for a tool that manages your hosts, for example for its `process.executable`.
+- **"Program started from a temporary folder"** sees `/tmp/tool` but not `bash /tmp/tool`, because then the program is `/usr/bin/bash`. Compilers cause false alarms: `go run` and `go test` start their programs from `/tmp`.
+- **"auditd stopped or its rules changed"** is the last alert you get about what auditd would have seen. It doesn't notice `kill -9`, after which systemd starts auditd again.
+
+So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.
 
 ## Limits

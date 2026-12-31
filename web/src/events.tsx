@@ -19,6 +19,7 @@ const sections: { title: string; values: [string, string][] }[] = [
       ['Program', 'process.executable'],
       ['Parent', 'process.parent.name'],
       ['Directory', 'attributes.process.working_directory'],
+      ['File', 'attributes.file.path'],
       ['Outcome', 'event.outcome'],
     ],
   },
@@ -27,6 +28,7 @@ const sections: { title: string; values: [string, string][] }[] = [
     values: [
       ['Name', 'user.name'],
       ['Ran as', 'attributes.user.target.name'],
+      ['Logged in as', 'attributes.user.audit.name'],
       ['Domain', 'attributes.user.domain'],
       ['UID', 'attributes.journald.uid'],
       ['Terminal', 'attributes.process.tty'],
