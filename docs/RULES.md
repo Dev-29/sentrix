@@ -214,7 +214,7 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 
 **The four rules for auditd** need the setup from [Read the log of auditd](../README.md#read-the-log-of-auditd). Without it they find nothing. Their limits:
 
-- **"Many refused tries to open secret files"** needs 20 tries of one user within 5 minutes. One run of linPEAS makes about 90, the first 20 of them within 17 seconds; `find /` alone makes 4 or 5. So someone who only tries `/etc/shadow`, or takes their time, stays below it.
+- **"Many refused tries to open secret files"** needs 20 tries of one user within 5 minutes. One run of linPEAS makes about 90. The first 20 came within 17 seconds in a virtual machine, but only after 4 minutes on a Kali Linux in daily use; `find /` alone makes 4 or 5. So someone who only tries `/etc/shadow`, or takes their time, stays below it.
   Search for `attributes.audit.key` = `sentrix_refused` to see such tries too. Whoever is root already is never refused anything.
 - **"Cron jobs, services, accounts or SSH access changed"** also reports administrators and users who change their password. The package manager is left out, but not a package that creates an account. Add a [suppression](../README.md#suppressions)
   for a tool that manages your hosts, for example for its `process.executable`.

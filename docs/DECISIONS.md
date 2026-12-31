@@ -453,3 +453,5 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - **The rules cost little.** On a virtual machine with Debian 13, a system call took 0.16 instead of 0.10 µs, and opening and closing a file 1.3 instead of 1.0 µs. For starting a program, no difference could be measured.
   - The rules are made for 64 bits and for 32 bits, because every program can use both kinds of system calls on x86-64.
   - `audit-rules.sh` prints the rules instead of being a fixed file: auditd refuses a rule for a folder that doesn't exist and then loads none of the following ones, and there is no pattern for the folders of all users.
+  - On 31 December 2026, the owner of the project ran linPEAS once more, on the Kali Linux where it had stayed unseen: 88 refused tries in 6 minutes, and the alert came 23 seconds after the 20th. "Search for ways to become root" came too.
+    All 10,324 lines of auditd from that time were stored exactly once. linPEAS started `systemctl` 1,184 times within a minute there, much more often than in the virtual machine.

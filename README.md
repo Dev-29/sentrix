@@ -699,7 +699,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
-- The log of auditd was tested with auditd 4.0 on Debian 13 and 4.1 on Ubuntu 26.04. There is no option for it in the agent's package yet.
+- The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. There is no option for it in the agent's package yet.
 - The agent for Windows has been tested on one laptop with Windows 11 only, for less than a day. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
