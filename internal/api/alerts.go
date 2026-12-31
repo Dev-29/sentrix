@@ -27,6 +27,7 @@ type alertAnswer struct {
 	Detail       string          `json:"detail,omitempty"`
 	FirstEventAt time.Time       `json:"first_event_at"`
 	LastEventAt  time.Time       `json:"last_event_at"`
+	CreatedAt    time.Time       `json:"created_at"`
 	Criticality  string          `json:"asset_criticality,omitempty"`
 	ThreatMatch  bool            `json:"threat_match"`
 	Suppression  int64           `json:"suppression_id,omitzero"`
@@ -45,7 +46,7 @@ func describeAlert(a postgres.Alert) alertAnswer {
 		group[i] = groupValue(g)
 	}
 	return alertAnswer{a.ID, a.RuleID, a.Title, a.Level, a.Status, a.CloseReason, a.RiskScore, group, a.Detail, a.FirstEventAt,
-		a.LastEventAt, a.AssetCriticality, a.ThreatMatch, a.SuppressionID, a.Events, a.EvidenceTruncated}
+		a.LastEventAt, a.CreatedAt, a.AssetCriticality, a.ThreatMatch, a.SuppressionID, a.Events, a.EvidenceTruncated}
 }
 
 // each converts the elements of a list.
@@ -58,7 +59,7 @@ func each[T, U any](list []T, convert func(T) U) []U {
 }
 
 func (a *api) listAlerts(r *request) (any, error) {
-	q := postgres.AlertQuery{Level: r.FormValue("level"), RuleID: r.FormValue("rule"), ByRisk: r.FormValue("sort") == "risk", Limit: alertsPerPage + 1}
+	q := postgres.AlertQuery{Level: r.FormValue("level"), RuleID: r.FormValue("rule"), Host: r.FormValue("host"), ByRisk: r.FormValue("sort") == "risk", Limit: alertsPerPage + 1}
 	for s := range strings.SplitSeq(r.FormValue("status"), ",") {
 		switch status := postgres.Status(s); status {
 		case postgres.StatusNew, postgres.StatusInvestigating, postgres.StatusClosed, postgres.StatusSuppressed:

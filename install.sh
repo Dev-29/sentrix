@@ -172,7 +172,7 @@ echo
 echo "The browser warns you, because the server made its certificate itself. It is the right one with this"
 echo "SHA-256 fingerprint: $(openssl x509 -in $etc/certs/gateway.pem -noout -fingerprint -sha256 | sed 's/.*=//')"
 echo
-echo "Next: log in, open the page \"Agents\" and choose \"Add a computer\"."
+echo "Next: log in, open the page \"Agents\" and choose \"Add an agent\"."
 if ufw status 2>/dev/null | grep -q '^Status: active'; then
   echo
   echo "The firewall ufw is on. Open the ports 8443 and 8444 for the computers that you want to watch$([[ "$web" != open ]] || echo ", and 8445 for browsers")."

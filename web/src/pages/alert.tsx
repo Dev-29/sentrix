@@ -1,26 +1,22 @@
-import { useMemo, useState } from 'react'
-import { type AlertDetail, type Evidence, post } from '../api'
-import { EventTable } from '../events'
+import { Bell, BellOff, Check, MessageSquare, Server, ShieldCheck, Siren, Terminal, UserRound, Globe, type LucideIcon } from 'lucide-react'
+import { type ReactNode, useMemo, useState } from 'react'
+import { type Alert, type AlertDetail, type Evidence, type RuleDetail, post } from '../api'
+import { stages, stagesOf, techniquesOf } from '../attack'
+import { EventMarks } from '../charts'
+import { EvidenceList } from '../events'
 import { everythingWith } from '../query'
+import { AlertStatus, Queue, reasons } from '../queue'
 import { Link } from '../router'
-import { Failure, Field, Level, Loading, Page, RuleLink, Text, Time, formatTime, onSubmit, useAction, useData, useMay } from '../ui'
-import { AlertStatus } from './alerts'
-
-// The fields that are worth following to other events.
-const pivots: Record<string, string> = {
-  'source.ip': 'from',
-  'user.name': 'by user',
-  'host.name': 'on host',
-  'destination.ip': 'to',
-  'process.name': 'of process',
-}
-const maxPivots = 5 // different values of a field that isn't the same in all events
+import { Chain, tellStory, valueOf } from '../story'
+import { dayTime, fullTime, shortTime } from '../time'
+import { Failure, Icon, LevelPill, Loading, Page, Panel, Pill, Ring, RuleLink, Text, Tile, levelClass, many, onSubmit, useAction, useData, useMay, useTitle } from '../ui'
+import { Work } from './alerts'
 
 export function AlertPage({ id }: { id: string }) {
   const { data: alert, error, reload } = useData<AlertDetail>(`/api/alerts/${id}`, 30_000)
   const evidence = useData<{ events: Evidence[] }>(`/api/alerts/${id}/events`)
-  const mayChange = useMay('analyst')
-  const events = evidence.data?.events
+  const rule = useData<RuleDetail>(alert && `/api/rules/${encodeURIComponent(alert.rule_id)}`).data
+  useTitle(alert ? alert.title : `Alert ${id}`)
   if (!alert) {
     return (
       <Page title={`Alert ${id}`}>
@@ -28,185 +24,282 @@ export function AlertPage({ id }: { id: string }) {
       </Page>
     )
   }
+  const events = evidence.data?.events
+  const host = common(alert, events, 'host.name')
+  const user = common(alert, events, 'user.name')
   return (
-    <Page
-      title={alert.title}
-      actions={
-        <span className="facts">
-          <span className="quiet">Alert {alert.id}</span> <Level level={alert.level} /> <span className="risk">Risk {alert.risk_score}</span>{' '}
-          <AlertStatus alert={alert} />
-        </span>
-      }
-    >
+    <main>
+      <header className="page">
+        <div className="row titled">
+          <Ring big risk={alert.risk_score} level={alert.level} />
+          <div>
+            <Link className="back" to="/alerts">
+              Alerts
+            </Link>
+            <h1>
+              <Text>{alert.title}</Text>
+            </h1>
+            <p className="chips">
+              <LevelPill level={alert.level} />
+              <Pill>
+                <AlertStatus alert={alert} />
+              </Pill>
+              {stagesOf(rule?.tags ?? []).map((s) => (
+                <Pill key={s} icon={ShieldCheck}>
+                  {stages[s]}
+                </Pill>
+              ))}
+              {host && (
+                <Pill icon={Server}>
+                  <Text>{host}</Text>
+                </Pill>
+              )}
+              {user && (
+                <Pill icon={UserRound}>
+                  <Text>{user}</Text>
+                </Pill>
+              )}
+            </p>
+          </div>
+        </div>
+        <Work alert={alert} changed={reload} />
+      </header>
       <Failure error={error} />
-      <dl className="summary">
-        {alert.group.map((g) => (
-          <div key={g.field}>
-            <dt>{g.field}</dt>
-            <dd>{g.value ? <Text>{g.value}</Text> : '(none)'}</dd>
-          </div>
-        ))}
-        {alert.detail && (
-          <div>
-            <dt>What happened</dt>
-            <dd>
-              <Text>{alert.detail}</Text>
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>First event</dt>
-          <dd>
-            <Time at={alert.first_event_at} />
-          </dd>
+      <div className="grid">
+        {events ? <Summary alert={alert} events={events} /> : null}
+        <div className="s8">
+          {events ? (
+            <Panel className="flush" title="Evidence" side={<Pill>{many(alert.events, 'event')}</Pill>}>
+              {alert.more_events && <p className="note">There were more events than an alert keeps. Look wider to see all of them.</p>}
+              {events.length === 0 ? (
+                <p className="empty">This alert is about Sentrix itself and has no events.</p>
+              ) : (
+                <EvidenceList items={events} since={alert.first_event_at} />
+              )}
+            </Panel>
+          ) : (
+            <Panel title="Evidence">
+              <Loading error={evidence.error} />
+            </Panel>
+          )}
         </div>
-        <div>
-          <dt>Last event</dt>
-          <dd>
-            <Time at={alert.last_event_at} />
-          </dd>
+        <div className="s4 stack">
+          <Facts alert={alert} rule={rule} />
+          <History alert={alert} changed={reload} />
+          {host && <Others alert={alert} host={host} />}
+          <Wider alert={alert} events={events} />
         </div>
-        {alert.asset_criticality && (
-          <div>
-            <dt>Host is rated</dt>
-            <dd>{alert.asset_criticality}</dd>
-          </div>
-        )}
-        {alert.threat_match && (
-          <div>
-            <dt>Threat list</dt>
-            <dd>an address is on it</dd>
-          </div>
-        )}
-        {alert.suppression_id && (
-          <div>
-            <dt>Held back by</dt>
-            <dd>suppression {alert.suppression_id}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Rule</dt>
-          <dd>
-            <RuleLink id={alert.rule_id} title={alert.title} />
-          </dd>
-        </div>
-      </dl>
-      <Pivots alert={alert} events={events} />
-      <section>
-        <h2>Evidence</h2>
-        {events ? (
-          <>
-            {alert.more_events && (
-              <p className="quiet">There were more events than an alert keeps. Follow a link above to see all of them.</p>
-            )}
-            <EventTable
-              items={events}
-              since={alert.first_event_at}
-              empty="This alert is about the SIEM itself and has no events."
-            />
-          </>
-        ) : (
-          <Loading error={evidence.error} />
-        )}
-      </section>
-      <div className="columns">
-        <section>
-          <h2>History</h2>
-          <ol className="notes">
-            {alert.notes.map((n) => (
-              <li key={`${n.at}${n.text}`}>
-                <span className="quiet">
-                  {formatTime(n.at)} · <Text>{n.author}</Text>
-                </span>
-                <p>
-                  <Text>{n.text}</Text>
-                </p>
-              </li>
-            ))}
-            {alert.notifications.map((n) => (
-              <li key={n.channel}>
-                <span className="quiet">{n.sent_at ? formatTime(n.sent_at) : 'Not sent yet'} · notification</span>
-                <p>
-                  {n.sent_at ? `sent to ${n.channel}` : `waiting for ${n.channel}, ${n.failed_attempts} failed attempts`}
-                  {!n.sent_at && n.last_error && (
-                    <>
-                      : <Text>{n.last_error}</Text>
-                    </>
-                  )}
-                </p>
-              </li>
-            ))}
-          </ol>
-          {alert.notes.length + alert.notifications.length === 0 && <p className="quiet">Nothing has happened yet.</p>}
-        </section>
-        {mayChange && alert.status !== 'suppressed' && <Work alert={alert} changed={reload} />}
       </div>
-    </Page>
+    </main>
   )
 }
 
-function Pivots({ alert, events }: { alert: AlertDetail; events: Evidence[] | undefined }) {
+// common returns the value of a field if all events have the same.
+function common(alert: Alert, events: Evidence[] | undefined, field: string): string {
+  const grouped = alert.group.find((g) => g.field === field)?.value
+  if (grouped) return grouped
+  const values = new Set((events ?? []).flatMap((e) => (e.event ? [valueOf(e.event, field)] : [])))
+  return values.size === 1 ? ([...values][0] ?? '') : ''
+}
+
+function Summary({ alert, events }: { alert: AlertDetail; events: Evidence[] }) {
+  const story = tellStory(alert, events)
+  return (
+    <Panel className="s12 story" title={story.sentence}>
+      {story.steps.length > 1 && <Chain steps={story.steps} level={alert.level} />}
+      {events.length > 0 && (
+        <figure className="timeline">
+          <figcaption>One mark for each event</figcaption>
+          <EventMarks times={events.map((e) => e.time)} level={alert.level} />
+        </figure>
+      )}
+    </Panel>
+  )
+}
+
+function Fact({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  )
+}
+
+function Facts({ alert, rule }: { alert: AlertDetail; rule: RuleDetail | undefined }) {
+  const techniques = techniquesOf(rule?.tags ?? [])
+  return (
+    <Panel title="Details">
+      <dl className="kv">
+        <Fact name="Alert">{alert.id}</Fact>
+        <Fact name="First event">{dayTime(alert.first_event_at)}</Fact>
+        <Fact name="Last event">{dayTime(alert.last_event_at)}</Fact>
+        <Fact name="Rule">
+          <RuleLink id={alert.rule_id} title={alert.title} />
+        </Fact>
+        {techniques.length > 0 && (
+          <Fact name="Technique">
+            {techniques.map((t) => (
+              <div key={t}>{t}</div>
+            ))}
+          </Fact>
+        )}
+        {alert.asset_criticality && <Fact name="Host is">{alert.asset_criticality}</Fact>}
+        {alert.threat_match && <Fact name="Threat list">an address is on it</Fact>}
+        {alert.suppression_id && <Fact name="Held back">by suppression {alert.suppression_id}</Fact>}
+      </dl>
+    </Panel>
+  )
+}
+
+interface Entry {
+  at: string
+  icon: LucideIcon
+  tone: string
+  text: ReactNode
+  comment?: string
+}
+
+// The server writes these notes when the status of an alert changes.
+const started = 'started to investigate'
+const closed = /^closed as (benign|false positive|true positive)(?:: ([^]*))?$/
+
+function History({ alert, changed }: { alert: AlertDetail; changed: () => void }) {
+  const mayChange = useMay('analyst')
+  const entries: Entry[] = [
+    { at: alert.created_at, icon: Siren, tone: levelClass(alert.level), text: alert.events > 0 ? `Alert raised, ${many(alert.events, 'event')} added` : 'Alert raised' },
+    ...alert.notes.map((n): Entry => {
+      const author = (
+        <b>
+          <Text>{n.author}</Text>
+        </b>
+      )
+      const end = closed.exec(n.text)
+      if (n.text === started) return { at: n.at, icon: UserRound, tone: 'accent', text: <>{author} started investigating</> }
+      if (end) {
+        const reason = reasons[(end[1] ?? '').replace(' ', '_')] ?? ''
+        return { at: n.at, icon: Check, tone: 'ok', text: <>{author} closed it as {reason}</>, comment: end[2] ?? '' }
+      }
+      return { at: n.at, icon: MessageSquare, tone: '', text: <>{author} wrote</>, comment: n.text }
+    }),
+    ...alert.notifications.flatMap((n): Entry[] => (n.sent_at ? [{ at: n.sent_at, icon: Bell, tone: '', text: `Sent to ${n.channel}` }] : [])),
+  ]
+  const waiting = alert.notifications.filter((n) => !n.sent_at)
+  return (
+    <Panel title="Investigation">
+      <ul className="rail notes">
+        {waiting.map((n) => (
+          <li key={n.channel}>
+            <Tile icon={BellOff} tone={n.failed_attempts > 0 ? 'high' : ''} />
+            <div>
+              <p>
+                Waiting to be sent to {n.channel}
+                {n.failed_attempts > 0 && `, failed ${many(n.failed_attempts, 'time')}`}
+              </p>
+              {n.last_error && (
+                <small>
+                  <Text>{n.last_error}</Text>
+                </small>
+              )}
+            </div>
+          </li>
+        ))}
+        {entries
+          .map((e, i) => ({ ...e, i }))
+          .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.i - a.i)
+          .map((e) => (
+            <li key={e.i}>
+              <Tile icon={e.icon} tone={e.tone} />
+              <div>
+                <p>{e.text}</p>
+                {e.comment && (
+                  <p className="comment-text">
+                    <Text>{e.comment}</Text>
+                  </p>
+                )}
+              </div>
+              <time title={`${fullTime(e.at)} UTC`}>{shortTime(e.at, 8)}</time>
+            </li>
+          ))}
+      </ul>
+      {mayChange && <AddNote id={alert.id} changed={changed} />}
+    </Panel>
+  )
+}
+
+function AddNote({ id, changed }: { id: number; changed: () => void }) {
+  const [text, setText] = useState('')
+  const { busy, error, run } = useAction()
+  const submit = onSubmit(() => {
+    void run(async () => {
+      await post(`/api/alerts/${id}/notes`, { text })
+      setText('')
+      changed()
+    })
+  })
+  return (
+    <form className="stackform foot" onSubmit={submit}>
+      <textarea aria-label="Note" placeholder="Write a note" rows={2} value={text} onChange={(e) => setText(e.target.value)} required />
+      <Failure error={error} />
+      <button type="submit" className="button" disabled={busy}>
+        Add note
+      </button>
+    </form>
+  )
+}
+
+function Others({ alert, host }: { alert: Alert; host: string }) {
+  const { data } = useData<{ alerts: Alert[] }>(`/api/alerts?${new URLSearchParams({ status: 'new,investigating', sort: 'risk', host }).toString()}`)
+  const others = data?.alerts.filter((a) => a.id !== alert.id) ?? []
+  if (others.length === 0) return null
+  return (
+    <Panel
+      title={
+        <>
+          Other open alerts on <Text>{host}</Text>
+        </>
+      }
+    >
+      <Queue alerts={others.slice(0, 4)} />
+      {others.length > 4 && <Link to={`/alerts?${new URLSearchParams({ host }).toString()}`}>See all</Link>}
+    </Panel>
+  )
+}
+
+// The fields that are worth following to other events.
+const pivots: { field: string; label: string; icon: LucideIcon }[] = [
+  { field: 'source.ip', label: 'From', icon: Globe },
+  { field: 'user.name', label: 'By user', icon: UserRound },
+  { field: 'host.name', label: 'On host', icon: Server },
+  { field: 'destination.ip', label: 'To', icon: Globe },
+  { field: 'process.name', label: 'Of process', icon: Terminal },
+]
+const maxPivots = 5 // different values of a field that isn't the same in all events
+
+function Wider({ alert, events }: { alert: Alert; events: Evidence[] | undefined }) {
   const links = useMemo(
     () =>
-      Object.keys(pivots).flatMap((field) => {
+      pivots.flatMap(({ field, label, icon }) => {
         const same = alert.group.find((g) => g.field === field)
         const values = same ? [same.value] : [...new Set((events ?? []).map((e) => e.event?.fields[field] ?? ''))].slice(0, maxPivots)
-        return values.filter(Boolean).map((value) => ({ field, value }))
+        return values.filter((v) => v && v.length <= 300).map((value) => ({ field, label, icon, value }))
       }),
     [alert.group, events],
   )
   if (links.length === 0) return null
   return (
-    <p className="pivots">
-      <span className="quiet">All activity in the last 30 days</span>
-      {links.map(({ field, value }) => (
-        <Link key={field + value} to={everythingWith(field, value)}>
-          {pivots[field]} <Text>{value}</Text>
-        </Link>
-      ))}
-    </p>
-  )
-}
-
-function Work({ alert, changed }: { alert: AlertDetail; changed: () => void }) {
-  const [reason, setReason] = useState('')
-  const [text, setText] = useState('')
-  const { busy, error, run } = useAction()
-  const send = (action: string, body?: unknown) => {
-    void run(async () => {
-      await post(`/api/alerts/${alert.id}/${action}`, body)
-      // Not what was typed while the investigation started.
-      if (body) setText('')
-      changed()
-    })
-  }
-  return (
-    <section>
-      <h2>Work on it</h2>
-      {alert.status === 'new' && (
-        <button type="button" className="primary" disabled={busy} onClick={() => send('investigate')}>
-          Start to investigate
-        </button>
-      )}
-      <form onSubmit={onSubmit(() => send(reason ? 'close' : 'notes', reason ? { reason, comment: text } : { text }))}>
-        <Field label="Note">
-          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} required={!reason} />
-        </Field>
-        {alert.status === 'investigating' && (
-          <Field label="Result">
-            <select value={reason} onChange={(e) => setReason(e.target.value)}>
-              <option value="">Still open: only add the note</option>
-              <option value="true_positive">Close: a real attack</option>
-              <option value="false_positive">Close: a false alarm</option>
-              <option value="benign">Close: real, but harmless</option>
-            </select>
-          </Field>
-        )}
-        <button type="submit" disabled={busy}>
-          {reason ? 'Close the alert' : 'Add note'}
-        </button>
-      </form>
-      <Failure error={error} />
-    </section>
+    <Panel title="Look wider">
+      <p className="note">All activity in the last 30 days</p>
+      <div className="chips wider">
+        {links.map(({ field, label, icon, value }) => (
+          <Link className="button" key={field + value} to={everythingWith(field, value)}>
+            <Icon of={icon} />
+            <span className="clip">
+              {label} <Text>{value}</Text>
+            </span>
+          </Link>
+        ))}
+      </div>
+    </Panel>
   )
 }

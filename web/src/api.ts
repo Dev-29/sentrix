@@ -27,6 +27,7 @@ export interface Alert {
   detail?: string
   first_event_at: string
   last_event_at: string
+  created_at: string
   asset_criticality?: string
   threat_match: boolean
   suppression_id?: number
@@ -66,12 +67,32 @@ export interface SearchRequest {
   to: string
   filters: Filter[]
   after?: string
+  summary?: boolean
+}
+
+// Steps says what time a list of counts is about.
+export interface Steps {
+  from: string
+  step: number // seconds
+}
+
+export interface Summary extends Steps {
+  error?: string
+  total: number
+  counts: number[]
+  fields: { name: string; values: { value: string; events: number }[] }[]
 }
 
 export interface SearchPage {
   events: LogEvent[]
   next?: string
   searched_to?: string
+  summary?: Summary
+}
+
+export interface FieldInfo {
+  name: string
+  type: string
 }
 
 export interface Rule {
@@ -82,6 +103,12 @@ export interface Rule {
   enabled: boolean
   last_run_at?: string
   last_error?: string
+  description?: string
+  tags: string[]
+}
+
+export interface RuleInList extends Rule {
+  days: number[] // alerts on each of the last days, today last
 }
 
 export interface Suppression {
@@ -151,6 +178,50 @@ export interface AuditEntry {
   target: string
   detail: string
   result: string
+}
+
+export interface AuditPage {
+  entries: AuditEntry[]
+  next?: number
+  today?: { people: number; hours: number[] }
+}
+
+export interface Status {
+  open: number
+  new: number
+  stopped_agents: number
+  failing_rules: number
+  last_run_at?: string
+  now: string
+}
+
+export interface Risk {
+  name: string
+  risk_score: number
+  level: string
+  title: string
+  alerts: number
+  last_event_at: string
+}
+
+export interface RaisedAlert {
+  id: number
+  title: string
+  level: string
+  risk_score: number
+  open: boolean
+  created_at: string
+}
+
+export interface Overview extends Steps {
+  open: { rule_id: string; level: string; alerts: number }[]
+  hosts: Risk[]
+  users: Risk[]
+  raised: RaisedAlert[] // oldest first
+}
+
+export interface Activity extends Steps {
+  sources: { agent_id: string; host_name: string; source_type: string; events: number[] }[]
 }
 
 export class ApiError extends Error {

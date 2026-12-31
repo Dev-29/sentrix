@@ -23,8 +23,8 @@ test.describe.configure({ mode: 'serial' }) // the tests use the same alert and 
 // What the pages did that they must not do.
 const problems: string[] = []
 
-async function open(browser: Browser, colorScheme: 'light' | 'dark' = 'light'): Promise<Page> {
-  const context = await browser.newContext({ baseURL: setup.url, colorScheme, acceptDownloads: true })
+async function open(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ baseURL: setup.url, acceptDownloads: true })
   const page = await context.newPage()
   page.on('dialog', (dialog) => {
     problems.push(`${page.url()}: a dialog says ${dialog.message()}`)
@@ -75,8 +75,8 @@ async function picture(page: Page, name: string) {
 
 // harmless checks that the page shows the attacker's text as text.
 async function harmless(page: Page, times: number) {
-  await expect(page.getByText(setup.hostile).first()).toBeVisible()
-  expect(await page.getByText(setup.hostile).count(), `${page.url()} shows the text`).toBeGreaterThanOrEqual(times)
+  const text = page.getByText(setup.hostile).filter({ visible: true }) // charts also have it in titles
+  await expect.poll(() => text.count(), `${page.url()} shows the text`).toBeGreaterThanOrEqual(times)
   expect(await page.locator('img, script:not([src]), iframe, object').count(), `${page.url()} has elements that nobody put there`).toBe(0)
 }
 
@@ -92,23 +92,26 @@ test.afterAll(async () => {
   await Promise.all(Object.values(pages).map((page) => page.context().close()))
 })
 
+// rows are the events that a search has found.
+const rows = (page: Page) => page.locator('.results tbody tr:not(.details)')
+
 test('a wrong password says nothing about the reason', async ({ browser }) => {
-  const page = await open(browser, 'dark')
+  const page = await open(browser)
   await login(page, 'viewer', 'wrong')
   await expect(page.getByRole('alert')).toHaveText('The name, the password or the code is wrong.')
-  await picture(page, 'login-dark')
+  await picture(page, 'login')
   await page.context().close()
 })
 
 test('the first login asks for a password, and an admin also for codes', async ({ browser }) => {
   const viewer = await open(browser)
   await firstLogin(viewer, 'viewer')
-  await expect(viewer.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  await expect(viewer.getByRole('heading', { name: 'Overview' })).toBeVisible()
   expect(await viewer.evaluate(() => document.cookie), 'scripts can see the session').toBe('')
 
-  const analyst = await open(browser, 'dark')
+  const analyst = await open(browser)
   await firstLogin(analyst, 'analyst')
-  await expect(analyst.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  await expect(analyst.getByRole('heading', { name: 'Overview' })).toBeVisible()
 
   const admin = await open(browser)
   await firstLogin(admin, 'admin')
@@ -116,12 +119,51 @@ test('the first login asks for a password, and an admin also for codes', async (
   await admin.getByLabel('Your password').fill(newPassword)
   await admin.getByRole('button', { name: 'Set up codes' }).click()
   await expect(admin.getByRole('img', { name: 'QR code with the key' })).toBeVisible()
-  const secret = (await admin.locator('.key').innerText()).replaceAll(' ', '')
+  const secret = (await admin.locator('.secret-key').innerText()).replaceAll(' ', '')
   await picture(admin, 'codes')
   await admin.getByLabel('Code that the app shows').fill(codeFor(secret))
   await admin.getByRole('button', { name: 'Confirm' }).click()
-  await expect(admin.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  await expect(admin.getByRole('heading', { name: 'Overview' })).toBeVisible()
   Object.assign(pages, { viewer, analyst, admin })
+})
+
+test('the overview says what to look at first', async () => {
+  const page = as('viewer')
+  await page.goto('/')
+  await expect(page).toHaveURL(/\/overview$/)
+  await expect(page.locator('header.page')).toContainText('1 alert is open')
+  await expect(page.getByRole('heading', { name: '6 events' })).toBeVisible()
+  await expect(page.getByRole('navigation').getByTitle('1 open')).toBeVisible()
+  await expect(page.locator('.topbar')).toContainText(/Rules ran \d+ s ago/)
+  await page.getByLabel('Time').selectOption('7d')
+  await expect(page).toHaveURL(/range=7d/)
+  await expect(page.getByRole('heading', { name: '6 events' })).toBeVisible()
+  await page.locator('header.page').getByRole('link').click()
+  await expect(page.getByRole('heading', { name: 'Evidence' })).toBeVisible()
+
+  // After the installation there is nothing to see yet.
+  await page.route('**/api/agents', (route) => route.fulfill({ json: { agents: [], addresses: [], only_here: false } }))
+  await page.goto('/overview')
+  await page.getByRole('link', { name: 'Add the first one' }).click()
+  await expect(page.locator('header.page')).toContainText('No agent is enrolled yet.')
+  await page.unrouteAll()
+})
+
+test('the light colours are a choice that stays in the browser', async () => {
+  const page = as('viewer')
+  const colours = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  await page.goto('/account')
+  const dark = await colours()
+  await page.getByLabel('Light').check()
+  await expect.poll(colours).not.toBe(dark)
+  await page.goto('/overview')
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  expect(await colours()).not.toBe(dark)
+  await picture(page, 'overview-light')
+  await page.goto('/account')
+  await expect(page.getByLabel('Light')).toBeChecked()
+  await page.getByLabel('Dark').check()
+  await expect.poll(colours).toBe(dark)
 })
 
 test('from an alert to its evidence and to everything from that address in three clicks', async () => {
@@ -132,68 +174,100 @@ test('from an alert to its evidence and to everything from that address in three
     clicks += 1
     await page.getByRole('link', { name }).first().click()
   }
-  await harmless(page, 2)
-  await picture(page, 'alerts-dark')
-  await click(/^Login failed/)
-  await expect(page.locator('.timeline tbody tr')).toHaveCount(3)
+  await expect(page.getByRole('heading', { name: 'Alert 1' })).toBeVisible() // next to the list
+  await harmless(page, 3)
+  await picture(page, 'alerts')
+  await click('Open full page')
+  await expect(page.locator('.events .event')).toHaveCount(3)
   await harmless(page, 5)
-  await picture(page, 'alert-dark')
-  await click(`from ${setup.attacker}`)
+  await picture(page, 'alert')
+  await click(`From ${setup.attacker}`)
   // The three events of the alert and the two others from the same address.
-  await expect(page.locator('.events tbody tr')).toHaveCount(5)
-  await expect(page.locator('.events')).toContainText('bob')
-  await expect(page.locator('.events')).not.toContainText('carol')
+  await expect(rows(page)).toHaveCount(5)
+  await expect(page.locator('.results')).toContainText('bob')
+  await expect(page.locator('.results')).not.toContainText('carol')
   expect(new URL(page.url()).searchParams.get('range')).toBe('30d')
-  await picture(page, 'activity-dark')
+  await picture(page, 'activity')
   expect(clicks).toBeLessThanOrEqual(3)
 })
 
-test('text from a log is only text on every page', async () => {
-  const page = as('admin')
-  const visit = async (path: string, title: string, times: number) => {
+// everyPage visits all pages that have text from the logs, and some without.
+async function everyPage(page: Page, look: (path: string, times: number) => Promise<void>) {
+  const all: [string, string, number][] = [
+    ['/overview', 'Overview', 3],
+    ['/alerts', 'Alerts', 3],
+    ['/alerts/1', 'Login failed', 12],
+    ['/search?range=24h', 'Search', 6],
+    [`/search?range=30d&f=${encodeURIComponent(`is:user.name:${setup.hostile}`)}`, 'Search', 4],
+    ['/rules', 'Rules', 1],
+    [`/rules/${setup.rule}`, 'Login failed', 3],
+    ['/agents', 'Agents', 1],
+    ['/health', 'System health', 1],
+    ['/audit', 'Audit log', 1],
+    ['/users', 'Users', 0],
+    ['/account', 'test-admin', 0],
+    [`/${encodeURIComponent(setup.hostile)}`, 'Not found', 0],
+  ]
+  for (const [path, title, times] of all) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
-    await expect(page.getByText('Loading…')).toHaveCount(0)
+    await expect(page.getByText(/^(Loading|Searching)…$/)).toHaveCount(0)
+    await look(path, times)
+  }
+}
+
+test('text from a log is only text on every page', async () => {
+  const page = as('admin')
+  await everyPage(page, async (path, times) => {
     if (times > 0) await harmless(page, times)
     await picture(page, path.slice(1).replaceAll(/\W+/g, '-'))
-  }
-  await visit('/alerts', 'Alerts', 2)
-  await visit('/alerts/1', 'Login failed', 5)
-  await page.locator('.expand').first().click()
-  await expect(page.locator('.details .values')).toBeVisible()
-  await harmless(page, 12)
+  })
+  await page.goto('/alerts/1')
   // Characters that turn text around or that a terminal obeys are visible.
-  await expect(page.locator('.details')).toContainText(String.raw`\u{202e}\x1b[31m`)
-  await picture(page, 'event')
-  await visit('/search?range=24h', 'Search', 6)
-  await visit(`/search?range=30d&f=${encodeURIComponent(`is:user.name:${setup.hostile}`)}`, 'Search', 3)
-  await expect(page.getByLabel('Value')).toHaveValue(setup.hostile)
-  await visit('/rules', 'Rules', 1)
-  await visit(`/rules/${setup.rule}`, 'Login failed', 3)
-  await visit('/agents', 'Agents', 1)
-  await visit('/health', 'System health', 1)
-  await visit('/audit', 'Audit log', 1)
-  await visit('/users', 'Users', 0)
-  await visit('/account', 'Your account', 0)
-  await visit(`/${encodeURIComponent(setup.hostile)}`, 'Not found', 0)
+  await expect(page.locator('.eventbody')).toContainText(String.raw`\u{202e}\x1b[31m`)
+  await page.getByLabel('Search all events').fill(setup.hostile)
+  await expect(page.getByRole('listbox').getByRole('option').first()).toContainText(setup.hostile)
+  await harmless(page, 12)
+})
+
+test('every page fits on a phone', async () => {
+  const page = as('admin')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await everyPage(page, async (path) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${path} is too wide`).toBeLessThanOrEqual(390)
+    // A long line is short in a list. Only the page of the alert has all of an event.
+    if (!path.startsWith('/alerts/')) expect(await page.evaluate(() => document.documentElement.scrollHeight), `${path} is too long`).toBeLessThan(8000)
+    await picture(page, `phone-${path.slice(1).replaceAll(/\W+/g, '-')}`)
+  })
+  await page.goto('/search?range=24h')
+  const line = await page.locator('.results .line').first().boundingBox()
+  expect(line?.width, 'the line of an event can be read').toBeGreaterThan(250)
+  // There is no room for an alert next to the list, so that a click opens it.
+  await page.goto('/alerts')
+  await page.getByRole('link', { name: /Login failed/ }).last().click()
+  await expect(page.getByRole('heading', { name: 'Evidence' })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
 })
 
 test('a search takes filters, says what is wrong and exports a table', async () => {
   const page = as('viewer')
   await page.goto('/search')
-  await page.getByLabel('Field').fill('source.ip')
+  await page.getByLabel('Add a filter').fill('source.ip')
   await page.getByLabel('Value').fill('nonsense')
   await page.getByRole('button', { name: 'Search' }).click()
   await expect(page.getByRole('alert')).toContainText('IP address')
+  await page.getByRole('button', { name: 'source.ip is nonsense' }).click()
   await page.getByLabel('Value').fill(setup.attacker)
-  await page.getByRole('button', { name: 'Add a filter' }).click()
-  await page.getByLabel('Field').nth(1).fill('user.name')
-  await page.getByLabel('Condition').nth(1).selectOption('must not')
-  await page.getByLabel('Comparison').nth(1).selectOption('contains')
-  await page.getByLabel('Value').nth(1).fill('IMG')
   await page.getByRole('button', { name: 'Search' }).click()
-  await expect(page.locator('.events tbody tr')).toHaveCount(2)
-  await expect(page.getByLabel('Condition').nth(1)).toHaveValue('not')
+  await expect(rows(page)).toHaveCount(5)
+  await expect(page.getByRole('heading', { name: '5 events' })).toBeVisible()
+  await page.getByLabel('Add a filter').fill('user.name')
+  await page.getByLabel('Condition').selectOption('must not')
+  await page.getByLabel('Comparison').selectOption('contains')
+  await page.getByLabel('Value').fill('IMG')
+  await page.getByRole('button', { name: 'Search' }).click()
+  await expect(rows(page)).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'user.name not contains IMG' })).toBeVisible()
   const waiting = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export as CSV' }).click()
   const file = await waiting
@@ -201,8 +275,27 @@ test('a search takes filters, says what is wrong and exports a table', async () 
   const text = await readFile(await file.path(), 'utf8')
   expect(text).toContain('eve')
   expect(text).not.toContain('carol')
-  await page.goBack()
+
+  // The values that the events have narrow the search down.
+  await page.locator('.facet').getByRole('link', { name: /^bob/ }).click()
+  await expect(rows(page)).toHaveCount(1)
+  await page.getByRole('button', { name: 'Remove this filter' }).last().click()
+  await expect(rows(page)).toHaveCount(2)
+  for (let i = 0; i < 4; i += 1) await page.goBack()
   await expect(page.getByRole('alert')).toContainText('IP address')
+})
+
+test('the search on every page guesses what the text is', async () => {
+  const page = as('viewer')
+  await page.goto('/overview')
+  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
+  await page.keyboard.press('/')
+  await expect(page.getByLabel('Search all events')).toBeFocused()
+  await page.keyboard.type(setup.attacker)
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText([`From ${setup.attacker}`, `To ${setup.attacker}`, `Lines that contain ${setup.attacker}`])
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: `source.ip is ${setup.attacker}` })).toBeVisible()
+  await expect(rows(page)).toHaveCount(5)
 })
 
 // The server's own tests make real searches run into the limits. Here its answers
@@ -211,7 +304,7 @@ test('a search that reaches a limit says so and can go on', async () => {
   const page = as('viewer')
   const event = (id: string, line: string) => ({ id, time: '2026-01-02T03:04:05Z', fields: { raw: line }, shortened: false })
   const answers = [
-    { status: 200, json: { events: [event('a', 'first line')], next: 'place-1', searched_to: '2026-01-02T00:00:00Z' } },
+    { status: 200, json: { events: [event('a', 'first line')], next: 'place-1', searched_to: '2026-01-02T00:00:00Z', summary: { error: 'there are too many events to count them all' } } },
     { status: 422, json: { error: 'the search reads too much: choose a shorter time' } },
     { status: 200, json: { events: [event('a', 'first line'), event('b', 'second line')] } },
   ]
@@ -225,13 +318,15 @@ test('a search that reaches a limit says so and can go on', async () => {
   )
   await page.goto('/search?range=30d')
   await expect(page.getByText("Events before 2026-01-02 00:00:00 haven't been looked at.")).toBeVisible()
+  await expect(page.getByText('Without a chart: there are too many events to count them all.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '1 event so far' })).toBeVisible()
   await picture(page, 'search-limit')
   const goOn = page.getByRole('button', { name: 'Continue to older events' })
   await goOn.click()
   await expect(page.getByRole('alert')).toHaveText('The search reads too much: choose a shorter time.')
-  await expect(page.locator('.events tbody tr')).toHaveCount(1)
+  await expect(rows(page)).toHaveCount(1)
   await goOn.click()
-  await expect(page.locator('.events tbody tr')).toHaveCount(2)
+  await expect(rows(page)).toHaveCount(2)
   await expect(goOn).toHaveCount(0)
   expect(places).toEqual(['', 'place-1', 'place-1'])
   await page.getByRole('button', { name: 'Export as CSV' }).click()
@@ -243,24 +338,35 @@ test('each role sees what it can do', async () => {
   const viewer = as('viewer')
   await viewer.goto('/alerts/1')
   await expect(viewer.getByRole('heading', { name: 'Evidence' })).toBeVisible()
-  await expect(viewer.getByRole('heading', { name: 'Work on it' })).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Start investigating' })).toHaveCount(0)
+  await expect(viewer.getByLabel('Note')).toHaveCount(0)
   await expect(viewer.getByRole('link', { name: 'Users' })).toHaveCount(0)
   await viewer.goto('/users')
   await expect(viewer.getByRole('heading', { name: 'Not found' })).toBeVisible()
+  await viewer.goto('/rules')
+  await expect(viewer.getByRole('link', { name: /^Login failed/ })).toBeVisible()
+  await expect(viewer.getByRole('switch')).toHaveCount(0)
+  await expect(viewer.getByRole('button', { name: 'Add a rule' })).toHaveCount(0)
 
   const analyst = as('analyst')
   await analyst.goto('/alerts/1')
-  await analyst.getByRole('button', { name: 'Start to investigate' }).click()
-  await analyst.getByLabel('Note').fill(`asked ${setup.hostile}`)
-  await analyst.getByLabel('Result').selectOption('Close: a false alarm')
-  await analyst.getByRole('button', { name: 'Close the alert' }).click()
-  await expect(analyst.locator('.notes')).toContainText(`closed as false positive: asked ${setup.hostile}`)
-  await expect(analyst.locator('.page-head')).toContainText('closed: false positive')
-  await expect(analyst.locator('.notes')).toContainText('test-analyst')
-  await harmless(analyst, 5)
+  await analyst.getByRole('button', { name: 'Start investigating' }).click()
+  await analyst.getByLabel('Note').fill(`look at ${setup.hostile}`)
+  await analyst.getByRole('button', { name: 'Add note' }).click()
+  await expect(analyst.locator('.notes')).toContainText(`look at ${setup.hostile}`)
+  // Without a reason, the browser asks for it and the alert stays open.
+  await analyst.getByRole('button', { name: 'Close alert' }).click()
+  await expect(analyst.locator('header.page')).toContainText('Investigating')
+  await analyst.getByLabel('Close as').selectOption('False positive')
+  await analyst.getByLabel('Comment').fill(`asked ${setup.hostile}`)
+  await analyst.getByRole('button', { name: 'Close alert' }).click()
+  await expect(analyst.locator('.notes')).toContainText('test-analyst closed it as a false positive')
+  await expect(analyst.locator('.notes')).toContainText(`asked ${setup.hostile}`)
+  await expect(analyst.locator('header.page')).toContainText('Closed, false positive')
+  await harmless(analyst, 7)
   await analyst.goto(`/rules/${setup.rule}`)
   await expect(analyst.getByRole('button', { name: 'Turn off' })).toHaveCount(0)
-  await analyst.getByText('Add a suppression').click()
+  await analyst.getByRole('button', { name: 'Add a suppression' }).click()
   await analyst.getByLabel('Condition').fill('source.ip: 10.0.0.5')
   await analyst.getByLabel('Reason').fill('a scanner')
   await analyst.getByRole('button', { name: 'Add suppression' }).click()
@@ -277,10 +383,10 @@ async function downloadPackage(page: Page): Promise<{ name: string; data: Buffer
 
 // From the button to the first report, with what the page hands out. Only the last step
 // differs from a real computer: install-agent.sh would need root rights.
-test('an admin adds a computer', async () => {
+test('an admin adds an agent', async () => {
   const page = as('admin')
   await page.goto('/agents')
-  await page.getByText('Add a computer').click()
+  await page.getByRole('button', { name: 'Add an agent' }).click()
   await expect(page.getByText('only from the computer it runs on')).toBeVisible() // the test's gateway is on 127.0.0.1
   await page.getByLabel('System').selectOption('windows')
   await expect(page.getByText('Install.cmd')).toBeVisible()
@@ -307,7 +413,7 @@ test('an admin adds a computer', async () => {
 
   await page.getByLabel('Valid for').selectOption('60')
   await page.getByRole('button', { name: 'Create token' }).click()
-  await expect(page.getByText('Waiting for the computer')).toBeVisible()
+  await expect(page.getByText('Waiting for the host')).toBeVisible()
   await picture(page, 'add-linux')
   const token = await page.locator('.secret').filter({ hasText: 'Token' }).locator('code').innerText()
   expect(packed.includes(token)).toBe(false)
@@ -317,7 +423,7 @@ test('an admin adds a computer', async () => {
   const agent = spawn('./siem-agent', ['run', '--config', 'mine.json'], { cwd: dir, stdio: 'ignore' })
   try {
     await expect(page.getByText(`${name} has joined.`)).toBeVisible()
-    await expect(page.getByRole('row').filter({ hasText: name })).toContainText('working')
+    await expect(page.locator('section.host').filter({ hasText: name })).toContainText('Working')
     await picture(page, 'joined')
   } finally {
     agent.kill()
@@ -338,39 +444,46 @@ test('an admin manages rules, agents and users', async ({ browser }) => {
   await page.getByRole('button', { name: 'Save rule' }).click()
   await expect(page.locator('pre')).toContainText('min_count: 4')
 
+  await page.goto('/rules')
+  const isOn = page.getByRole('switch', { name: /^Login failed/ })
+  await expect(isOn).not.toBeChecked()
+  await isOn.click()
+  await expect(isOn).toBeChecked()
+
   await page.goto('/agents')
-  const row = page.getByRole('row').filter({ hasText: setup.agent })
-  await row.getByRole('button', { name: 'Revoke' }).click()
-  await row.getByRole('button', { name: 'Cancel' }).click()
-  await expect(row).toContainText('working')
-  await row.getByRole('button', { name: 'Revoke' }).click()
-  await row.getByRole('button', { name: 'Revoke' }).click()
-  await expect(row).toContainText('revoked')
+  const host = page.locator('section.host').filter({ hasText: setup.agent })
+  await host.getByRole('button', { name: 'Revoke' }).click()
+  await host.getByRole('button', { name: 'Cancel' }).click()
+  await expect(host).toContainText('Working')
+  await host.getByRole('button', { name: 'Revoke' }).click()
+  await host.getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.getByRole('row').filter({ hasText: setup.agent })).toBeVisible() // among the revoked
+  await expect(host).toHaveCount(0)
 
   await page.goto('/users')
-  await page.getByText('Add a user').click()
-  await page.getByLabel('Name').fill('test-new')
+  await page.getByLabel('Name', { exact: true }).fill('test-new')
   await page.getByRole('button', { name: 'Add user' }).click()
   await expect(page.locator('.secret code')).toBeVisible()
-  await expect(page.getByRole('row').filter({ hasText: 'test-new' })).toContainText('first login pending')
+  await expect(page.getByRole('row').filter({ hasText: 'test-new' })).toContainText('First login pending')
   await picture(page, 'new-user')
+  await page.getByRole('button', { name: 'test-analyst' }).click()
+  await expect(page.locator('.rail')).toContainText('Closed alert 1 as a false positive')
 
-  // An open session ends when an admin disables the user.
+  // An open session ends when an admin disables the user. The page notices it without a click.
   const other = await open(browser)
   await login(other, 'viewer', newPassword)
-  await expect(other.getByRole('heading', { name: 'Alerts' })).toBeVisible()
+  await expect(other.getByRole('heading', { name: 'Overview' })).toBeVisible()
   const viewer = page.getByRole('row').filter({ hasText: 'test-viewer' })
   await viewer.getByRole('button', { name: 'Disable' }).click()
   await viewer.getByRole('button', { name: 'Disable' }).click()
-  await expect(viewer).toContainText('disabled')
-  await other.getByRole('link', { name: 'Rules' }).click()
-  await expect(other.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(viewer).toContainText('Disabled')
+  await expect(other.getByRole('button', { name: 'Log in' })).toBeVisible({ timeout: 20_000 })
   await other.context().close()
 
   await page.getByRole('button', { name: 'Log out' }).click()
-  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
   await page.goto('/alerts')
-  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
 })
 
 test('no page ran a script, loaded something from elsewhere or broke its policy', () => {

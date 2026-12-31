@@ -410,3 +410,17 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - The Wi-Fi was bad: at times, two thirds of the data to the laptop had to be sent again. A download took too long, but the agent enrolled and delivered.
   - What was open after the first test still is, and so is a computer where a group policy forbids scripts.
 - **Packages aren't signed.** That needs a certificate that is paid for, and Windows would still warn at first. The checksum is in the audit log.
+- **The web interface has a new design,** which the owner of the project made and gave as an HTML file with pictures. Its colours, fonts, icons, sizes and sentences are taken over. The pages show what the server knows, so these things differ from the pictures:
+  - An alert can only be closed after someone has started to investigate it, as before. A new alert therefore has only "Start investigating".
+  - "Close as" starts empty. In the design it starts with "Benign", and one click too many would then have closed a real attack.
+  - The coverage by attack stage comes from the tags in the rules. A rule about two stages counts for both, so the numbers are higher than in the pictures.
+  - The raw line is shown exactly as it arrived, not with line breaks added.
+  - The first step under "Watch another host" is the package and not the token, because the installation asks for the token.
+  - Audit entries of something that failed say "tried to".
+- **Dark is the default for everyone,** also if the system is set to light, because the design is made for it. The light colours are a choice on the page "Account". The browser keeps it, not the server.
+- **Four routes were added, all for reading and for every role:** `/api/status`, `/api/overview`, `/api/activity` and `/api/account/activity`. The last one has only what the user did, because the audit log is for admins. The alerts and
+  the numbers of events are separate, so that the alerts are still there if ClickHouse isn't.
+- **The counts of each source are kept for 31 days** instead of 8, in `source_activity`, for the chart of 30 days. After an upgrade, that chart is complete only after a month.
+- **A search also counts:** how many events there are, when they happened, and the most frequent values of nine fields. It has 3 seconds and the same limits as the search itself. If that isn't enough, the events are shown without a chart, and the page says why.
+  The most frequent values are estimated by ClickHouse, which keeps 1,000 candidates for each field.
+- **The fonts Instrument Sans and Commit Mono and the icons of Lucide are new packages** and a part of the binary. The browser still loads nothing from elsewhere: the Content Security Policy got `font-src 'self'`, and nothing else was relaxed.

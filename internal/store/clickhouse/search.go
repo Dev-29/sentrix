@@ -105,32 +105,17 @@ func (e *Events) Search(ctx context.Context, q Query) (Page, error) {
 // where the next page starts, if the limit was reached.
 func (e *Events) window(ctx context.Context, q Query, from, to time.Time, limit int, seen map[string]bool) (found []schema.Event, more Cursor, err error) {
 	b := newBuilder()
-	where := []string{"timestamp >= " + b.time(from), "timestamp < " + b.time(to)}
+	where, err := b.where(q, from, to)
+	if err != nil {
+		return nil, Cursor{}, err
+	}
 	if !q.After.Time.IsZero() {
-		where = append(where, "(timestamp, event_id) < ("+b.time(q.After.Time)+", "+b.text(q.After.ID)+")")
-	}
-	for _, f := range q.Filters {
-		value, err := b.value(f.Field, f.Value)
-		if err != nil {
-			return nil, Cursor{}, err
-		}
-		test := b.field(f.Field) + " = " + value
-		if f.Not {
-			test = "NOT ifNull(" + test + ", false)"
-		}
-		where = append(where, test)
-	}
-	for _, c := range q.Where {
-		test, err := b.condition(c)
-		if err != nil {
-			return nil, Cursor{}, err
-		}
-		where = append(where, test)
+		where += " AND (timestamp, event_id) < (" + b.time(q.After.Time) + ", " + b.text(q.After.ID) + ")"
 	}
 	// Only the IDs first: sorting whole events would need a lot of memory.
 	rows, err := e.conn.Query(e.context(ctx, b), `
 		SELECT toUnixTimestamp64Milli(timestamp), event_id FROM `+e.table+`
-		WHERE `+strings.Join(where, " AND ")+`
+		WHERE `+where+`
 		ORDER BY timestamp DESC, event_id DESC LIMIT `+b.bind("UInt32", fmt.Sprint(limit)))
 	if err != nil {
 		return nil, Cursor{}, searchError(ctx, err)
@@ -174,6 +159,31 @@ func (e *Events) window(ctx context.Context, q Query, from, to time.Time, limit 
 		more = Cursor{} // that was all
 	}
 	return found, more, nil
+}
+
+// where returns SQL for the events in a time range that pass all filters and
+// conditions of q.
+func (b *builder) where(q Query, from, to time.Time) (string, error) {
+	all := []string{"timestamp >= " + b.time(from), "timestamp < " + b.time(to)}
+	for _, f := range q.Filters {
+		value, err := b.value(f.Field, f.Value)
+		if err != nil {
+			return "", err
+		}
+		test := b.field(f.Field) + " = " + value
+		if f.Not {
+			test = "NOT ifNull(" + test + ", false)"
+		}
+		all = append(all, test)
+	}
+	for _, c := range q.Where {
+		test, err := b.condition(c)
+		if err != nil {
+			return "", err
+		}
+		all = append(all, test)
+	}
+	return strings.Join(all, " AND "), nil
 }
 
 // searchError turns the limits into an error that tells the user what to do.

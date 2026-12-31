@@ -125,13 +125,13 @@ ssh -L 8445:127.0.0.1:8445 you@siem.example
 3. Choose your own password, with at least 15 characters. A few random words are easy to remember.
 4. Scan the QR code with your authenticator app, and type the code that it shows.
 
-**Check:** you see the page "Alerts", which is still empty.
+**Check:** you see the page "Overview". It says that no agent is enrolled yet.
 
 To use it without the warning, see [Open the web interface to your network](OPERATIONS.md#open-the-web-interface-to-your-network).
 
 ## 5. Add the computers to watch
 
-In the web interface, open the page "Agents" and choose "Add a computer". It leads you through these steps and says when the computer has joined:
+In the web interface, open the page "Agents" and choose "Add an agent". It leads you through these steps and says when the computer has joined:
 
 1. **Download the package** for Linux or Windows. You need it only once, because it fits all computers with that system. It has no secret in it.
 2. **Copy it to the computer** and start it there. On Linux, in the folder with the file:
@@ -178,17 +178,22 @@ sudo siem-admin alert list
 
 ### Work on an alert
 
-1. Open "Alerts". Sort by "highest risk first" if there are many.
-2. Click on an alert. You see why it was raised, and each event behind it.
-3. Click on an address, a user or a host to see everything else it did in the last 30 days.
-4. Click on "Start to investigate", so that others know someone is on it. Write down what you find with "Add note".
-5. Close it with one of three reasons: a real attack, a false alarm, or real but harmless.
+1. The page "Overview" has the alerts to look at first. "Alerts" has all of them. Sort by "Highest risk first" if there are many.
+2. Click on an alert to see what happened next to the list. "Open full page" shows each event behind it.
+3. Under "Look wider", click on an address, a user or a host to see everything else it did in the last 30 days.
+4. Click on "Start investigating", so that others know someone is on it. Write down what you find with "Add note".
+5. Choose a reason next to "Close as", and click on "Close alert":
+   - **Real incident:** it was an attack.
+   - **False positive:** the rule was wrong.
+   - **Benign:** it happened, but it was harmless.
 
 An attack that goes on is added to its open alert. You don't get a new one for each event.
 
 ### Search
 
-On the page "Search", choose a time range and add filters. All times are in UTC. Some useful ones:
+For a quick search, type an address, a host, a user or a part of a line into the field at the top of any page.
+
+On the page "Search", you can combine filters. Type the name of a field, such as `source.ip`, and choose what its value must be. Or click on one of the most frequent values under "Narrow down". All times are in UTC. Some useful filters:
 
 | To find | Filter |
 |---|---|
@@ -206,7 +211,7 @@ sudo siem-admin search --last 24h --field event.action=sudo_command
 ### Stop alerts that you expect
 
 If a rule is right, but one case is normal for you, such as a backup that reads `/etc/shadow` each night, don't turn the rule off. Open it on the page "Rules" and
-use "Add suppression" to describe only that case. A suppression ends by itself, so that somebody checks it again.
+use "Add a suppression" to describe only that case. A suppression ends by itself, so that somebody checks it again.
 
 ### Let others in
 

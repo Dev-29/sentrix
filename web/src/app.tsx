@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ApiError, type Session, get, onSessionChange, post } from './api'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ApiError, type FieldInfo, type Session, type Status, get, onSessionChange } from './api'
 import { AccountPage } from './pages/account'
 import { AgentsPage } from './pages/agents'
 import { AlertPage } from './pages/alert'
@@ -7,11 +7,14 @@ import { AlertsPage } from './pages/alerts'
 import { AuditPage } from './pages/audit'
 import { HealthPage } from './pages/health'
 import { Login, Setup } from './pages/login'
+import { OverviewPage } from './pages/overview'
 import { RulePage, RulesPage } from './pages/rules'
 import { SearchPage } from './pages/search'
 import { UsersPage } from './pages/users'
-import { Link, navigate, useLocation } from './router'
-import { Failure, Page, SessionContext, useMay } from './ui'
+import { Link, replace, useLocation } from './router'
+import { Sidebar, TopBar } from './shell'
+import { setServerTime } from './time'
+import { Failure, Page, SessionContext, SiteContext, useData, useMay } from './ui'
 
 export function App() {
   // undefined: not known yet. null: nobody is logged in.
@@ -36,7 +39,7 @@ export function App() {
     if (session === undefined) load()
   }, [session, load])
 
-  if (session === undefined) return <div className="door">{error ? <Failure error={error} /> : null}</div>
+  if (session === undefined) return <div className="login">{error ? <Failure error={error} /> : null}</div>
   if (session === null) return <Login done={setSession} />
   return (
     <SessionContext value={session}>
@@ -47,60 +50,43 @@ export function App() {
 
 function Site({ logout, changed }: { logout: () => void; changed: () => void }) {
   const location = useLocation()
-  const isAdmin = useMay('admin')
+  const { data: status, reload } = useData<Status>('/api/status', 15_000)
+  const fields = useData<{ fields: FieldInfo[] }>('/api/fields').data?.fields
+  useEffect(() => {
+    if (status) setServerTime(status.now)
+  }, [status])
+  const site = useMemo(() => ({ status, reload, fields: fields ?? [] }), [status, reload, fields])
   return (
-    <>
-      <nav className="bar" aria-label="Main">
-        <span className="brand">Sentrix</span>
-        <NavLink to="/alerts" path={location.pathname} label="Alerts" />
-        <NavLink to="/search" path={location.pathname} label="Search" />
-        <NavLink to="/rules" path={location.pathname} label="Rules" />
-        <NavLink to="/agents" path={location.pathname} label="Agents" />
-        <NavLink to="/health" path={location.pathname} label="Health" />
-        {isAdmin && <NavLink to="/users" path={location.pathname} label="Users" />}
-        {isAdmin && <NavLink to="/audit" path={location.pathname} label="Audit log" />}
-        <span className="spacer" />
-        <span className="quiet">Times in UTC</span>
-        <AccountLink path={location.pathname} />
-        <button type="button" onClick={() => void post('/api/logout').finally(logout)}>
-          Log out
-        </button>
-      </nav>
-      <CurrentPage location={location} changed={changed} />
-    </>
+    <SiteContext value={site}>
+      <div className="app">
+        <Sidebar path={location.pathname} logout={logout} />
+        <div className="stage">
+          <TopBar />
+          <CurrentPage location={location} changed={changed} logout={logout} />
+        </div>
+      </div>
+    </SiteContext>
   )
 }
 
-function AccountLink({ path }: { path: string }) {
-  return <NavLink to="/account" path={path} label="Account" />
-}
-
-function NavLink({ to, path, label }: { to: `/${string}`; path: string; label: string }) {
-  const here = path === to || path.startsWith(`${to}/`)
-  return (
-    <Link to={to} aria-current={here ? 'page' : undefined}>
-      {label}
-    </Link>
-  )
-}
-
-function CurrentPage({ location, changed }: { location: URL; changed: () => void }) {
+function CurrentPage({ location, changed, logout }: { location: URL; changed: () => void; logout: () => void }) {
   const [, name = '', id = '', rest] = location.pathname.split('/')
   const isAdmin = useMay('admin')
   useEffect(() => {
-    if (name === '') navigate('/alerts')
+    if (name === '') replace('/overview')
   }, [name])
   if (rest === undefined) {
     if (name === '') return null
     if (name === 'alerts' && /^\d+$/.test(id)) return <AlertPage key={id} id={id} />
     if (name === 'rules' && id) return <RulePage key={id} id={id} />
     if (!id) {
+      if (name === 'overview') return <OverviewPage location={location} />
       if (name === 'alerts') return <AlertsPage location={location} />
       if (name === 'search') return <SearchPage key={location.search} location={location} />
       if (name === 'rules') return <RulesPage />
       if (name === 'agents') return <AgentsPage />
       if (name === 'health') return <HealthPage />
-      if (name === 'account') return <AccountPage changed={changed} />
+      if (name === 'account') return <AccountPage changed={changed} logout={logout} />
       if (name === 'users' && isAdmin) return <UsersPage />
       if (name === 'audit' && isAdmin) return <AuditPage location={location} />
     }
@@ -108,7 +94,7 @@ function CurrentPage({ location, changed }: { location: URL; changed: () => void
   return (
     <Page title="Not found">
       <p>
-        There is no such page, or your role doesn't include it. <Link to="/alerts">Go to the alerts</Link>
+        There is no such page, or your role doesn't include it. <Link to="/overview">Go to the overview</Link>
       </p>
     </Page>
   )

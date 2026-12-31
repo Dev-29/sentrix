@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json/v2"
 	"errors"
@@ -108,6 +109,7 @@ type searchRequest struct {
 	To      time.Time      `json:"to"`
 	Filters []searchFilter `json:"filters"`
 	After   string         `json:"after"`
+	Summary bool           `json:"summary"` // also count all events
 }
 
 // The other comparisons read every event in the range, so this one is separate.
@@ -198,6 +200,12 @@ func (a *api) search(r *request) (any, error) {
 	if err := r.record("", text); err != nil {
 		return nil, err
 	}
+	counting := make(chan summaryAnswer, 1)
+	if in.Summary {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel() // if the search fails
+		go func() { counting <- a.summary(ctx, q) }()
+	}
 	page, err := a.Events.Search(r.Context(), q)
 	if err != nil {
 		return nil, eventsError(err)
@@ -206,12 +214,58 @@ func (a *api) search(r *request) (any, error) {
 		Events []eventAnswer `json:"events"`
 		Next   string        `json:"next,omitempty"`
 		// SearchedTo is set if the time ran out. Nobody has looked at older events.
-		SearchedTo time.Time `json:"searched_to,omitzero"`
+		SearchedTo time.Time      `json:"searched_to,omitzero"`
+		Summary    *summaryAnswer `json:"summary,omitempty"`
 	}{Events: each(page.Events, func(e schema.Event) eventAnswer { return describeEvent(e, true) }), Next: formatCursor(page.Next)}
 	if page.Unfinished {
 		answer.SearchedTo = page.Next.Time
 	}
+	if in.Summary {
+		summary := <-counting
+		answer.Summary = &summary
+	}
 	return answer, nil
+}
+
+type summaryAnswer struct {
+	// Error is set if there is nothing else, because it would have taken too long.
+	Error string `json:"error,omitempty"`
+	Total uint64 `json:"total"`
+	stepsAnswer
+	Counts []uint64   `json:"counts"`
+	Fields []topField `json:"fields"`
+}
+
+// topField has the most frequent values of a field.
+type topField struct {
+	Name   string     `json:"name"`
+	Values []topValue `json:"values"`
+}
+
+type topValue struct {
+	Value  string `json:"value"`
+	Events uint64 `json:"events"`
+}
+
+// summary counts what a search finds. The search is still useful without it.
+func (a *api) summary(ctx context.Context, q clickhouse.Query) summaryAnswer {
+	s, err := a.Events.Summarise(ctx, q, time.Now())
+	if err != nil {
+		if !errors.Is(err, clickhouse.ErrTooMany) && !errors.Is(err, clickhouse.ErrBusy) {
+			if ctx.Err() == nil {
+				a.Log.Warn("can't count the events of a search", "error", err)
+			}
+			return summaryAnswer{Error: "the events can't be counted"}
+		}
+		return summaryAnswer{Error: err.Error()}
+	}
+	return summaryAnswer{Total: s.Total, stepsAnswer: describeSteps(s.Steps), Counts: s.Count, Fields: each(s.Top, func(t clickhouse.Top) topField {
+		field := topField{t.Field, make([]topValue, len(t.Values))}
+		for i, value := range t.Values {
+			field.Values[i] = topValue{value, t.Counts[i]}
+		}
+		return field
+	})}
 }
 
 // eventsError keeps the errors that tell the user what to do. The others mean that

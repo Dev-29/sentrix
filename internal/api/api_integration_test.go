@@ -254,6 +254,10 @@ var lowestRole = map[string]string{
 	"POST /api/account/password":        "newcomer",
 	"POST /api/account/codes":           "newcomer",
 	"POST /api/account/codes/confirm":   "newcomer",
+	"GET /api/account/activity":         "viewer",
+	"GET /api/status":                   "viewer",
+	"GET /api/overview":                 "viewer",
+	"GET /api/activity":                 "viewer",
 	"GET /api/alerts":                   "viewer",
 	"GET /api/alerts/{id}":              "viewer",
 	"GET /api/alerts/{id}/events":       "viewer",
@@ -1172,6 +1176,208 @@ func TestExportStopsAtItsLimit(t *testing.T) {
 	if n := strings.Count(a.body, "\n") - 1; n != maxExport || a.header.Get("Export-Complete") != "false" {
 		t.Errorf("%d events, complete: %s", n, a.header.Get("Export-Complete"))
 	}
+}
+
+func TestSearchSummary(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.user("viewer", postgres.RoleViewer)
+	viewer := s.session("viewer")
+	now := time.Now().UTC().Truncate(time.Second)
+	events := make([]schema.Event, 150)
+	for i := range events {
+		events[i] = testEvent(fmt.Sprintf("%03d", i), now.Add(-time.Duration(i)*time.Minute), from("203.0.113.7"))
+	}
+	events[0].UserName = "a\xff<b>"
+	s.must(s.events.Insert(t.Context(), events))
+	type result struct {
+		Events  []eventAnswer  `json:"events"`
+		Summary *summaryAnswer `json:"summary"`
+	}
+	in := searchRequest{From: now.Add(-24 * time.Hour), To: now.Add(24 * time.Hour), Summary: true}
+	var got result
+	viewer.want(200, "POST", "/api/search", in).read(t, &got)
+	if len(got.Events) != 100 || got.Summary == nil || got.Summary.Error != "" || got.Summary.Total != 150 || got.Summary.Step != 3600 || len(got.Summary.Counts) != 25 {
+		t.Fatalf("%d events, summary %+v", len(got.Events), got.Summary)
+	}
+	top := map[string][]topValue{}
+	for _, f := range got.Summary.Fields {
+		top[f.Name] = f.Values
+	}
+	if !slices.Equal(top["source.ip"], []topValue{{"203.0.113.7", 150}}) || !slices.Equal(top["user.name"], []topValue{{"a\ufffd<b>", 1}}) || len(top["process.executable"]) != 0 {
+		t.Errorf("fields: %+v", top)
+	}
+	if n := len(s.audit(100)); n != 1 {
+		t.Errorf("one search has %d entries in the audit log", n)
+	}
+	got, in.Summary = result{}, false
+	if viewer.want(200, "POST", "/api/search", in).read(t, &got); got.Summary != nil {
+		t.Errorf("a summary that nobody asked for: %+v", got.Summary)
+	}
+
+	// Too many events to count: the newest are still there.
+	db := clickhouse.OpenDB(s.cfg.ClickHouse)
+	defer db.Close()
+	for _, query := range []string{
+		`INSERT INTO events (event_id, timestamp, host_name) SELECT toString(number), now64(3) - INTERVAL 12 HOUR, 'h' FROM numbers(200000)`,
+		`ALTER USER ` + s.cfg.ClickHouse.APIUser + ` SETTINGS readonly = 1, max_rows_to_read = 50000`,
+	} {
+		_, err := db.ExecContext(t.Context(), query)
+		s.must(err)
+	}
+	limited, err := clickhouse.OpenReader(s.cfg.ClickHouse) // open connections keep the old limit
+	s.must(err)
+	defer limited.Close()
+	s.o.Events = limited
+	s.server.Config.Handler = New(s.o)
+	got, in.Summary = result{}, true
+	if viewer.want(200, "POST", "/api/search", in).read(t, &got); len(got.Events) != 100 || got.Summary == nil || got.Summary.Error != "there are too many events to count them all" {
+		t.Errorf("%d events, summary %+v", len(got.Events), got.Summary)
+	}
+}
+
+func TestOverviewPage(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.user("viewer", postgres.RoleViewer)
+	s.user("admin", postgres.RoleAdmin)
+	viewer := s.session("viewer")
+	_, err := s.o.Alerts.ImportRules(t.Context(), []postgres.Rule{{ID: testRule, Format: "native", Title: "Test", Level: "high", Source: `
+id: ` + testRule + `
+title: Test
+description: What it finds.
+level: high
+tags: [attack.credential_access, attack.t1110.001]
+type: threshold
+group_by: [source.ip]
+window: 1h
+where: {event.action: ssh_login}
+min_count: 1
+`}})
+	s.must(err)
+	now := time.Now().UTC()
+	s.must(s.events.Insert(t.Context(), []schema.Event{testEvent("1", now, nil), testEvent("2", now, nil), testEvent("3", now.Add(-3*24*time.Hour), nil)}))
+	a := s.alert(testEvent("1", now, nil))
+
+	var status struct {
+		Open      int       `json:"open"`
+		New       int       `json:"new"`
+		Stopped   int       `json:"stopped_agents"`
+		LastRunAt time.Time `json:"last_run_at"`
+		Now       time.Time `json:"now"`
+	}
+	viewer.want(200, "GET", "/api/status", nil).read(t, &status)
+	if status.Open != 1 || status.New != 1 || status.Stopped != 0 || time.Since(status.LastRunAt) > time.Minute || time.Since(status.Now) > time.Minute {
+		t.Errorf("status: %+v", status)
+	}
+
+	for name, c := range map[string]struct {
+		steps  int
+		events uint64
+	}{"1h": {60, 2}, "24h": {24, 2}, "7d": {28, 3}, "30d": {30, 3}} {
+		var activity struct {
+			stepsAnswer
+			Sources []struct {
+				HostName string   `json:"host_name"`
+				Events   []uint64 `json:"events"`
+			} `json:"sources"`
+		}
+		viewer.want(200, "GET", "/api/activity?range="+name, nil).read(t, &activity)
+		if len(activity.Sources) != 1 || activity.Sources[0].HostName != "web-1" || len(activity.Sources[0].Events) != c.steps {
+			t.Fatalf("%s: %+v", name, activity)
+		}
+		var n uint64
+		for _, x := range activity.Sources[0].Events {
+			n += x
+		}
+		end := activity.From.Add(time.Duration(activity.Step) * time.Second * time.Duration(c.steps))
+		if n != c.events || end.Before(now) || end.Sub(now) > 24*time.Hour {
+			t.Errorf("%s: %d events until %v, want %d", name, n, end, c.events)
+		}
+		var overview struct {
+			stepsAnswer
+			Open []struct {
+				RuleID string `json:"rule_id"`
+				Alerts int    `json:"alerts"`
+			} `json:"open"`
+			Hosts  []struct{} `json:"hosts"`
+			Raised []struct {
+				ID   int64 `json:"id"`
+				Open bool  `json:"open"`
+			} `json:"raised"`
+		}
+		viewer.want(200, "GET", "/api/overview?range="+name, nil).read(t, &overview)
+		if overview.stepsAnswer != activity.stepsAnswer || len(overview.Open) != 1 || overview.Open[0].RuleID != testRule || overview.Open[0].Alerts != 1 ||
+			overview.Hosts == nil || len(overview.Raised) != 1 || overview.Raised[0].ID != a.ID || !overview.Raised[0].Open {
+			t.Errorf("%s: %+v", name, overview)
+		}
+	}
+	for _, path := range []string{"/api/overview", "/api/activity?range=1y"} {
+		viewer.want(400, "GET", path, nil)
+	}
+	// The alerts are those of the last 24 hours, although the first bar starts at a full hour.
+	for age, want := range map[time.Duration]int{24*time.Hour - time.Minute: 1, 24*time.Hour + time.Minute: 0} {
+		_, err := s.db.ExecContext(t.Context(), "UPDATE alerts SET created_at = $1", time.Now().Add(-age))
+		s.must(err)
+		var overview struct {
+			Raised []struct{} `json:"raised"`
+		}
+		if viewer.want(200, "GET", "/api/overview?range=24h", nil).read(t, &overview); len(overview.Raised) != want {
+			t.Errorf("%d alerts raised %v ago, want %d", len(overview.Raised), age, want)
+		}
+	}
+	_, err = s.db.ExecContext(t.Context(), "UPDATE alerts SET created_at = $1", now)
+	s.must(err)
+
+	var rules struct {
+		Rules []struct {
+			ruleAnswer
+			Days []int `json:"days"`
+		} `json:"rules"`
+	}
+	viewer.want(200, "GET", "/api/rules", nil).read(t, &rules)
+	for _, r := range rules.Rules {
+		switch {
+		case len(r.Days) != ruleDays || r.Tags == nil:
+			t.Errorf("rule: %+v", r)
+		case r.ID == testRule && (r.Days[ruleDays-1] != 1 || r.About != "What it finds." || !slices.Equal(r.Tags, []string{"attack.credential_access", "attack.t1110.001"})):
+			t.Errorf("rule: %+v", r)
+		}
+	}
+
+	// Everyone sees what they did themselves, and nobody else's.
+	viewer.want(200, "POST", "/api/search", searchRequest{From: now.Add(-time.Hour), To: now})
+	s.session("admin").want(200, "POST", "/api/agents/tokens", map[string]int{"minutes": 15})
+	var own struct {
+		Entries []auditAnswer `json:"entries"`
+	}
+	viewer.want(200, "GET", "/api/account/activity", nil).read(t, &own)
+	if len(own.Entries) != 1 || own.Entries[0].Action != "search" || own.Entries[0].Actor != "viewer" {
+		t.Errorf("own entries: %+v", own.Entries)
+	}
+	var audit struct {
+		Entries []auditAnswer `json:"entries"`
+		Today   *struct {
+			People int   `json:"people"`
+			Hours  []int `json:"hours"`
+		} `json:"today"`
+	}
+	s.session("admin").want(200, "GET", "/api/audit", nil).read(t, &audit)
+	if len(audit.Entries) != 2 || audit.Today == nil || audit.Today.People != 2 || len(audit.Today.Hours) != 24 {
+		t.Errorf("audit log: %+v", audit)
+	}
+	audit.Today = nil
+	if s.session("admin").want(200, "GET", "/api/audit?before=2", nil).read(t, &audit); len(audit.Entries) != 1 || audit.Today != nil {
+		t.Errorf("second page of the audit log: %+v", audit)
+	}
+
+	// The alerts are there while the events aren't.
+	db := clickhouse.OpenDB(s.cfg.ClickHouse)
+	defer db.Close()
+	_, err = db.ExecContext(t.Context(), "DROP TABLE source_activity")
+	s.must(err)
+	viewer.want(503, "GET", "/api/activity?range=24h", nil)
+	viewer.want(200, "GET", "/api/overview?range=24h", nil)
 }
 
 func TestHealthPage(t *testing.T) {

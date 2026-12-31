@@ -31,7 +31,7 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Trust `X-Forwarded-For` from configured proxies, so that the audit log and the login limits see the real address.
 - Limit how long the audit log is kept, and send a copy to another system.
 - Encrypt the TOTP secrets with a key outside the database, or support passkeys instead.
-- Save searches, and add charts to the search page.
+- Save searches.
 - Test the web interface with Firefox and WebKit.
 - Trust the host names in messages from configured syslog relays.
 - Ask syslog senders for a client certificate, as RFC 5425 describes.

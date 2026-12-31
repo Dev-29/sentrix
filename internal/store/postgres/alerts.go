@@ -45,6 +45,7 @@ type Alert struct {
 	Group                     []GroupValue
 	Detail                    string // what a health check saw
 	FirstEventAt, LastEventAt time.Time
+	CreatedAt                 time.Time  // set by the database
 	AssetCriticality          string     // the highest of all events
 	ThreatMatch               bool       // of any event
 	SuppressionID             int64      // 0 if nothing held the alert back
@@ -275,7 +276,7 @@ var ErrNoAlert = errors.New("no alert has this ID")
 
 const selectAlerts = `
 	SELECT alert_id, rule_id, title, level, status, coalesce(close_reason, ''), risk_score, group_fields, detail, first_event_at, last_event_at,
-		asset_criticality, threat_match, coalesce(suppression_id, 0), evidence_truncated,
+		asset_criticality, threat_match, coalesce(suppression_id, 0), evidence_truncated, created_at,
 		(SELECT count(*) FROM alert_evidence e WHERE e.alert_id = alerts.alert_id)
 	FROM alerts `
 
@@ -289,8 +290,9 @@ type AlertQuery struct {
 	Statuses []Status
 	Level    string
 	RuleID   string
-	ByRisk   bool  // highest risk score first, instead of newest first
-	After    Alert // continue after this one: only ID and RiskScore count
+	Host     string // that all events of the alert have in common
+	ByRisk   bool   // highest risk score first, instead of newest first
+	After    Alert  // continue after this one: only ID and RiskScore count
 	Limit    int
 }
 
@@ -301,8 +303,9 @@ func (d *Detections) FindAlerts(ctx context.Context, q AlertQuery) ([]Alert, err
 		order, after = `risk_score DESC, alert_id DESC`, `(risk_score, alert_id) < ($5, $4)`
 	}
 	return readAll(ctx, d.db, selectAlerts+`
-		WHERE status = ANY($1) AND ($2 = '' OR level = $2) AND ($3 = '' OR rule_id::text = $3) AND ($4 = 0 OR `+after+`)
-		ORDER BY `+order+` LIMIT $6`, scanAlert, q.Statuses, q.Level, q.RuleID, q.After.ID, q.After.RiskScore, q.Limit)
+		WHERE status = ANY($1) AND ($2 = '' OR level = $2) AND ($3 = '' OR rule_id::text = $3)
+			AND ($7 = '' OR group_fields->>'host.name' = $7) AND ($4 = 0 OR `+after+`)
+		ORDER BY `+order+` LIMIT $6`, scanAlert, q.Statuses, q.Level, q.RuleID, q.After.ID, q.After.RiskScore, q.Limit, displayText(q.Host))
 }
 
 // Alert returns one alert, or ErrNoAlert.
@@ -331,7 +334,7 @@ func (d *Detections) Evidence(ctx context.Context, alertID int64) ([]Evidence, e
 func scanAlert(rows *sql.Rows, a *Alert) error {
 	var fields []byte
 	if err := rows.Scan(&a.ID, &a.RuleID, &a.Title, &a.Level, &a.Status, &a.CloseReason, &a.RiskScore, &fields, &a.Detail,
-		&a.FirstEventAt, &a.LastEventAt, &a.AssetCriticality, &a.ThreatMatch, &a.SuppressionID, &a.EvidenceTruncated, &a.Events); err != nil {
+		&a.FirstEventAt, &a.LastEventAt, &a.AssetCriticality, &a.ThreatMatch, &a.SuppressionID, &a.EvidenceTruncated, &a.CreatedAt, &a.Events); err != nil {
 		return err
 	}
 	var group map[string]string

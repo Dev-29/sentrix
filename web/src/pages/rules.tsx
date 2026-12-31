@@ -1,64 +1,191 @@
+import { Plus, ShieldCheck } from 'lucide-react'
 import { useState } from 'react'
-import { type Rule, type RuleDetail, post } from '../api'
+import { type Rule, type RuleDetail, type RuleInList, post } from '../api'
+import { stages, stagesOf, techniquesOf } from '../attack'
+import { Spark } from '../charts'
+import { Coverage, covered } from '../coverage'
 import { Link, navigate } from '../router'
-import { Confirm, Failure, Field, Level, Loading, Page, RuleLink, State, Text, Time, formatTime, onSubmit, useAction, useData, useMay } from '../ui'
+import { fullTime } from '../time'
+import {
+  Age,
+  Confirm,
+  Failure,
+  Field,
+  Icon,
+  LevelPill,
+  Loading,
+  Page,
+  Panel,
+  Pill,
+  RuleLink,
+  Severity,
+  Text,
+  capital,
+  levelClass,
+  levels,
+  many,
+  onSubmit,
+  useAction,
+  useData,
+  useMay,
+  useSite,
+  useTitle,
+} from '../ui'
 
 export function RulesPage() {
-  const { data, error } = useData<{ rules: Rule[] }>('/api/rules', 30_000)
+  const { data, error, reload } = useData<{ rules: RuleInList[] }>('/api/rules', 30_000)
   const isAdmin = useMay('admin')
+  const [adding, setAdding] = useState(false)
+  const rules = data?.rules.toSorted((a, b) => levels.indexOf(levelClass(a.level)) - levels.indexOf(levelClass(b.level)))
+  const own = rules?.filter((r) => r.format !== 'health') ?? []
+  const health = rules?.filter((r) => r.format === 'health') ?? []
   return (
-    <Page title="Rules">
-      {data ? (
-        <div className="scroll">
-          <Failure error={error} />
-          <table>
-            <thead>
-              <tr>
-                <th>Level</th>
-                <th>Rule</th>
-                <th>Kind</th>
-                <th>State</th>
-                <th>Last run</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rules.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Level level={r.level} />
-                  </td>
-                  <td className="wide">
-                    <RuleLink id={r.id} title={r.title} />
-                    {r.last_error && (
-                      <div className="failure">
-                        <Text>{r.last_error}</Text>
-                      </div>
-                    )}
-                  </td>
-                  <td>{r.format === 'health' ? 'built in' : r.format}</td>
-                  <td>
-                    <RuleState rule={r} />
-                  </td>
-                  <td className="time">{r.format === 'health' ? '' : <Time at={r.last_run_at} short />}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <Page
+      title="Rules"
+      statement={rules && <Statement rules={rules} />}
+      actions={
+        isAdmin && (
+          <button type="button" className="button primary" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <Icon of={Plus} />
+            Add a rule
+          </button>
+        )
+      }
+    >
+      <Failure error={data && error} />
+      {rules ? (
+        <div className="grid">
+          {adding && (
+            <Panel className="s12" title="Add a rule">
+              <SaveRule />
+            </Panel>
+          )}
+          <Panel className="s12" title="Coverage by attack stage" side={<div className="key"><span>Has a rule</span></div>}>
+            <Coverage rules={rules} />
+          </Panel>
+          <Panel className="s8 flush" title="What happens on your hosts" side={<Pill>{own.length}</Pill>}>
+            <RuleTable rules={own} what="Rule" changed={reload} />
+          </Panel>
+          <div className="s4">
+            <Panel className="flush" title="Whether Sentrix is working" side={<Pill>{health.length}</Pill>}>
+              <RuleTable rules={health} what="Check" changed={reload} />
+            </Panel>
+          </div>
         </div>
       ) : (
         <Loading error={error} />
       )}
-      {isAdmin && <SaveRule />}
     </Page>
   )
 }
 
-export function RuleState({ rule }: { rule: Rule }) {
-  if (!rule.enabled) return <State state="off" />
-  return rule.last_error ? <State state="failing" tone="bad" /> : <State state="on" tone="good" />
+function Statement({ rules }: { rules: Rule[] }) {
+  const on = rules.filter((r) => r.enabled).length
+  const n = covered(rules)
+  return (
+    <>
+      {on === rules.length ? `All ${on} are on.` : `${on} of ${rules.length} are on.`} {n} of the {Object.keys(stages).length} attack stages {n === 1 ? 'has' : 'have'} a rule.
+    </>
+  )
 }
 
-function SaveRule({ start = '', label = 'Add a rule', saved }: { start?: string; label?: string; saved?: () => void }) {
+function RuleTable({ rules, what, changed }: { rules: RuleInList[]; what: 'Rule' | 'Check'; changed: () => void }) {
+  if (rules.length === 0) return <p className="empty">There is none yet.</p>
+  const isFull = what === 'Rule'
+  return (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Level</th>
+            <th scope="col">{what}</th>
+            {isFull && (
+              <>
+                <th scope="col">Stage</th>
+                <th scope="col">Kind</th>
+                <th scope="col">Alerts, 7 days</th>
+              </>
+            )}
+            <th scope="col">On</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rules.map((r) => (
+            <tr key={r.id}>
+              <td data-label="Level">
+                <Severity level={r.level} />
+              </td>
+              <td data-label={what}>
+                <RuleLink id={r.id} title={r.title} />
+                {r.enabled && r.last_error && (
+                  <p className="failure">
+                    <Text>{r.last_error}</Text>
+                  </p>
+                )}
+              </td>
+              {isFull && (
+                <>
+                  <td data-label="Stage">
+                    <span className="stages">
+                      {stagesOf(r.tags).map((s) => (
+                        <Pill key={s}>{stages[s]}</Pill>
+                      ))}
+                    </span>
+                  </td>
+                  <td data-label="Kind">{capital(r.format)}</td>
+                  <td data-label="Alerts, 7 days">
+                    <Spark days={r.days} />
+                  </td>
+                </>
+              )}
+              <td data-label="On">
+                <Switch rule={r} changed={changed} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+// Switch turns a rule on or off, or only shows it to those who may not.
+function Switch({ rule, changed }: { rule: Rule; changed: () => void }) {
+  const isAdmin = useMay('admin')
+  const { reload } = useSite()
+  const { busy, error, run } = useAction()
+  const name = rule.enabled ? 'On' : 'Off'
+  if (!isAdmin) {
+    return (
+      <span className={rule.enabled ? 'switch' : 'switch off'} title={name}>
+        <span className="sr">{name}</span>
+      </span>
+    )
+  }
+  return (
+    <>
+      <button
+        type="button"
+        role="switch"
+        className={rule.enabled ? 'switch' : 'switch off'}
+        aria-checked={rule.enabled}
+        aria-label={rule.title}
+        title={rule.enabled ? 'On. Click to turn it off.' : 'Off. Click to turn it on.'}
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            await post(`/api/rules/${rule.id}/${rule.enabled ? 'disable' : 'enable'}`)
+            changed()
+            reload()
+          })
+        }
+      />
+      <Failure error={error} />
+    </>
+  )
+}
+
+function SaveRule({ start = '', saved }: { start?: string; saved?: () => void }) {
   const [source, setSource] = useState(start)
   const { busy, error, run } = useAction()
   const submit = onSubmit(() => {
@@ -69,32 +196,24 @@ function SaveRule({ start = '', label = 'Add a rule', saved }: { start?: string;
     })
   })
   return (
-    <details className="card">
-      <summary>{label}</summary>
-      <form onSubmit={submit}>
-        <Field label="Rule in YAML" hint="A native rule or a Sigma rule. A rule with the same id is replaced and keeps its state.">
-          <textarea className="mono" rows={18} value={source} onChange={(e) => setSource(e.target.value)} spellCheck={false} required />
-        </Field>
-        <Failure error={error} />
-        <button type="submit" className="primary" disabled={busy}>
-          Save rule
-        </button>
-      </form>
-    </details>
+    <form className="stackform" onSubmit={submit}>
+      <Field label="Rule in YAML" hint="A native rule or a Sigma rule. A rule with the same id is replaced and keeps its state.">
+        <textarea className="mono" rows={18} value={source} onChange={(e) => setSource(e.target.value)} spellCheck={false} required />
+      </Field>
+      <Failure error={error} />
+      <button type="submit" className="button primary" disabled={busy}>
+        Save rule
+      </button>
+    </form>
   )
 }
 
 export function RulePage({ id }: { id: string }) {
   const { data: rule, error, reload } = useData<RuleDetail>(`/api/rules/${encodeURIComponent(id)}`, 30_000)
   const isAdmin = useMay('admin')
-  const mayChange = useMay('analyst')
   const { busy, error: failed, run } = useAction()
-  const send = (path: string, body?: unknown) => {
-    void run(async () => {
-      await post(path, body)
-      reload()
-    })
-  }
+  const [changing, setChanging] = useState(false)
+  useTitle(rule?.title ?? 'Rule')
   if (!rule) {
     return (
       <Page title="Rule">
@@ -103,88 +222,206 @@ export function RulePage({ id }: { id: string }) {
     )
   }
   const isBuiltIn = rule.format === 'health'
+  const techniques = techniquesOf(rule.tags)
   return (
-    <Page
-      title={rule.title}
-      actions={
-        <span className="facts">
-          <Level level={rule.level} /> <RuleState rule={rule} />
-        </span>
-      }
-    >
-      <Failure error={error ?? failed} />
-      <p>
-        <Link to={`/alerts?rule=${encodeURIComponent(rule.id)}`}>Open alerts of this rule</Link>
-        {!isBuiltIn && (
-          <span className="quiet">
-            {' '}
-            · last run <Time at={rule.last_run_at} short />
-          </span>
-        )}
-      </p>
-      {rule.last_error && (
-        <p className="failure">
-          The last run failed: <Text>{rule.last_error}</Text>
-        </p>
-      )}
-      {isAdmin && (
-        <p>
-          <button type="button" disabled={busy} onClick={() => send(`/api/rules/${rule.id}/${rule.enabled ? 'disable' : 'enable'}`)}>
+    <main>
+      <header className="page">
+        <div>
+          <Link className="back" to="/rules">
+            Rules
+          </Link>
+          <h1>
+            <Text>{rule.title}</Text>
+          </h1>
+          <p className="chips">
+            <LevelPill level={rule.level} />
+            <Pill tone={rule.enabled ? 'ok' : ''}>{rule.enabled ? 'On' : 'Off'}</Pill>
+            {stagesOf(rule.tags).map((s) => (
+              <Pill key={s} icon={ShieldCheck}>
+                {stages[s]}
+              </Pill>
+            ))}
+          </p>
+        </div>
+        {isAdmin && (
+          <button
+            type="button"
+            className="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await post(`/api/rules/${rule.id}/${rule.enabled ? 'disable' : 'enable'}`)
+                reload()
+              })
+            }
+          >
             {rule.enabled ? 'Turn off' : 'Turn on'}
           </button>
-        </p>
-      )}
-      {isBuiltIn ? (
-        <p>This check of the SIEM itself is built in. It can be turned off, but not changed.</p>
-      ) : (
-        <>
-          <section>
-            <h2>Suppressions</h2>
-            <p className="quiet">A suppression holds back an alert if all of its events fit the condition.</p>
-            {rule.suppressions.length > 0 && (
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Condition</th>
-                      <th>Reason</th>
-                      <th>Owner</th>
-                      <th>Ends</th>
-                      <th className="number">Held back</th>
-                      <th aria-label="Actions" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rule.suppressions.map((s) => (
-                      <tr key={s.id} className={s.active ? undefined : 'quiet'}>
-                        <td className="wide mono">
-                          <Text>{s.condition}</Text>
-                        </td>
-                        <td>
-                          <Text>{s.reason}</Text>
-                        </td>
-                        <td>
-                          <Text>{s.owner}</Text>
-                        </td>
-                        <td className="time">{s.active ? <Time at={s.expires_at} short /> : `ended ${formatTime(s.expires_at)}`}</td>
-                        <td className="number">{s.alerts}</td>
-                        <td>{s.active && mayChange && <Confirm label="End" question="End it now?" busy={busy} action={() => send(`/api/suppressions/${s.id}/end`)} />}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        )}
+      </header>
+      <Failure error={error ?? failed} />
+      <div className="grid">
+        <div className="s8 stack">
+          <Panel title="What it finds">
+            {rule.description && (
+              <p className="note">
+                <Text>{rule.description}</Text>
+              </p>
+            )}
+            {isBuiltIn && <p className="note">This check of Sentrix itself is built in. It can be turned off, but not changed.</p>}
+            {!isBuiltIn && !rule.description && <p className="note">The rule has no description.</p>}
+            {rule.last_error && (
+              <p className="failure">
+                The last run failed: <Text>{rule.last_error}</Text>
+              </p>
+            )}
+          </Panel>
+          {!isBuiltIn && <Suppressions rule={rule} changed={reload} />}
+        </div>
+        <Panel className="s4" title="Details">
+          <dl className="kv">
+            <div>
+              <dt>Kind</dt>
+              <dd>{isBuiltIn ? 'Built in' : capital(rule.format)}</dd>
+            </div>
+            {!isBuiltIn && (
+              <div>
+                <dt>Last run</dt>
+                <dd>
+                  <Age at={rule.last_run_at} />
+                </dd>
               </div>
             )}
-            {mayChange && <AddSuppression rule={rule} changed={reload} />}
-          </section>
-          <section>
-            <h2>Source</h2>
-            <pre className="raw">{rule.source}</pre>
-            {isAdmin && <SaveRule key={rule.source} start={rule.source} label="Change this rule" saved={reload} />}
-          </section>
-        </>
+            {techniques.length > 0 && (
+              <div>
+                <dt>Technique</dt>
+                <dd>
+                  {techniques.map((t) => (
+                    <div key={t}>{t}</div>
+                  ))}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Alerts</dt>
+              <dd>
+                <Link to={`/alerts?rule=${encodeURIComponent(rule.id)}`}>Open alerts of this rule</Link>
+              </dd>
+            </div>
+          </dl>
+        </Panel>
+        {!isBuiltIn && (
+          <Panel
+            className="s12"
+            title="Source"
+            side={
+              isAdmin && (
+                <button type="button" className="button" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+                  {changing ? 'Cancel' : 'Change this rule'}
+                </button>
+              )
+            }
+          >
+            {changing ? (
+              <SaveRule
+                key={rule.source}
+                start={rule.source}
+                saved={() => {
+                  setChanging(false)
+                  reload()
+                }}
+              />
+            ) : (
+              <pre className="well source">{rule.source}</pre>
+            )}
+          </Panel>
+        )}
+      </div>
+    </main>
+  )
+}
+
+function Suppressions({ rule, changed }: { rule: RuleDetail; changed: () => void }) {
+  const mayChange = useMay('analyst')
+  const [adding, setAdding] = useState(false)
+  const { busy, error, run } = useAction()
+  return (
+    <Panel
+      title="Suppressions"
+      side={
+        mayChange && (
+          <button type="button" className="button" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            {adding ? 'Cancel' : 'Add a suppression'}
+          </button>
+        )
+      }
+    >
+      <p className="note">A suppression holds back an alert if all of its events fit the condition.</p>
+      <Failure error={error} />
+      {adding && (
+        <AddSuppression
+          rule={rule}
+          changed={() => {
+            setAdding(false)
+            changed()
+          }}
+        />
       )}
-    </Page>
+      {rule.suppressions.length > 0 && (
+        <div className="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Condition</th>
+                <th scope="col">Reason</th>
+                <th scope="col">Owner</th>
+                <th scope="col">Ends</th>
+                <th scope="col" className="num">
+                  Held back
+                </th>
+                {mayChange && <th aria-label="Actions" />}
+              </tr>
+            </thead>
+            <tbody>
+              {rule.suppressions.map((s) => (
+                <tr key={s.id} className={s.active ? undefined : 'over'}>
+                  <td data-label="Condition" className="mono">
+                    <Text>{s.condition}</Text>
+                  </td>
+                  <td data-label="Reason">
+                    <Text>{s.reason}</Text>
+                  </td>
+                  <td data-label="Owner">
+                    <Text>{s.owner}</Text>
+                  </td>
+                  <td data-label="Ends">{s.active ? <Age at={s.expires_at} /> : `ended ${fullTime(s.expires_at)}`}</td>
+                  <td data-label="Held back" className="num">
+                    {many(s.alerts, 'alert')}
+                  </td>
+                  {mayChange && (
+                    <td className="num">
+                      {s.active && (
+                        <Confirm
+                          label="End"
+                          question="End it now?"
+                          busy={busy}
+                          action={() =>
+                            void run(async () => {
+                              await post(`/api/suppressions/${s.id}/end`)
+                              changed()
+                            })
+                          }
+                        />
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -196,29 +433,24 @@ function AddSuppression({ rule, changed }: { rule: RuleDetail; changed: () => vo
   const submit = onSubmit(() => {
     void run(async () => {
       await post('/api/suppressions', { rule_id: rule.id, condition, reason, days: Number(days) })
-      setCondition('')
-      setReason('')
       changed()
     })
   })
   return (
-    <details className="card">
-      <summary>Add a suppression</summary>
-      <form onSubmit={submit}>
-        <Field label="Condition" hint="As in a rule, such as source.ip: 10.0.0.5">
-          <textarea className="mono" rows={2} value={condition} onChange={(e) => setCondition(e.target.value)} spellCheck={false} required />
-        </Field>
-        <Field label="Reason">
-          <input value={reason} onChange={(e) => setReason(e.target.value)} required />
-        </Field>
-        <Field label="Days">
-          <input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} required />
-        </Field>
-        <Failure error={error} />
-        <button type="submit" className="primary" disabled={busy}>
-          Add suppression
-        </button>
-      </form>
-    </details>
+    <form className="stackform well" onSubmit={submit}>
+      <Field label="Condition" hint="As in a rule, such as source.ip: 10.0.0.5">
+        <textarea className="mono" rows={2} value={condition} onChange={(e) => setCondition(e.target.value)} spellCheck={false} required />
+      </Field>
+      <Field label="Reason">
+        <input value={reason} onChange={(e) => setReason(e.target.value)} required />
+      </Field>
+      <Field label="Days">
+        <input type="number" min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} required />
+      </Field>
+      <Failure error={error} />
+      <button type="submit" className="button primary" disabled={busy}>
+        Add suppression
+      </button>
+    </form>
   )
 }

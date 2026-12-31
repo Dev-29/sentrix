@@ -35,7 +35,7 @@ func (e *Events) SilentSources(ctx context.Context, now time.Time) ([]SilentSour
 		HAVING buckets[-1] - buckets[1] >= 86400
 			AND dateDiff('second', last, `+b.time(now)+`) > greatest(3600, 2 * arrayMax(arrayDifference(buckets)))
 		ORDER BY last DESC LIMIT `+b.bind("UInt32", fmt.Sprint(maxSources)))
-	return readSources(rows, err, func(rows driver.Rows, s *SilentSource) error {
+	return readSources(rows, err, func(rows scanner, s *SilentSource) error {
 		var last int64
 		err := rows.Scan(&s.AgentID, &s.HostName, &s.SourceType, &last)
 		s.LastAt = time.UnixMilli(last).UTC()
@@ -60,7 +60,7 @@ func (e *Events) UnparsedSources(ctx context.Context, now time.Time) ([]Unparsed
 		GROUP BY agent_id, host_name, source_type
 		HAVING bad >= 10 AND bad > 0.05 * total
 		ORDER BY bad DESC LIMIT `+b.bind("UInt32", fmt.Sprint(maxSources)))
-	return readSources(rows, err, func(rows driver.Rows, s *UnparsedSource) error {
+	return readSources(rows, err, func(rows scanner, s *UnparsedSource) error {
 		var since int64
 		err := rows.Scan(&s.AgentID, &s.HostName, &s.SourceType, &s.Events, &s.Failed, &since)
 		s.Since = time.Unix(since, 0).UTC()
@@ -83,7 +83,7 @@ func (e *Events) Activity(ctx context.Context, now time.Time) ([]SourceActivity,
 		SELECT agent_id, host_name, source_type, sumIf(events, `+hour+`) AS total, sumIf(failed, `+hour+`), toUnixTimestamp64Milli(max(last_at))
 		FROM source_activity WHERE bucket >= `+b.time(now.AddDate(0, 0, -7))+`
 		GROUP BY agent_id, host_name, source_type ORDER BY total DESC, agent_id, host_name, source_type LIMIT `+b.bind("UInt32", fmt.Sprint(maxSources)))
-	return readSources(rows, err, func(rows driver.Rows, s *SourceActivity) error {
+	return readSources(rows, err, func(rows scanner, s *SourceActivity) error {
 		var last int64
 		err := rows.Scan(&s.AgentID, &s.HostName, &s.SourceType, &s.Events, &s.Failed, &last)
 		s.LastAt = time.UnixMilli(last).UTC()
@@ -91,7 +91,9 @@ func (e *Events) Activity(ctx context.Context, now time.Time) ([]SourceActivity,
 	})
 }
 
-func readSources[T any](rows driver.Rows, err error, scan func(driver.Rows, *T) error) ([]T, error) {
+type scanner interface{ Scan(...any) error }
+
+func readSources[T any](rows driver.Rows, err error, scan func(scanner, *T) error) ([]T, error) {
 	if err != nil {
 		return nil, fmt.Errorf("check the sources: %w", err)
 	}

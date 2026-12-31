@@ -17,6 +17,7 @@ import (
 
 const (
 	entriesPerPage     = 100
+	ownEntriesShown    = 10
 	maxTokenTTL        = 24 * time.Hour
 	healthPartDeadline = 5 * time.Second
 )
@@ -29,20 +30,45 @@ type ruleAnswer struct {
 	Enabled   bool      `json:"enabled"`
 	LastRunAt time.Time `json:"last_run_at,omitzero"`
 	LastError string    `json:"last_error,omitempty"`
+	About     string    `json:"description,omitempty"`
+	Tags      []string  `json:"tags"`
 }
 
 func describeRule(r postgres.Rule) ruleAnswer {
-	return ruleAnswer{r.ID, r.Format, r.Title, r.Level, r.Enabled, r.LastRunAt, r.LastError}
+	answer := ruleAnswer{r.ID, r.Format, r.Title, r.Level, r.Enabled, r.LastRunAt, r.LastError, "", []string{}}
+	// A health check has no source. Any other was checked before it was stored, but an
+	// older version could have accepted what this one doesn't.
+	if parsed, err := detect.Parse([]byte(r.Source)); err == nil {
+		answer.About, answer.Tags = parsed.Description, append(answer.Tags, parsed.Tags...)
+	}
+	return answer
 }
+
+// ruleDays is for how many days the list of rules shows the number of alerts.
+const ruleDays = 7
 
 func (a *api) listRules(r *request) (any, error) {
 	rules, err := a.Alerts.Rules(r.Context())
 	if err != nil {
 		return nil, err
 	}
+	perDay, err := a.Alerts.AlertsPerDay(r.Context(), time.Now(), ruleDays)
+	if err != nil {
+		return nil, err
+	}
+	type rule struct {
+		ruleAnswer
+		Days []int `json:"days"` // alerts on each of the last days, today last
+	}
 	return struct {
-		Rules []ruleAnswer `json:"rules"`
-	}{each(rules, describeRule)}, nil
+		Rules []rule `json:"rules"`
+	}{each(rules, func(r postgres.Rule) rule {
+		days := perDay[r.ID]
+		if days == nil {
+			days = make([]int, ruleDays)
+		}
+		return rule{describeRule(r), days}
+	})}, nil
 }
 
 type suppressionAnswer struct {
@@ -263,7 +289,7 @@ func (a *api) health(r *request) (any, error) {
 		EventsError   string       `json:"events_error,omitempty"`
 		Sources       []source     `json:"sources"`
 		FailingRules  []ruleAnswer `json:"failing_rules"`
-		LastRunAt     time.Time    `json:"last_run_at,omitzero"` // of any rule
+		LastRunAt     time.Time    `json:"last_run_at,omitzero"` // of any detection rule
 		Notifications struct {
 			Waiting int       `json:"waiting"`
 			Failing int       `json:"failing"`
@@ -301,7 +327,7 @@ func (a *api) health(r *request) (any, error) {
 		if rule.Enabled && rule.LastError != "" {
 			answer.FailingRules = append(answer.FailingRules, describeRule(rule))
 		}
-		if rule.LastRunAt.After(answer.LastRunAt) {
+		if rule.Enabled && rule.Format != postgres.FormatHealth && rule.LastRunAt.After(answer.LastRunAt) {
 			answer.LastRunAt = rule.LastRunAt
 		}
 	}
@@ -400,34 +426,62 @@ func (a *api) listAudit(r *request) (any, error) {
 			return nil, bad("the place to continue at is wrong")
 		}
 	}
-	found, err := a.Audit.Entries(r.Context(), before, r.FormValue("actor"), r.FormValue("action"), entriesPerPage+1)
+	actor, action := r.FormValue("actor"), r.FormValue("action")
+	found, err := a.Audit.Entries(r.Context(), before, actor, action, entriesPerPage+1)
 	if err != nil {
 		return nil, err
 	}
-	type entry struct {
-		ID      int64     `json:"id"`
-		At      time.Time `json:"at"`
-		Actor   string    `json:"actor"`
-		Address string    `json:"address,omitempty"`
-		Action  string    `json:"action"`
-		Target  string    `json:"target"`
-		Detail  string    `json:"detail"`
-		Result  string    `json:"result"`
+	type today struct {
+		People int     `json:"people"`
+		Hours  [24]int `json:"hours"`
 	}
 	answer := struct {
-		Entries []entry `json:"entries"`
-		Next    int64   `json:"next,omitzero"`
+		Entries []auditAnswer `json:"entries"`
+		Next    int64         `json:"next,omitzero"`
+		Today   *today        `json:"today,omitempty"` // in UTC, only on the first page
 	}{}
+	if before == 0 {
+		day, err := a.Audit.Day(r.Context(), time.Now().UTC().Truncate(24*time.Hour), actor, action)
+		if err != nil {
+			return nil, err
+		}
+		answer.Today = &today{day.People, day.Hours}
+	}
 	if len(found) > entriesPerPage {
 		found = found[:entriesPerPage]
 		answer.Next = found[entriesPerPage-1].ID
 	}
-	answer.Entries = each(found, func(e postgres.AuditEntry) entry {
-		address := ""
-		if e.Address.IsValid() {
-			address = e.Address.String()
-		}
-		return entry{e.ID, e.At, e.Actor, address, e.Action, e.Target, e.Detail, e.Result}
-	})
+	answer.Entries = each(found, describeEntry)
 	return answer, nil
+}
+
+type auditAnswer struct {
+	ID      int64     `json:"id"`
+	At      time.Time `json:"at"`
+	Actor   string    `json:"actor"`
+	Address string    `json:"address,omitempty"`
+	Action  string    `json:"action"`
+	Target  string    `json:"target"`
+	Detail  string    `json:"detail"`
+	Result  string    `json:"result"`
+}
+
+func describeEntry(e postgres.AuditEntry) auditAnswer {
+	address := ""
+	if e.Address.IsValid() {
+		address = e.Address.String()
+	}
+	return auditAnswer{e.ID, e.At, e.Actor, address, e.Action, e.Target, e.Detail, e.Result}
+}
+
+// ownEntries returns the latest things that the user did, or that someone did with
+// their name.
+func (a *api) ownEntries(r *request) (any, error) {
+	found, err := a.Audit.Entries(r.Context(), 0, r.user.Name, "", ownEntriesShown)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		Entries []auditAnswer `json:"entries"`
+	}{each(found, describeEntry)}, nil
 }

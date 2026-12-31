@@ -61,3 +61,28 @@ export function searchPath(filters: Filter[], range: string | { from: string; to
 export function everythingWith(field: string, value: string): `/${string}` {
   return searchPath([{ field, op: 'is', value, not: false }], '30d')
 }
+
+// isField reports whether events have a field with this name.
+export function isField(name: string, known: { name: string }[]): boolean {
+  return known.some((f) => f.name === name) || /^attributes\.\S+$/.test(name)
+}
+
+const looksLikeAddress = /^(\d{1,3}(\.\d{1,3}){3}|[\da-f]{0,4}(:[\da-f]{0,4}){2,7})$/i
+const looksLikeNetwork = /^(\d{1,3}(\.\d{1,3}){3}|[\da-f]{0,4}(:[\da-f]{0,4}){2,7})\/\d{1,3}$/i
+
+// guesses returns what someone who types a few words can mean, the most likely first.
+export function guesses(text: string, known: { name: string }[]): Filter[] {
+  const typed = text.trim()
+  if (!typed) return []
+  const filter = (field: string, value: string, op = 'is', not = false): Filter => ({ field, op, value, not })
+  // Such as user.name:root, or as a filter is written elsewhere: user.name is not root.
+  const match = /^([\w@.-]+)(?::\s*| (is not|is|contains|starts with|ends with|in network) )([^]+)$/.exec(typed)
+  if (match && isField(match[1] ?? '', known)) {
+    const op = match[2] ?? 'is'
+    return [filter(match[1] ?? '', match[3] ?? '', op === 'is not' ? 'is' : op, op === 'is not')]
+  }
+  if (looksLikeAddress.test(typed)) return [filter('source.ip', typed), filter('destination.ip', typed), filter('raw', typed, 'contains')]
+  if (looksLikeNetwork.test(typed)) return [filter('source.ip', typed, 'in network'), filter('destination.ip', typed, 'in network')]
+  const anywhere = filter('raw', typed, 'contains')
+  return /\s/.test(typed) ? [anywhere] : [anywhere, filter('host.name', typed), filter('user.name', typed)]
+}

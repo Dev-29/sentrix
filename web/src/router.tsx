@@ -23,6 +23,12 @@ export function navigate(to: string) {
   changed()
 }
 
+// replace changes the address without a new entry in the history.
+export function replace(to: string) {
+  window.history.replaceState(null, '', to)
+  changed()
+}
+
 export function useLocation(): URL {
   const href = useSyncExternalStore(subscribe, () => window.location.href)
   return useMemo(() => new URL(href), [href])
@@ -32,7 +38,7 @@ export function useLocation(): URL {
 // nothing from a log can turn it into another address.
 export function Link({ to, children, ...rest }: { to: `/${string}` } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href' | 'onClick'>) {
   const follow = (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     navigate(to)
   }

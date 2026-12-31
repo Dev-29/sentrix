@@ -192,15 +192,19 @@ To reach the interface from other computers, set `api.addr` to an address in you
 
 | Page | Shows |
 |---|---|
-| Alerts | the queue, sorted by risk score or time |
-| Alert | what matched, the evidence as a timeline, the history, and buttons to investigate and close it |
-| Search | events by time range and up to 20 filters, and an export as CSV |
-| Rules | the state and text of each rule, its last run and errors, and the suppressions |
-| Agents | state, last report, last event, buffer and version of each agent; admins add computers and revoke agents |
+| Overview | how many events arrived when, the alerts to look at first, the hosts and users at risk, and which stages of an attack have a rule |
+| Alerts | the queue, sorted by risk score or time, with the selected alert next to it |
+| Alert | what happened in one sentence and step by step, the evidence, the history, and buttons to investigate and close it |
+| Search | events by time range and up to 20 filters, when they happened, their most frequent values, and an export as CSV |
+| Rules | the state and text of each rule, its alerts in the last 7 days, its last run and errors, and the suppressions |
+| Agents | state, events in the last hour, last report, buffer and version of each agent; admins add and revoke agents |
 | Health | agents that stopped, waiting events and notifications, failing rules, and how much each log source sends |
 | Users, Audit log | for admins |
+| Account | your password, one-time codes, latest activity, and dark or light colours |
 
-Every value in the details of an event is a link to all events with it in the last 30 days, and so are the address, user and host of an alert. All times are in UTC. Text from logs is
+The field at the top of every page searches the last 24 hours. It guesses if you typed an address, a host, a user or a part of a line, and offers the other meanings too. `/` jumps to it.
+
+Every value in the details of an event is a link to all events with it in the last 30 days, and so are the address, user and host of an alert. All times are in UTC. The charts can't show more than what is stored: events for 30 days, and the counts of each source for 31. Text from logs is
 shown as it is, never as HTML. Characters that you couldn't see or that change the direction of the text are shown as codes, such as `\u{202e}`.
 
 ### Users and roles
@@ -521,7 +525,7 @@ SIEM_NOTIFY_WEBHOOK_SECRET=...   # openssl rand -base64 32
 
 ## Install the agent on a Linux host
 
-On the page "Agents", "Add a computer" makes a package and leads through its installation, as [the guide](docs/GUIDE.md#5-add-the-computers-to-watch) shows.
+On the page "Agents", "Add an agent" makes a package and leads through its installation, as [the guide](docs/GUIDE.md#5-add-the-computers-to-watch) shows.
 `siem admin agent package linux` makes the same file. It holds the program, its settings, the server's address and the fingerprint of the CA, but no token
 and no key. On the host, it needs only this:
 

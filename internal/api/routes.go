@@ -10,6 +10,12 @@ var routes = []route{
 	{"POST /api/account/codes", signedIn, "account.codes.start", (*api).startCodes},
 	{"POST /api/account/codes/confirm", signedIn, "account.codes.confirm", (*api).confirmCodes},
 
+	{"GET /api/account/activity", viewer, "", (*api).ownEntries},
+
+	{"GET /api/status", viewer, "", (*api).status},
+	{"GET /api/overview", viewer, "", (*api).overview},
+	{"GET /api/activity", viewer, "", (*api).activity},
+
 	{"GET /api/alerts", viewer, "", (*api).listAlerts},
 	{"GET /api/alerts/{id}", viewer, "", (*api).showAlert},
 	{"GET /api/alerts/{id}/events", viewer, "", (*api).showEvidence},

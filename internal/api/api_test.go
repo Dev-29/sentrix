@@ -107,7 +107,7 @@ func TestInterfaceFiles(t *testing.T) {
 	t.Parallel()
 	built := New(Options{Interface: fstest.MapFS{
 		"index.html": {Data: []byte("<!doctype html>page")}, "assets/a-1.js": {Data: []byte("js")}, "icon.svg": {Data: []byte("<svg/>")},
-		".gitkeep": {}, "assets/a.map": {Data: []byte("source")},
+		".gitkeep": {}, "assets/a.map": {Data: []byte("source")}, "assets/f.woff2": {Data: []byte("font")},
 	}})
 	get := func(h http.Handler, method, target string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
@@ -124,6 +124,9 @@ func TestInterfaceFiles(t *testing.T) {
 	if w.Body.String() != "js" || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Errorf("script: %d %q %v", w.Code, w.Body, w.Header())
 	}
+	if w := get(built, "GET", "/assets/f.woff2"); w.Header().Get("Content-Type") != "font/woff2" {
+		t.Errorf("font: %d %v", w.Code, w.Header())
+	}
 	for target, want := range map[string]int{"/icon.svg": 200, "/.gitkeep": 404, "/assets/a.map": 404, "/assets/none.js": 404, "/none.png": 404, "/api/none": 404, "/api/": 404} {
 		if w := get(built, "GET", target); w.Code != want {
 			t.Errorf("%s: %d, want %d", target, w.Code, want)
@@ -139,7 +142,7 @@ func TestInterfaceFiles(t *testing.T) {
 	for _, target := range []string{"/", "/assets/a-1.js", "/api/none", "/none.png"} {
 		h := get(built, "GET", target).Header()
 		csp := h.Get("Content-Security-Policy")
-		for _, part := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "require-trusted-types-for 'script'"} {
+		for _, part := range []string{"default-src 'none'", "script-src 'self';", "style-src 'self';", "font-src 'self';", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "require-trusted-types-for 'script'"} {
 			if !strings.Contains(csp, part) {
 				t.Errorf("%s: no %s in %q", target, part, csp)
 			}
