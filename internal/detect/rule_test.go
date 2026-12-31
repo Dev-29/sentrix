@@ -115,6 +115,8 @@ func TestSigmaForWindows(t *testing.T) {
 		"PowerShell": {"service: powershell", `s: {EventID: 4104}`, channel + `Microsoft-Windows-PowerShell/Operational)) and attributes.winlog.event_id=4104`},
 		"Defender": {"service: windefend", `s: {New Value|contains: a}`,
 			channel + `Microsoft-Windows-Windows Defender/Operational)) and attributes.winlog.event_data.New Value~a`},
+		"Defender's names without spaces": {"service: windefend", `s: {EventID: 5007, NewValue|contains: a, Feature_Name: b, Path: c, process.name: d}`,
+			channel + `Microsoft-Windows-Windows Defender/Operational)) and (attributes.winlog.event_id=5007 and attributes.winlog.event_data.New Value~a and attributes.winlog.event_data.Feature Name=b and attributes.winlog.event_data.Path=c and process.name=d)`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			rule, err := Parse([]byte(windowsRule(tc.source, tc.detection)))

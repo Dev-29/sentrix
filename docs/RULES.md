@@ -159,7 +159,7 @@ With `product: windows`, the usual names work next to the SIEM's own:
 | `ParentImage`, `IntegrityLevel` | `attributes.process.parent.executable`, `attributes.process.integrity_level` |
 | `OriginalFileName`, `Description`, `Product`, `Company`, `FileVersion`, `Hashes`, `CurrentDirectory`, `User`, `LogonId`, `ParentCommandLine`, `ParentProcessId`, `ParentUser` | `attributes.winlog.event_data.<name>`. **Only Sysmon records these.** Without it, a comparison with them never fits, so a rule that needs one finds nothing, and an exception with one doesn't work |
 | `EventID`, `Channel`, `Provider_Name` | `attributes.winlog.event_id`, `attributes.winlog.channel`, `attributes.winlog.provider_name` |
-| any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error |
+| any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error. With `service: windefend`, `NewValue` stands for `New Value`, and so on |
 
 A selection that the condition doesn't use is refused too, unless its name starts with `_`.
 

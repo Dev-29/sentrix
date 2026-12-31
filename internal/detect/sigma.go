@@ -100,7 +100,7 @@ var logSources = map[[3]string]eventSource{
 	{"", "windows", "security"}:         {windows("attributes.winlog.channel", "Security"), windowsField},
 	{"", "windows", "system"}:           {windows("attributes.winlog.channel", "System"), windowsField},
 	{"", "windows", "powershell"}:       {windows("attributes.winlog.channel", "Microsoft-Windows-PowerShell/Operational"), windowsField},
-	{"", "windows", "windefend"}:        {windows("attributes.winlog.channel", "Microsoft-Windows-Windows Defender/Operational"), windowsField},
+	{"", "windows", "windefend"}:        {windows("attributes.winlog.channel", "Microsoft-Windows-Windows Defender/Operational"), defenderField},
 }
 
 func windows(name, value string) clickhouse.Condition {
@@ -165,6 +165,20 @@ func windowsField(name string) (schema.Field, bool) {
 		name = eventData + name
 	}
 	return schema.Lookup(name)
+}
+
+var wordStart = regexp.MustCompile(`([a-z])_?([A-Z])`)
+
+// defenderField reads names such as NewValue in public rules. Defender's log has them
+// with spaces, as New Value.
+func defenderField(name string) (schema.Field, bool) {
+	if f, ok := schema.Lookup(name); ok {
+		return f, true
+	}
+	if name != "EventID" && name != "Provider_Name" {
+		name = wordStart.ReplaceAllString(name, "$1 $2")
+	}
+	return windowsField(name)
 }
 
 func logSource(n *yaml.Node) (eventSource, error) {
