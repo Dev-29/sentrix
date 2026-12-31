@@ -660,7 +660,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
-- The agent for Windows has been tested on one laptop with Windows 11 only, for less than an hour. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
+- The agent for Windows has been tested on one laptop with Windows 11 only, for less than a day. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
