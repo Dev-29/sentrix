@@ -477,4 +477,6 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - **An event counts only from the right log and the right source,** as for logins, because any program can write to the log Application.
   - **An update adds the log of Defender to the agent's settings,** which it otherwise never changes. All packages up to 1.4 had the same list, so without this no agent would ever get it. It happens only when a version before 1.5.0 is replaced, so that someone who removes the line keeps their decision.
     The new settings are checked by the agent first. If they aren't right, the old ones stay, and the script says what to add.
-  - **Not tested yet:** the log of Defender on a real Windows, and whether the agent's account may read it. The script for Windows was tested with stand-ins only.
+  - **Tried on the laptop** on 31 December 2026, after its other virus protection was removed: the update added the log of Defender, and the agent's account may read it. Defender blocked winPEAS, the owner allowed it, and it ran.
+    On these 3,925 events, `siem admin rule test` finds one alert each for "Defender found malware", "Defender turned off or weakened", "PowerShell script with attack tools" and "Search for ways to become administrator", and none for the other four rules.
+  - **Not tested yet:** other attacks on a real Windows, and more than this one laptop.

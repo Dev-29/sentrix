@@ -718,7 +718,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
-- The agent hasn't read the log of Microsoft Defender on a real Windows yet. Of six events that others had recorded, it understood the five that its rules need.
+- The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
   looks, the agent can't tell. Lines with timestamps make this practically impossible.
 - Events the server refuses for good are kept in `agent.db` and count towards the buffer limit. There

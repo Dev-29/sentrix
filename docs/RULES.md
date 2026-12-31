@@ -241,7 +241,7 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 - **"PowerShell script with attack tools"** looks for names and commands that are typical for attacks. Whoever changes these names gets past it. Windows records only the parts of a script that look suspicious to it, unless a policy turns on the logging of all scripts.
 - Only `winPEAS.ps1` was tried, not `winPEAS.exe` or `winPEAS.bat`.
 
-**The other six rules for Windows** have never seen an attack on a real host. They were tried with invented events, those about Defender also with six recorded ones, and none of them raised a false alert on that laptop. Their limits:
+**The other six rules for Windows:** the two about Defender find what it recorded when it blocked winPEAS on that laptop, and when the owner then allowed it. The other four have never seen an attack on a real host, only invented events. None of the six raised a false alert there. Their limits:
 
 - **"Defender found malware" and "Defender turned off or weakened"** need the log of Defender, which agents send if they were installed or updated with version 1.5.0 or later. If another virus protection is installed, Defender usually has nothing to report.
 - **"Windows account created", "Account became administrator" and "Windows records less than before"** need what Windows records by default. If someone turns that off with `auditpol`, the last of them is the only one that reports it.
