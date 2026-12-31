@@ -128,6 +128,9 @@ func TestAgentPackage(t *testing.T) {
 	for name, script := range map[string]string{
 		"root rights":           "cp " + file + " /tmp/file.sh; chmod 644 /tmp/file.sh; sudo -u nobody sh /tmp/file.sh",
 		"damaged or incomplete": "head -c 5000000 " + file + " >part.sh; sh part.sh",
+		"Usage: sudo sh ":       install + " --audti",
+		// auditd belongs to the kernel, which this host shares. test/install/auditd.sh tests the rest.
+		"this is a container": install + " --audit",
 	} {
 		if out, err := host.Try("", script); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("want an error about %q, got %v\n%s", name, err, out)
@@ -180,7 +183,8 @@ func TestAgentPackage(t *testing.T) {
 
 	// Again: the program is replaced, and everything else stays. It needs no token.
 	sh("sed -i s/web09/web10/ /etc/siem-agent/agent.json; cp /usr/local/bin/siem-agent before; echo old >/usr/local/bin/new; mv /usr/local/bin/new /usr/local/bin/siem-agent")
-	kept := "sha256sum /etc/siem-agent/agent.json /var/lib/siem-agent/identity.pem; stat -c '%n %U %a' /var/lib/siem-agent /var/lib/siem-agent/*"
+	// The unit isn't even written again, because the SIEM reports changed services.
+	kept := "sha256sum /etc/siem-agent/agent.json /var/lib/siem-agent/identity.pem; stat -c '%n %U %a' /var/lib/siem-agent /var/lib/siem-agent/*; stat -c '%n %y' /etc/systemd/system/siem-agent.service"
 	before, pid := sh(kept), sh("systemctl show -P MainPID siem-agent")
 	out = sh(install)
 	t.Logf("again:\n%s", out)

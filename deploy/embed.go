@@ -4,7 +4,8 @@ package deploy
 
 import "embed"
 
-// AgentFiles are the scripts for Linux and Windows and the unit for systemd.
+// AgentFiles are the scripts for Linux and Windows, the unit for systemd and the rules for
+// auditd.
 //
-//go:embed install-agent.sh siem-agent.service install-agent.ps1 Install.cmd
+//go:embed install-agent.sh siem-agent.service audit-rules.sh install-agent.ps1 Install.cmd
 var AgentFiles embed.FS

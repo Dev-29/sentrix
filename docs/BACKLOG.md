@@ -60,3 +60,4 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Update agents from the server, once releases are signed, and remove one with a single command.
 - Let agents find a server that has moved over IPv6 too, with multicast.
 - Tell agents a second address for the server, such as one that also works from other networks.
+- Let the rules for auditd look at what happened and not only at the key, so that they also work next to rules of others that record the same.

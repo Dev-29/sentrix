@@ -1,11 +1,7 @@
 #!/bin/sh
 # Prints rules for auditd, with which the kernel records what the other logs of this host
-# don't say. It changes nothing by itself:
-#
-#   sudo sh audit-rules.sh | sudo tee /etc/audit/rules.d/sentrix.rules
-#   sudo augenrules --load
-#
-# Run it again after adding users. The rules record only
+# don't say. It changes nothing by itself: install-agent.sh --audit writes and loads them.
+# The rules record only
 #   sentrix_refused      tries to open secret files that were refused
 #   sentrix_persistence  changes to cron jobs, services, accounts and who may log in by SSH
 #   sentrix_temporary    programs started from a folder that everybody may write to

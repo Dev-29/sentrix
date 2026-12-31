@@ -455,3 +455,17 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - `audit-rules.sh` prints the rules instead of being a fixed file: auditd refuses a rule for a folder that doesn't exist and then loads none of the following ones, and there is no pattern for the folders of all users.
   - On 31 December 2026, the owner of the project ran linPEAS once more, on the Kali Linux where it had stayed unseen: 88 refused tries in 6 minutes, and the alert came 23 seconds after the 20th. "Search for ways to become root" came too.
     All 10,324 lines of auditd from that time were stored exactly once. linPEAS started `systemctl` 1,184 times within a minute there, much more often than in the virtual machine.
+- **The package for Linux sets up auditd with the option `--audit`,** and only with it, by decision of the owner of the project, because it installs a package and records what people do on the computer. The page "Agents" has a choice that adds the option to the command.
+  There is still one package for all computers.
+  - **Nothing that belongs to auditd already is changed:** no other file with rules, not its settings, and not the rules that were loaded by hand. So the script adds its own rules with `auditctl -R`. `augenrules --load`, which the README told people to run before, drops those that were loaded by hand.
+    So does `systemctl start auditd` while auditd is already running, which a test noticed.
+  - **The agent comes first.** If auditd can't be set up, the agent runs without it, the script says why, and ends with an error. The next try goes on there.
+  - **It ends with a test of the whole way:** it starts `systemctl`, and looks as the user of the agent whether that is in the log. Only then is the log added to the agent's settings.
+  - **The first installation raises no alert.** systemd loads the rules, as it does when the computer starts, and the rule "auditd stopped or its rules changed" leaves that out. Every later change raises one, also by the same script. Someone who is root can load rules in this way too, without an alert.
+    To turn off the recording like this does raise one.
+  - **An update no longer writes the file of the agent's service again if it is the same.** With auditd, every update would have raised the alert "Cron jobs, services, accounts or SSH access changed".
+  - **What was running before auditd isn't recorded,** only the programs that it starts from then on. This was tried out on Debian 13. The installation says so and advises a restart, but doesn't do one.
+  - **Rules of others come first.** The kernel gives an event only the key of the first rule that fits, which was tried out: with a rule for every start of a program before ours, the keys of Sentrix were missing. To load ours first would take the events away from the others. So the script says that there are other rules, and the README what that means.
+  - **It doesn't work in a container,** because auditd belongs to the kernel of the host. The script refuses the option there before it changes anything.
+  - **Tested** on 31 December 2026 on three fresh machines, two with Debian 13 and one with Ubuntu 26.04: at once, at the second try after the network had failed, and next to rules that were there before. The installation, updates, installing and removing nginx, and a restart raised no alert.
+    Four attacks raised the four alerts on each machine. The same command then repaired what the attacks had broken. All lines of auditd were stored exactly once. It wasn't tried on a system without `apt-get`.

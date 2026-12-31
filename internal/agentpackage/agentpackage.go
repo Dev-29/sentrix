@@ -155,8 +155,11 @@ const linuxSettings = `{
 const linuxStart = `#!/bin/sh
 # Installs the Sentrix agent on this computer, or updates it. It asks for a token, which
 # an admin creates on the page "Agents".
-# Usage: sudo sh sentrix-agent-linux.sh
+# Usage: sudo sh sentrix-agent-linux.sh [--audit]
+# With --audit, it also sets up auditd, which records files and programs. The agent sends
+# that too. docs/GUIDE.md explains it.
 set -eu
+case "$#$*" in 0 | 1--audit) ;; *) echo "Usage: sudo sh $0 [--audit]" >&2; exit 2 ;; esac
 [ "$(id -u)" = 0 ] || { echo "It needs root rights: sudo sh $0" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -165,7 +168,7 @@ tail -n +%d "$0" >"$work/files.tar.gz"
 echo "%s  $work/files.tar.gz" | sha256sum --check --status ||
   { echo "This file is damaged or incomplete. Download or copy it again." >&2; exit 1; }
 tar -xzf "$work/files.tar.gz" -C "$work"
-sh "$work/install-agent.sh" '%s' '%s'
+sh "$work/install-agent.sh" '%s' '%s' "$@"
 exit
 `
 
@@ -181,7 +184,7 @@ func (p *Packages) linux(program []byte, server, enrolment string) ([]byte, erro
 		return err
 	}
 	err := errors.Join(add("siem-agent", 0o755, program), add("agent.json", 0o644, fmt.Appendf(nil, linuxSettings, server)))
-	for _, name := range []string{"install-agent.sh", "siem-agent.service"} {
+	for _, name := range []string{"install-agent.sh", "siem-agent.service", "audit-rules.sh"} {
 		data, readErr := deploy.AgentFiles.ReadFile(name)
 		err = errors.Join(err, readErr, add(name, 0o644, data))
 	}

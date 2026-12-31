@@ -188,7 +188,7 @@ func TestPackagesHoldNoSecret(t *testing.T) {
 	p := New(cfg, fingerprint, programs(t))
 	linux, windows := build(t, p, Linux, ""), build(t, p, Windows, "")
 	start, files := linuxFiles(t, linux)
-	if got, want := slices.Sorted(maps.Keys(files)), []string{"agent.json", "install-agent.sh", "siem-agent", "siem-agent.service"}; !slices.Equal(got, want) {
+	if got, want := slices.Sorted(maps.Keys(files)), []string{"agent.json", "audit-rules.sh", "install-agent.sh", "siem-agent", "siem-agent.service"}; !slices.Equal(got, want) {
 		t.Errorf("the package for Linux has %q, want %q", got, want)
 	}
 	files["start"] = start
@@ -278,12 +278,12 @@ func TestStartOfTheLinuxPackage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(data []byte, searched string) (string, error) {
+	run := func(data []byte, searched string, options ...string) (string, error) {
 		t.Helper()
 		if err := os.WriteFile(path, data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cmd := exec.CommandContext(t.Context(), "/bin/sh", path)
+		cmd := exec.CommandContext(t.Context(), "/bin/sh", append([]string{path}, options...)...)
 		cmd.Env = []string{"PATH=" + searched, "TMPDIR=" + dir}
 		out, err := cmd.CombinedOutput()
 		return string(out), err
@@ -296,10 +296,18 @@ func TestStartOfTheLinuxPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := run(f.Data, dir+":"+system)
-	want := "agent.json\nfiles.tar.gz\ninstall-agent.sh\nsiem-agent\nsiem-agent.service\nhttps://siem.example:8444 " + fingerprint + "\nprogram siem-agent\x00\xff\n"
-	if err != nil || out != want {
-		t.Errorf("%v, got\n%q, want\n%q", err, out, want)
+	for _, options := range [][]string{nil, {"--audit"}} {
+		out, err := run(f.Data, dir+":"+system, options...)
+		want := "agent.json\naudit-rules.sh\nfiles.tar.gz\ninstall-agent.sh\nsiem-agent\nsiem-agent.service\n" +
+			strings.Join(append([]string{"https://siem.example:8444", fingerprint}, options...), " ") + "\nprogram siem-agent\x00\xff\n"
+		if err != nil || out != want {
+			t.Errorf("%q: %v, got\n%q, want\n%q", options, err, out, want)
+		}
+	}
+	for _, options := range [][]string{{"--audti"}, {"--audit", "--audit"}, {"--help"}, {""}} {
+		if out, err := run(f.Data, dir+":"+system, options...); err == nil || !strings.HasPrefix(out, "Usage: sudo sh ") || strings.Contains(out, fingerprint) {
+			t.Errorf("%q: want how to use it, got %v, %s", options, err, out)
+		}
 	}
 	if out, err := run(f.Data[:len(f.Data)-1], dir+":"+system); err == nil || !strings.Contains(out, "incomplete") {
 		t.Errorf("a byte is missing: %v, %s", err, out)

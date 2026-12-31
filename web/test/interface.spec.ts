@@ -423,6 +423,13 @@ test('an admin adds an agent', async () => {
   await picture(page, 'add-windows')
 
   await page.getByLabel('System').selectOption('linux')
+  const command = page.locator('.secret').filter({ hasText: 'Command' }).locator('code')
+  await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh')
+  await page.getByLabel('Collect').selectOption('Also files and programs')
+  await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh --audit')
+  await picture(page, 'add-linux-audit')
+  await page.getByLabel('Collect').selectOption('Logins, sudo and services')
+  await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh')
   await page.getByLabel('Address of this server').selectOption('127.0.0.1')
   const { name: file, data: packed } = await downloadPackage(page)
   expect(file).toBe('sentrix-agent-linux.sh')

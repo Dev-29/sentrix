@@ -577,31 +577,28 @@ It takes no other setting, and it works with the installation above.
 ### Read the log of auditd
 
 The journal says who logged in and what ran with `sudo`. It doesn't say which files someone tried to read, or changed. The kernel can record that, and auditd
-writes it to a file. On the host, in the folder of the release:
+writes it to a file. The package from the page "Agents" sets it up with one option, on a new host or on one that already has the agent:
 
 ```sh
-sudo apt-get update
-sudo apt-get install -y auditd
-sudo sh deploy/audit-rules.sh | sudo tee /etc/audit/rules.d/sentrix.rules >/dev/null
-sudo augenrules --load
+sudo sh sentrix-agent-linux.sh --audit
 ```
 
-Then add this to `inputs` in `/etc/siem-agent/agent.json`, next to the journal, and restart the agent with `sudo systemctl restart siem-agent`:
-
-```json
-{"path": "/var/log/audit/audit.log", "source_type": "linux.audit", "timezone": "UTC"}
-```
-
-Four rules of the SIEM use these events. The first alert usually comes at once: "auditd stopped or its rules changed", because you have just loaded rules.
+It installs auditd with `apt-get` if it is missing, writes the rules for the kernel to `/etc/audit/rules.d/sentrix.rules`, and adds the file `/var/log/audit/audit.log` to `inputs` in the agent's settings.
+At the end it checks that an event gets from the kernel to the agent. If something fails, for example because the host can't reach the internet, the agent runs without auditd, and the script says what is wrong. Run it again then.
+Without the option, nothing about auditd is changed.
 
 - **What is recorded** is little: refused tries to open secret files such as `/etc/shadow`, changes to cron jobs, services, accounts, `sudo`, PAM and `authorized_keys`,
   programs that start from `/tmp`, `/var/tmp` or `/dev/shm`, changes to the settings of auditd, and runs of `systemctl`. auditd itself adds logins and services. [audit-rules.sh](deploy/audit-rules.sh) explains each rule.
-- **Users.** Run the last two commands again after adding a user, so that their `authorized_keys` is watched too.
-- **Your own rules** in other files of `/etc/audit/rules.d` stay as they are, and their events arrive as well, with their key in `audit.key`. `augenrules --load` drops rules that were only loaded by hand.
+- **Restart the host** after the first installation, when it suits you. The kernel doesn't record what a program does that was already running before auditd, such as a web server. It does record the programs that this one starts from then on.
+- **Run it again** after adding a user, so that their `authorized_keys` is watched too, and after an update of the server, which may have new rules. The SIEM then reports "auditd stopped or its rules changed", because the rules did change.
+- **Rules that you already have** stay as they are, while auditd runs also those that were only loaded by hand, and their events arrive as well, with their key in `audit.key`. But the kernel gives an event only the key of the first rule that fits.
+  If one of yours records the same action, such as every start of a program, the event has your key, and the rules of the SIEM don't find it. The installation says so if there are other rules.
+- **Locked rules.** If auditd is set to lock its rules (`-e 2`), the new ones count from the next start of the host on.
 - **Speed.** With the rules, each system call took about 0.06 µs longer, and opening and closing a file 0.3 µs longer (1.3 instead of 1.0), measured in a virtual machine with Debian 13. Starting a program took as long as before.
 - **One event for each action.** auditd writes several lines about one action, and mixes those of different actions if the computer is busy. The agent puts them together, so `raw` has several lines.
   If auditd starts a new file in the middle, the action becomes two events with the same `audit.id`.
-- **Other distributions.** On Debian and Ubuntu, the group `adm` may read the file. Elsewhere, set `log_group = adm` in `/etc/audit/auditd.conf`.
+- **Other distributions.** Without `apt-get`, install auditd yourself first. On Debian, Ubuntu and Kali Linux, the group `adm` may read the file. Elsewhere, set `log_group = adm` in `/etc/audit/auditd.conf`.
+- **To undo it,** delete `/etc/audit/rules.d/sentrix.rules`, remove the entry from `inputs`, and start the host again.
 - **What it can't do.** Whoever is root can turn it off. The SIEM reports that, but then the host is blind. `kill -9` leaves no trace at all. The kernel doesn't tell containers
   from the host. And io_uring, another way to open files, isn't covered by these rules.
 
@@ -699,7 +696,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - In a container without the capability `CAP_SYS_PTRACE`, journald can't see which program wrote an entry. Then `sudo` and `su`
   stay `partial`, and rules about them find nothing.
 - Reading the journal was tested with systemd 257 on Debian 13 only.
-- The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. There is no option for it in the agent's package yet.
+- The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only, for less than a day. Windows Server, Windows 10, Sysmon and a full or cleared Security channel haven't been
   tested on a real Windows.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent

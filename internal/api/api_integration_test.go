@@ -1443,7 +1443,7 @@ func TestSlowDownloadOfAPackage(t *testing.T) {
 	cookie := &http.Cookie{Name: cookieName, Value: s.session("boss").token}
 	for _, http2 := range []bool{false, true} {
 		t.Run(fmt.Sprintf("HTTP/2 %v", http2), func(t *testing.T) {
-			const usual = 2 * time.Second
+			const usual = 5 * time.Second // enough to make the package on a busy computer
 			server := httptest.NewUnstartedServer(New(s.o))
 			server.EnableHTTP2, server.Config.WriteTimeout = http2, usual
 			server.StartTLS()

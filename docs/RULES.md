@@ -219,7 +219,8 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 - **"Cron jobs, services, accounts or SSH access changed"** also reports administrators and users who change their password. The package manager is left out, but not a package that creates an account. Add a [suppression](../README.md#suppressions)
   for a tool that manages your hosts, for example for its `process.executable`.
 - **"Program started from a temporary folder"** sees `/tmp/tool` but not `bash /tmp/tool`, because then the program is `/usr/bin/bash`. Compilers cause false alarms: `go run` and `go test` start their programs from `/tmp`.
-- **"auditd stopped or its rules changed"** is the last alert you get about what auditd would have seen. It doesn't notice `kill -9`, after which systemd starts auditd again.
+- **"auditd stopped or its rules changed"** is the last alert you get about what auditd would have seen. It doesn't notice `kill -9`, after which systemd starts auditd again,
+  and not rules that systemd loads, because that happens at every start of the host.
 
 So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.
