@@ -729,7 +729,7 @@ Get-WinEvent -LogName Microsoft-Windows-Sysmon/Operational -MaxEvents 1
 If that fails, restart Windows. The laptop of the test needed it, although Microsoft says that no restart is necessary. The agent finds the new log by itself within a minute.
 
 - **It also records which websites people visit,** because it sees the DNS queries and connections of all programs, also of browsers. Everyone who may search in the SIEM can see that. Tell the people who use the host, and check whether the law or a contract asks for more.
-- **Expect about twice as many events.** In 25 minutes of light use, a laptop sent 1,122 events without those of Sysmon, and Sysmon would have added 1,029 with these settings. That is calculated from the 1,744 it added with earlier ones. Right after a start of Windows there are many more. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
+- **Expect about twice as many events.** In 14 minutes of light use, a laptop sent 675 events without those of Sysmon, and Sysmon added 630. Right after a start of Windows there are many more. Each started program is recorded twice if [the recording of programs](#record-programs-and-scripts-on-windows) is on too. Leave that on: it goes on if someone stops Sysmon.
 - **The search for devices in the network is left out,** because it was most of the connections: packets to all devices at once, and what Windows and installed programs ask a device of the local network on the ports 53, 1900 and 5353. Other programs are recorded there too.
 - **While Windows starts, Sysmon can lose events,** because more happen than it can take. It then writes an event `sysmon_error` with the numbers. No rule reports that. On the laptop it lost about 66,000 in 10 seconds: almost all were changes in the registry, before the settings chose the few to keep, but 150 were started programs.
 - **If Sysmon is there already** with settings of its own, leave it as it is. The SIEM reads its log, and its rules find what those settings record.
@@ -789,7 +789,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10 and a full or cleared Security channel haven't been
   tested on a real Windows.
-- Sysmon was tried on that laptop only, for less than an hour, and five of its rules found what they should. The others were tried with invented events or some that others recorded.
+- Sysmon was tried on that laptop only, for about an hour, and five of its rules found what they should. The others were tried with invented events or some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
