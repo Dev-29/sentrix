@@ -1,0 +1,54 @@
+title: Program file in an upload folder of a website
+id: 19ab923e-a7c3-48ce-a862-a078052b8e7a
+status: test
+description: >
+  The web server's user created a file with a program, such as PHP, in a folder for uploads. Websites keep
+  pictures and documents there. Somebody who opens this file in a browser may be able to run any command.
+date: 2027-01-01
+tags:
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  product: linux
+  service: auditd
+detection:
+  written:
+    attributes.audit.key: sentrix_webfiles
+    event.action:
+      - file_create
+      - file_rename
+      - file_write
+    event.outcome: success
+    attributes.file.path|endswith:
+      - .php
+      - .php5
+      - .php7
+      - .php8
+      - .phtml
+      - .phar
+      - .pht
+      - .jsp
+      - .jspx
+      - .war
+      - .cgi
+      - .pl
+      - .py
+      - .sh
+      - .htaccess
+      - .so
+  uploads:
+    attributes.file.path|contains:
+      - /uploads/
+      - /upload/
+      - /images/
+      - /img/
+      - /media/
+      - /files/
+      - /avatars/
+      - /attachments/
+  silence:
+    attributes.file.path|endswith: /index.php
+  condition: written and uploads and not silence
+falsepositives:
+  - Plugins that keep programs in the upload folder. Files named index.php, which many create to hide the list of files, are in another rule
+level: high

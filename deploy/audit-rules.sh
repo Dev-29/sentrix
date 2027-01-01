@@ -1,12 +1,16 @@
 #!/bin/sh
 # Prints rules for auditd, with which the kernel records what the other logs of this host
 # don't say. It changes nothing by itself: install-agent.sh --audit writes and loads them.
+# Usage: audit-rules.sh [--web]
 # The rules record only
 #   sentrix_refused      tries to open secret files that were refused
 #   sentrix_persistence  changes to cron jobs, services, accounts and who may log in by SSH
 #   sentrix_temporary    programs started from a folder that everybody may write to
 #   sentrix_audit        changes to the settings of auditd, which count from the next start on
 #   sentrix_systemctl    runs of systemctl, because a stop of auditd looks like a shutdown otherwise
+# and with --web also
+#   sentrix_web          programs that the user of a web server starts
+#   sentrix_webfiles     files that this user creates or changes in the folders of websites
 # These names are in every event, and the rules of the SIEM look for them.
 set -eu
 
@@ -58,3 +62,18 @@ for path in /tmp /var/tmp /dev/shm; do
 done
 rule "-F dir=/etc/audit -F perm=wa -k sentrix_audit"
 rule "-S execve,execveat -F path=/usr/bin/systemctl -k sentrix_systemctl"
+[ "${1:-}" = --web ] || exit 0
+
+# The usual names, and whoever runs a web server or PHP right now, also in a container. They
+# come last, because the kernel gives an event the key of the first rule that fits. Without
+# a login (auid), because a user can also be a person, an administrator with sudo, or cron.
+{
+  for name in www-data nginx apache http caddy tomcat; do id -u "$name" 2>/dev/null || true; done
+  ps -eo uid=,comm= | sed -n 's/^ *\([1-9][0-9]*\) \(nginx\|apache2\|httpd\|caddy\|lighttpd\|php-fpm.*\|php-cgi.*\)$/\1/p'
+} | sort -nu | while read -r user; do
+  rule "-S execve,execveat -F uid=$user -F auid=unset -k sentrix_web"
+  for path in /var/www /srv/www /srv/http /usr/share/nginx/html; do
+    [ -d "$path" ] && where="$(target "$path")" || continue
+    rule "$where -F perm=w -F uid=$user -F auid=unset -k sentrix_webfiles"
+  done
+done

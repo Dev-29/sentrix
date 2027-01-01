@@ -1,0 +1,106 @@
+title: Web server started a typical attack program
+id: 011677c5-a374-4558-8c61-0d1652ee2e80
+status: test
+description: >
+  A program that runs as the web server's user started another one that websites seldom need, but that
+  somebody uses first who has broken in: to see who and where they are, to fetch files, or to control the
+  host from elsewhere. Look at the command line, at the requests of that minute, and at new files in the
+  folder of the website.
+date: 2027-01-01
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  product: linux
+  service: auditd
+detection:
+  web:
+    attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+  program:
+    process.name:
+      - whoami
+      - id
+      - uname
+      - hostname
+      - ifconfig
+      - ip
+      - ss
+      - netstat
+      - route
+      - iptables
+      - nft
+      - ps
+      - w
+      - last
+      - crontab
+      - wget
+      - curl
+      - nc
+      - ncat
+      - nc.openbsd
+      - nc.traditional
+      - socat
+      - telnet
+      - nmap
+      - gcc
+      - cc
+      - sudo
+      - su
+      - passwd
+      - chattr
+      - base64
+      - xxd
+      - mkfifo
+  language:
+    process.name|startswith:
+      - python
+      - perl
+      - ruby
+  shell:
+    process.name:
+      - sh
+      - bash
+      - dash
+      - ash
+      - zsh
+      - ksh
+      - busybox
+  unusual:
+    process.command_line|contains:
+      - '/dev/tcp/'
+      - 'base64 -d'
+      - 'base64 --decode'
+      - 'bash -i'
+      - 'sh -i'
+      - 'curl '
+      - 'wget '
+      - 'mkfifo '
+      - 'chmod +x'
+      - 'chmod 777'
+      - 'whoami'
+      - 'uname -'
+      - 'cat /etc/'
+      - '/dev/shm/'
+      - 'python'
+      - 'perl -e'
+      - 'perl -M'
+      - 'nc -'
+      - 'id;'
+      - ';id'
+      - '; id'
+      - 'eval '
+  interactive:
+    process.command_line:
+      - sh
+      - bash
+      - /bin/sh
+      - /bin/bash
+      - /usr/bin/bash
+  condition: web and (program or language or shell and (unusual or interactive))
+falsepositives:
+  - Websites that start such programs on purpose, for example to ping a host or to run a script in Python
+level: high

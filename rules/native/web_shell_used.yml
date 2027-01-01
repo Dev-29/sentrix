@@ -1,0 +1,37 @@
+id: 75300b99-a4b8-4285-8520-2c7c39141d2f
+title: New program file on a website and a program that attackers use
+description: >
+  Within an hour, the web server's user wrote a file with a program, such as PHP, into the folder of a website, and
+  started a program that somebody uses who has broken in. The file is probably a web shell, with which one can run any
+  command from a browser. Disconnect the host, and keep the file as evidence.
+level: critical
+type: threshold
+group_by: [host.name]
+window: 1h
+# The files are of the category file, and the programs of the category process.
+distinct: event.category
+min_count: 2
+where:
+  - attributes.audit.key: sentrix_webfiles
+    event.action: ['file_create', 'file_rename', 'file_write']
+    event.outcome: success
+    attributes.file.path|endswith: [.php, .php5, .php7, .php8, .phtml, .phar, .pht, .jsp, .jspx, .war, .cgi, .pl, .py, .sh, .htaccess, .so]
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [whoami, id, uname, hostname, ifconfig, ip, ss, netstat, route, iptables, nft, ps, w, last, crontab, wget, curl, nc, ncat, nc.openbsd, nc.traditional, socat, telnet, nmap, gcc, cc, sudo, su, passwd, chattr, base64, xxd, mkfifo]
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name|startswith: [python, perl, ruby]
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [sh, bash, dash, ash, zsh, ksh, busybox]
+    process.command_line|contains: ['/dev/tcp/', 'base64 -d', 'base64 --decode', 'bash -i', 'sh -i', 'curl ', 'wget ', 'mkfifo ', 'chmod +x', 'chmod 777', whoami, 'uname -', 'cat /etc/', '/dev/shm/', python, 'perl -e', 'perl -M', 'nc -', 'id;', ';id', '; id', 'eval ']
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [sh, bash, dash, ash, zsh, ksh, busybox]
+    process.command_line: [sh, bash, '/bin/sh', '/bin/bash', '/usr/bin/bash']
+tags: [attack.persistence, attack.t1505.003, attack.execution, attack.t1059.004]

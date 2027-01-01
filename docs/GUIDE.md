@@ -244,6 +244,8 @@ under "Add an agent", or simply add `--web` to the command. This also works on a
 sudo sh sentrix-agent-linux.sh --web
 ```
 
+With `--audit --web`, the SIEM also reports when an attack seems to have worked: if the web server starts programs that attackers use, or writes a new PHP file. Restart the web server once after that.
+
 For web servers in containers, Docker has to write to the journal. Put this into `/etc/docker/daemon.json`, restart Docker, and create the containers again, for example with `docker compose up -d --force-recreate`:
 
 ```json

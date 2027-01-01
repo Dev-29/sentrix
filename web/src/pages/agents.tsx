@@ -300,6 +300,7 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
                     The agent then also reads the access logs of <strong>nginx</strong>, <strong>Apache</strong> and <strong>Caddy</strong>, from the beginning
                     of the current file on. Their addresses can contain private data, such as search words or tokens. Containers need a setting in Docker first:
                     the guide describes it.
+                    {more && ' auditd then also records which programs the web server starts, and which files it changes in folders such as /var/www.'}
                   </p>
                 )}
               </>

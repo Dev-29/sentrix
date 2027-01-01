@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The 94 rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 99 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -305,6 +305,26 @@ The rules were written with these attacks in mind, so real ones will be found le
 - **"Web scan"** counts 20 different pages with an error within 5 minutes. Someone who takes more time, or uses many addresses, stays below it. A search engine that looks for pages you have deleted may reach it.
 - **"Web password guessing"** needs an answer with 401 or 403. Many applications answer 200 to a wrong password. For WordPress there is a rule of its own.
 - **Behind a proxy** all visitors have one address, and the rules that count become useless or wrong, unless [the web server takes the address from the proxy](../README.md#log-formats).
+
+**The five rules about what a web server does** need [auditd and the log of the web server](../README.md#watch-a-web-server), set up with `--audit --web`:
+
+| Rule | Level |
+|---|---|
+| Web attack and a program started by the web server: both within a minute | critical |
+| New program file on a website and a program that attackers use: both within an hour | critical |
+| Web server started a typical attack program, such as `whoami`, `curl` or a shell that waits for commands | high |
+| Program file in an upload folder of a website, such as `uploads/picture.php` | high |
+| Web server wrote a program file, such as `.php`, anywhere else | medium |
+
+Their limits:
+
+- **Installing or updating a plugin in the browser** raises the last one, because the web server then writes programs itself. If you do that often, add a [suppression](../README.md#suppressions) for a limited time.
+- **Websites that start programs on purpose,** for example to ping a host or to run a script in Python, raise "Web server started a typical attack program". PHP's `mail()`, ImageMagick, git and PHP itself aren't in its list.
+- **Names count.** Whoever copies `whoami` to another name gets past the list, unless the copy is in `/tmp` or has the name of a program file.
+- **Folders for caches are left out,** because frameworks write PHP there all the time, and so are files named `index.php` in upload folders, except for the last rule. Someone who knows this can hide a file there, but not the programs it starts.
+- **The critical ones don't prove that one caused the other.** They report that both happened on the same host within that time, in either order, because many web servers log a request only when it has ended.
+- **Containers:** the kernel sees programs in containers as well, if their user has the number of one of the users above. The event has the name that the host gives this number, which can be
+  a different one: nginx in its official container appeared as `uuidd` on a test machine with Debian. Files inside a container aren't watched.
 
 ### Rules from the Sigma project
 

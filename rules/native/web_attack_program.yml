@@ -1,0 +1,75 @@
+id: 5ef70a2a-7c98-49ba-bbaf-c2df52499242
+title: Web attack and a program started by the web server
+description: >
+  Within a minute, a request looked like an attack, and the web server's user started a program that somebody uses who
+  has broken in. The attack has probably worked. Disconnect the host, and look at the command line, at the requests from
+  that address, and at new files in the folder of the website. Either of the two can come first, because many web
+  servers log a request only when it has ended.
+level: critical
+type: threshold
+group_by: [host.name]
+window: 1m
+# The requests are of the category web, and the programs of the category process.
+distinct: event.category
+min_count: 2
+where:
+  - event.category: web
+    attributes.url.decoded|contains:
+      - '../../'
+      - '/etc/passwd'
+      - '/bin/sh'
+      - '/bin/bash'
+      - 'bash -i'
+      - '/dev/tcp/'
+      - '=whoami'
+      - ';whoami'
+      - '; whoami'
+      - '|whoami'
+      - '| whoami'
+      - '$(whoami'
+      - '`whoami'
+      - 'uname -a'
+      - ';id'
+      - '; id'
+      - '|id'
+      - '| id'
+      - '$(id)'
+      - '`id`'
+      - 'cat /etc/'
+      - 'wget http'
+      - 'curl http'
+      - 'php://input'
+      - 'php://filter'
+      - 'allow_url_include'
+      - '=system('
+      - 'shell_exec('
+      - 'call_user_func_array'
+      - 'getruntime().exec'
+      - '.__class__'
+      - '${jndi:'
+      - 'union select '
+      - 'into outfile'
+      - '/batch/v1'
+  - event.category: web
+    attributes.url.decoded|contains|all: ['/uploads/', '.php']
+  - event.category: web
+    attributes.user_agent.original|contains: ['${jndi:', '() { ', 'sqlmap/', 'wp2shell']
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [whoami, id, uname, hostname, ifconfig, ip, ss, netstat, route, iptables, nft, ps, w, last, crontab, wget, curl, nc, ncat, nc.openbsd, nc.traditional, socat, telnet, nmap, gcc, cc, sudo, su, passwd, chattr, base64, xxd, mkfifo]
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name|startswith: [python, perl, ruby]
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [sh, bash, dash, ash, zsh, ksh, busybox]
+    process.command_line|contains: ['/dev/tcp/', 'base64 -d', 'base64 --decode', 'bash -i', 'sh -i', 'curl ', 'wget ', 'mkfifo ', 'chmod +x', 'chmod 777', whoami, 'uname -', 'cat /etc/', '/dev/shm/', python, 'perl -e', 'perl -M', 'nc -', 'id;', ';id', '; id', 'eval ']
+  - attributes.audit.key: sentrix_web
+    event.action: process_start
+    event.outcome: success
+    process.name: [sh, bash, dash, ash, zsh, ksh, busybox]
+    process.command_line: [sh, bash, '/bin/sh', '/bin/bash', '/usr/bin/bash']
+tags: [attack.initial_access, attack.t1190, attack.execution, attack.t1059.004]

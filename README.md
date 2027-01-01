@@ -644,7 +644,18 @@ sudo sh sentrix-agent-linux.sh --web
 ```
 
 It adds every access log of nginx, Apache and Caddy in `/var/log/nginx`, `/var/log/apache2`, `/var/log/httpd` and `/var/log/caddy` to `inputs` in the agent's settings, and says which. It changes nothing
-about the web server. Together with `--audit` it takes both options. Run it again after adding a site with a log of its own.
+about the web server. Run it again after adding a site with a log of its own.
+
+An address shows that someone tried something, but seldom whether it worked. That is what the log of auditd adds. With both options, the kernel also records which programs the web server starts, and which files it
+changes in `/var/www`, `/srv/www`, `/srv/http` and `/usr/share/nginx/html`:
+
+```
+sudo sh sentrix-agent-linux.sh --audit --web
+```
+
+- **Who counts as the web server:** the users `www-data`, `nginx`, `apache`, `http`, `caddy` and `tomcat`, and whoever runs nginx, Apache, Caddy, lighttpd or PHP at that moment. Run it again after adding a site with a user of its own.
+  What these users do in a login of their own, through `sudo` or in a cron job isn't recorded. That is also true for a web server that somebody starts by hand instead of through systemd or Docker.
+- **Restart the web server** after the first installation of auditd, or the whole host. Otherwise the kernel doesn't record which files it changes.
 
 - **Containers.** Web servers in containers usually have no log file, and Docker keeps what they print where only root can read it. With the setting `"log-driver": "journald"` in `/etc/docker/daemon.json`, or with
   `logging: {driver: journald}` for a service in `compose.yaml`, it goes to the journal, which the agent reads anyway. Docker uses the setting only for containers that are created after it, and `docker logs` still works.
@@ -652,7 +663,7 @@ about the web server. Together with `--audit` it takes both options. Run it agai
 - **Caddy as a service** writes to the journal if its settings say `log` without a file. That needs no option at all. In a file, Caddy's log belongs to Caddy only, so give it a `mode` and a group that the agent can read.
 - **First start.** The agent reads the current file from its beginning, so the first alerts can be about requests before the installation.
 - **Private data.** Addresses can contain search words, e-mail addresses or tokens, and the SIEM stores them for 30 days. It is best if the application never puts such things in an address. In Caddy, a `filter` can remove parts of it.
-- **What it can't see.** What a form or an upload sends isn't in an access log, and neither are cookies. Many attacks are in there. An address shows that someone tried something, but seldom whether it worked.
+- **What it can't see.** What a form or an upload sends isn't in an access log, and neither are cookies. Many attacks are in there. auditd doesn't see harmful PHP that starts no program and writes no file, such as one that only reads the database.
 - **Other formats.** A line in another format is stored with the status `failed`, and the page "Health" counts it. If the format is JSON, `"source_type": "json"` reads it, but the rules for web servers then need the fields that [RULES.md](docs/RULES.md#fields) lists.
 
 ## Install the agent on a Windows host
