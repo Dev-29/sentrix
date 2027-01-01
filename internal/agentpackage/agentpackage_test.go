@@ -305,7 +305,7 @@ func TestStartOfTheLinuxPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, options := range [][]string{nil, {"--audit"}} {
+	for _, options := range [][]string{nil, {"--audit"}, {"--web"}, {"--audit", "--web"}, {"--web", "--audit"}} {
 		out, err := run(f.Data, dir+":"+system, options...)
 		want := "agent.json\naudit-rules.sh\nfiles.tar.gz\ninstall-agent.sh\nsiem-agent\nsiem-agent.service\n" +
 			strings.Join(append([]string{"https://siem.example:8444", fingerprint}, options...), " ") + "\nprogram siem-agent\x00\xff\n"
@@ -313,7 +313,7 @@ func TestStartOfTheLinuxPackage(t *testing.T) {
 			t.Errorf("%q: %v, got\n%q, want\n%q", options, err, out, want)
 		}
 	}
-	for _, options := range [][]string{{"--audti"}, {"--audit", "--audit"}, {"--help"}, {""}} {
+	for _, options := range [][]string{{"--audti"}, {"--audit", "--audit"}, {"--web", "--web"}, {"--audit --web"}, {"--web", "--audit", "--web"}, {"--help"}, {""}} {
 		if out, err := run(f.Data, dir+":"+system, options...); err == nil || !strings.HasPrefix(out, "Usage: sudo sh ") || strings.Contains(out, fingerprint) {
 			t.Errorf("%q: want how to use it, got %v, %s", options, err, out)
 		}

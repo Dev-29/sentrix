@@ -9,11 +9,13 @@ import (
 	"sentrix/internal/schema"
 )
 
-func FuzzSSHD(f *testing.F)  { fuzzMessage(f, "sshd") }
-func FuzzSudo(f *testing.F)  { fuzzMessage(f, "sudo") }
-func FuzzSu(f *testing.F)    { fuzzMessage(f, "su") }
-func FuzzNginx(f *testing.F) { fuzzLine(f, "nginx_access", "nginx.access") }
-func FuzzJSON(f *testing.F)  { fuzzLine(f, "json", "json") }
+func FuzzSSHD(f *testing.F)   { fuzzMessage(f, "sshd") }
+func FuzzSudo(f *testing.F)   { fuzzMessage(f, "sudo") }
+func FuzzSu(f *testing.F)     { fuzzMessage(f, "su") }
+func FuzzNginx(f *testing.F)  { fuzzLine(f, "nginx_access", "nginx.access") }
+func FuzzApache(f *testing.F) { fuzzLine(f, "apache_access", "apache.access") }
+func FuzzCaddy(f *testing.F)  { fuzzLine(f, "caddy_access", "caddy.access") }
+func FuzzJSON(f *testing.F)   { fuzzLine(f, "json", "json") }
 
 func FuzzJournald(f *testing.F) { fuzzLine(f, "journald", "journald") }
 func FuzzWindows(f *testing.F)  { fuzzLine(f, "windows", "windows.eventlog") }

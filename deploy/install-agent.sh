@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the agent on this host, or updates it. The package from the page "Agents"
 # holds this script and starts it. docs/GUIDE.md explains it.
-# Usage: sudo sh install-agent.sh <https://server:8444> <fingerprint of the CA> [--audit]
+# Usage: sudo sh install-agent.sh <https://server:8444> <fingerprint of the CA> [--audit] [--web]
 # siem-agent, siem-agent.service, agent.json and audit-rules.sh must be in the same folder.
 # The script asks for the enrolment token. Safe to run again: it keeps the settings, the
 # identity and the events that wait, and goes on where it stopped.
@@ -9,13 +9,23 @@
 # With --audit, it also sets up auditd: the kernel then records who tries to open secret
 # files, changes cron jobs or services, or starts programs from /tmp, and the agent sends
 # that too. It installs auditd with apt-get if it is missing.
+#
+# With --web, the agent also reads the access logs of nginx, Apache and Caddy that it finds
+# in their usual places.
 set -eu
 
 fail() { echo "install-agent.sh: $*" >&2; exit 1; }
-audit=""
-[ $# != 3 ] || [ "$3" != --audit ] || audit=yes
-[ $# = 2 ] || [ "$audit" ] || { sed -n 's/^# \(Usage:\)/\1/p' "$0" >&2; exit 2; }
-server=$1 fingerprint=$2
+usage() { sed -n 's/^# \(Usage:\)/\1/p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || usage
+server=$1 fingerprint=$2 audit="" web=""
+shift 2
+for option in "$@"; do
+  case "$option$audit$web" in
+    --audit | --audit--web) audit=--audit ;;
+    --web | --web--audit) web=--web ;;
+    *) usage ;;
+  esac
+done
 program=/usr/local/bin/siem-agent config=/etc/siem-agent/agent.json state=/var/lib/siem-agent
 unit=/etc/systemd/system/siem-agent.service
 cd "$(dirname "$0")"
@@ -109,7 +119,7 @@ record_files() {
   ! auditctl -l | grep -qv -e sentrix_ -e '^No rules' ||
     echo "NOTE: auditd has other rules too, and they stay. What they record already comes with their key, and the SIEM's rules for auditd don't look at it."
 
-  grep -q '"linux.audit"' $config || add_input ||
+  grep -q '"linux.audit"' $config || add_input "$audit_input" ||
     { echo "Add this to \"inputs\" in $config, and restart the service siem-agent: $audit_input" >&2; return 1; }
 }
 
@@ -135,14 +145,38 @@ recorded() {
 
 add_input() {
   cp -p $config $config.new &&
-    sed -i -e 's|"inputs" *: *\[ *$|&\n    '"$audit_input"',|; t' -e 's|"inputs" *: *\[|&'"$audit_input"', |' $config.new &&
-    grep -q '"linux.audit"' $config.new && $program check-config --config $config.new >/dev/null && mv $config.new $config && return
+    sed -i -e 's|"inputs" *: *\[ *$|&\n    '"$1"',|; t' -e 's|"inputs" *: *\[|&'"$1"', |' $config.new &&
+    grep -qF "$1" $config.new && $program check-config --config $config.new >/dev/null && mv $config.new $config && return
   rm -f $config.new
   return 1
 }
 
+# Adds the logs of web servers. The names are those of Debian, Ubuntu, Fedora and of Caddy's
+# documentation.
+read_web_logs() {
+  web_logs=""
+  for log in /var/log/nginx/*access*.log /var/log/apache2/*access*.log /var/log/httpd/*access_log /var/log/caddy/*.log; do
+    [ -f "$log" ] || continue
+    case "$log" in
+      *[!A-Za-z0-9/._-]*) echo "NOTE: not read, because of the characters in its name: $log"; continue ;;
+      /var/log/nginx/*) type=nginx.access ;;
+      /var/log/caddy/*) type=caddy.access ;;
+      *) type=apache.access ;;
+    esac
+    runuser -u siem-agent -- head -c 1 "$log" >/dev/null 2>&1 ||
+      { echo "NOTE: not read, because the agent's group adm may not open it: $log"; continue; }
+    grep -qF "\"$log\"" $config || add_input '{"path": "'"$log"'", "source_type": "'$type'", "timezone": "UTC"}' ||
+      { echo "NOTE: not read, because it can't be added to $config: $log"; continue; }
+    web_logs="$web_logs $log"
+  done
+  if command -v docker >/dev/null && driver="$(docker info --format '{{.LoggingDriver}}' 2>/dev/null)" && [ "$driver" != journald ]; then
+    echo "NOTE: Docker writes the logs of containers where the agent can't read them (${driver:-unknown}). docs/GUIDE.md says how they get to the journal."
+  fi
+}
+
 audit_failed="" records="auditd records"
 [ ! "$audit" ] || record_files || audit_failed=yes
+[ ! "$web" ] || read_web_logs
 
 systemctl enable --quiet siem-agent
 systemctl restart siem-agent
@@ -152,6 +186,11 @@ if [ "$enrolled" ]; then
   echo "Updated: $($program version) is running. Settings and identity were kept."
 else
   echo "Done: $($program version) is running. Look at the page \"Agents\": this computer reports there within seconds."
+fi
+if [ "$web" ] && [ "$web_logs" ]; then
+  echo "The agent reads the requests to the web server from:$web_logs"
+elif [ "$web" ]; then
+  echo "NOTE: there is no access log of nginx, Apache or Caddy in the usual places. docs/GUIDE.md says how to add another one. Caddy and containers that write to the journal need nothing else."
 fi
 if [ "$audit_failed" ]; then
   fail "the agent runs, but without the log of auditd. When the cause is gone, run this again with --audit"

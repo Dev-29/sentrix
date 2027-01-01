@@ -155,11 +155,14 @@ const linuxSettings = `{
 const linuxStart = `#!/bin/sh
 # Installs the Sentrix agent on this computer, or updates it. It asks for a token, which
 # an admin creates on the page "Agents".
-# Usage: sudo sh sentrix-agent-linux.sh [--audit]
+# Usage: sudo sh sentrix-agent-linux.sh [--audit] [--web]
 # With --audit, it also sets up auditd, which records files and programs. The agent sends
-# that too. docs/GUIDE.md explains it.
+# that too. With --web, it also reads the logs of a web server. docs/GUIDE.md explains it.
 set -eu
-case "$#$*" in 0 | 1--audit) ;; *) echo "Usage: sudo sh $0 [--audit]" >&2; exit 2 ;; esac
+case "$#$*" in
+  0 | 1--audit | 1--web | "2--audit --web" | "2--web --audit") ;;
+  *) echo "Usage: sudo sh $0 [--audit] [--web]" >&2; exit 2 ;;
+esac
 [ "$(id -u)" = 0 ] || { echo "It needs root rights: sudo sh $0" >&2; exit 1; }
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

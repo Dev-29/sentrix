@@ -1,0 +1,1 @@
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [01/Jan/2027:10:00:00 +0000] \"GET /geoserver/ows?service=wfs&request=GetFeature&typeName=a&CQL_FILTER=strStartsWith%28x%2C%27x%27%27%29+%3D+true+and+1%3D%28SELECT+1%29+--+%27%29+%3D+true HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}

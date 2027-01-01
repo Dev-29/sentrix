@@ -88,12 +88,12 @@ type eventSource struct {
 
 // logSources is by category, product and service.
 var logSources = map[[3]string]eventSource{
-	{"", "linux", "auth"}:      {linuxAuth, schema.Lookup},
-	{"", "linux", "sshd"}:      {both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")), schema.Lookup},
-	{"", "linux", "sudo"}:      {both(linuxAuth, is("process.name", "sudo")), schema.Lookup},
-	{"", "linux", "auditd"}:    {is("source_type", "linux.audit"), schema.Lookup},
-	{"webserver", "", ""}:      {is("source_type", "nginx.access"), schema.Lookup},
-	{"webserver", "nginx", ""}: {is("source_type", "nginx.access"), schema.Lookup},
+	{"", "linux", "auth"}:      {linuxAuth, ownField},
+	{"", "linux", "sshd"}:      {both(linuxAuth, is("process.name", "sshd", "sshd-session", "sshd-auth")), ownField},
+	{"", "linux", "sudo"}:      {both(linuxAuth, is("process.name", "sudo")), ownField},
+	{"", "linux", "auditd"}:    {is("source_type", "linux.audit"), ownField},
+	{"webserver", "", ""}:      {is("event.category", "web"), webField},
+	{"webserver", "nginx", ""}: {is("source_type", "nginx.access"), webField},
 
 	{"process_creation", "windows", ""}: {windows("event.action", "process_start"), processField},
 	{"ps_script", "windows", ""}:        {windows("event.action", "powershell_script"), windowsField},
@@ -122,6 +122,38 @@ var logSources = map[[3]string]eventSource{
 	{"sysmon_status", "windows", ""}:        {windows("event.action", "sysmon_state_change", "sysmon_config_change"), sysmonField},
 	{"sysmon_error", "windows", ""}:         {windows("event.action", "sysmon_error"), sysmonField},
 	{"", "windows", "sysmon"}:               {windows("attributes.winlog.channel", "Microsoft-Windows-Sysmon/Operational"), sysmonField},
+}
+
+// webFields are the names that public rules have for the parts of a request, from the logs of
+// IIS. In these rules, cs-uri-query is the whole address and not only what follows the
+// question mark. It can be written in the way it was sent or decoded.
+var webFields = map[string][]string{
+	"cs-uri-query":  {"url.decoded", "url.path", "url.query"},
+	"cs-uri":        {"url.decoded", "url.path", "url.query"},
+	"cs-uri-stem":   {"url.path"},
+	"cs-method":     {"http.request.method"},
+	"cs-host":       {"url.domain"},
+	"cs-referer":    {"http.request.referrer"},
+	"cs-user-agent": {"user_agent.original"},
+	"sc-status":     {"http.response.status_code"},
+	anyText:         {"url.decoded", "url.path", "url.query", "http.request.referrer", "user_agent.original"},
+}
+
+func webField(name string) []schema.Field {
+	switch name {
+	case "c-ip":
+		name = "source.ip"
+	case "cs-username":
+		name = "user.name"
+	}
+	var fields []schema.Field
+	for _, attribute := range webFields[name] {
+		fields = append(fields, ownField(schema.AttributePrefix+attribute)...)
+	}
+	if fields == nil {
+		return ownField(name)
+	}
+	return fields
 }
 
 func windows(name string, values ...string) clickhouse.Condition {
@@ -154,11 +186,11 @@ var processFields = map[string]string{
 
 const eventData = schema.AttributePrefix + "winlog.event_data."
 
-func processField(name string) (schema.Field, bool) {
+func processField(name string) []schema.Field {
 	if own, ok := processFields[name]; ok {
 		name = own
 	}
-	return schema.Lookup(name)
+	return ownField(name)
 }
 
 var valueName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_ ]*$`)
@@ -166,9 +198,9 @@ var valueName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_ ]*$`)
 // windowsField reads the names of the values in an event of Windows. There are thousands,
 // so any name is possible. Data stands for values without a name, which can't be told
 // apart.
-func windowsField(name string) (schema.Field, bool) {
-	if f, ok := schema.Lookup(name); ok {
-		return f, true
+func windowsField(name string) []schema.Field {
+	if own := ownField(name); own != nil {
+		return own
 	}
 	switch name {
 	case "EventID":
@@ -178,23 +210,23 @@ func windowsField(name string) (schema.Field, bool) {
 	case "Provider_Name":
 		name = "attributes.winlog.provider_name"
 	case "Data":
-		return schema.Field{}, false
+		return nil
 	default:
 		if !valueName.MatchString(name) {
-			return schema.Field{}, false
+			return nil
 		}
 		name = eventData + name
 	}
-	return schema.Lookup(name)
+	return ownField(name)
 }
 
 var wordStart = regexp.MustCompile(`([a-z])_?([A-Z])`)
 
 // defenderField reads names such as NewValue in public rules. Defender's log has them
 // with spaces, as New Value.
-func defenderField(name string) (schema.Field, bool) {
-	if f, ok := schema.Lookup(name); ok {
-		return f, true
+func defenderField(name string) []schema.Field {
+	if own := ownField(name); own != nil {
+		return own
 	}
 	if name != "EventID" && name != "Provider_Name" {
 		name = wordStart.ReplaceAllString(name, "$1 $2")
@@ -220,9 +252,9 @@ var sysmonFields = map[string]string{
 	"DestinationIp|cidr": "destination.ip",
 }
 
-func sysmonField(name string) (schema.Field, bool) {
+func sysmonField(name string) []schema.Field {
 	if own, ok := sysmonFields[name]; ok {
-		return schema.Lookup(own)
+		return ownField(own)
 	}
 	return windowsField(name)
 }

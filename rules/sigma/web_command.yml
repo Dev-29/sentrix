@@ -1,0 +1,79 @@
+title: Command or code in a web request
+id: 06dc5140-671c-48be-b519-d736bdeaeb81
+status: test
+description: >
+  The address or the user agent of a request contains a command for a shell, code in PHP, Java or Python, or a
+  calculation with which attackers test whether a template runs what they send. The attempt may have failed.
+  Look for programs that the web server started at that time.
+date: 2027-01-01
+tags:
+  - attack.initial_access
+  - attack.t1190
+  - attack.execution
+  - attack.t1059
+logsource:
+  category: webserver
+detection:
+  shell:
+    attributes.url.decoded|contains:
+      - '/bin/sh'
+      - '/bin/bash'
+      - 'cat /etc/'
+      - '=whoami'
+      - ';whoami'
+      - '; whoami'
+      - '|whoami'
+      - '| whoami'
+      - '$(whoami'
+      - '`whoami'
+      - '=uname -a'
+      - '|id'
+      - '| id'
+      - '$(id)'
+      - '`id`'
+      - ';id;'
+      - 'wget http'
+      - 'curl http'
+      - 'chmod 777'
+      - 'chmod +x'
+      - 'bash -i'
+      - '/dev/tcp/'
+  shell_end:
+    attributes.url.decoded|endswith:
+      - ';id'
+      - '; id'
+  code:
+    attributes.url.decoded|contains:
+      - 'php://input'
+      - 'php://filter'
+      - 'data://text/plain'
+      - 'expect://'
+      - 'allow_url_include'
+      - 'auto_prepend_file'
+      - '<\?php'
+      - 'phpinfo()'
+      - '=system('
+      - 'shell_exec('
+      - 'passthru('
+      - 'call_user_func_array'
+      - 'base64_decode('
+      - 'getruntime().exec'
+      - 'processbuilder('
+      - '__import__('
+      - '.__class__'
+  template:
+    attributes.url.decoded|contains:
+      - '{{7\*7'
+      - '${7\*7'
+      - '#{7\*7'
+      - '<%=7\*7'
+      - '<%= 7\*7'
+      - '{{config'
+      - '{{self'
+      - 'freemarker.template.utility'
+  shellshock:
+    attributes.user_agent.original|contains: '() { '
+  condition: 1 of shell* or code or template
+falsepositives:
+  - Forums, documentation and searches about programming
+level: medium

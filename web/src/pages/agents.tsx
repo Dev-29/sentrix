@@ -217,6 +217,7 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
   const [system, setSystem] = useState<System>('linux')
   const [address, setAddress] = useState('')
   const [choice, setChoice] = useState<'' | 'more' | 'sysmon'>('')
+  const [webLogs, setWebLogs] = useState(false)
   const [minutes, setMinutes] = useState('15')
   const [token, setToken] = useState<Token>()
   const { busy, error, run } = useAction()
@@ -277,16 +278,28 @@ function AddAgent({ list, joined, onToken }: { list: AgentList; joined: Agent[];
                   {system === 'windows' && <option value="sysmon">Also connections, DNS and the registry</option>}
                 </select>
               </label>
+              {system === 'linux' && (
+                <label className="choice">
+                  <input type="checkbox" checked={webLogs} onChange={(e) => setWebLogs(e.target.checked)} /> Also its web server
+                </label>
+              )}
             </div>
             {system === 'linux' ? (
               <>
                 <p>Copy the package to the host. Run this there, in the folder with the file:</p>
-                <Secret label="Command" value={`sudo sh sentrix-agent-linux.sh${more ? ' --audit' : ''}`} />
+                <Secret label="Command" value={`sudo sh sentrix-agent-linux.sh${more ? ' --audit' : ''}${webLogs ? ' --web' : ''}`} />
                 {more && (
                   <p>
                     This also sets up <strong>auditd</strong>, and installs it if it is missing. The kernel then records who tries to open secret files, changes
                     cron jobs, services or accounts, or starts programs from <code>/tmp</code>. Rules that auditd already has stay as they are. It also
                     works on a host that has the agent already.
+                  </p>
+                )}
+                {webLogs && (
+                  <p>
+                    The agent then also reads the access logs of <strong>nginx</strong>, <strong>Apache</strong> and <strong>Caddy</strong>, from the beginning
+                    of the current file on. Their addresses can contain private data, such as search words or tokens. Containers need a setting in Docker first:
+                    the guide describes it.
                   </p>
                 )}
               </>

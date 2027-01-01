@@ -1,0 +1,20 @@
+id: aab05e47-19bc-4b23-baf3-f1319ba89ebe
+title: WordPress password guessing
+description: >
+  An address tries to log in to WordPress at least 20 times within 5 minutes. The login page answers a wrong password
+  with a normal page (200) and a right one with a redirect (302), so look for that from the same address. Requests to
+  xmlrpc.php count too, because one can try passwords there. Some apps and plugins also use it.
+level: medium
+type: threshold
+group_by: [source.ip, host.name]
+window: 5m
+where:
+  - event.category: web
+    attributes.http.request.method: POST
+    attributes.http.response.status_code: 200
+    attributes.url.path|endswith: /wp-login.php
+  - event.category: web
+    attributes.http.request.method: POST
+    attributes.url.path|endswith: /xmlrpc.php
+min_count: 20
+tags: [attack.credential_access, attack.t1110]

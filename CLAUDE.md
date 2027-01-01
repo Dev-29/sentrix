@@ -53,7 +53,7 @@ make chaos             # 5 runs with random faults for each of files, journald a
 
 - Integration tests use the `integration` build tag and `internal/testenv`, which gives each test its
   own databases and streams. End-to-end tests use the `e2e` tag, chaos tests `chaos`, the load test `load`, all with `test/stack`.
-- `make test-install` runs every `sh` block of the chapters it tests in `docs/OPERATIONS.md` and of "Read the log of auditd" in `README.md`, exactly as written. Each threat in
+- `make test-install` runs every `sh` block of the chapters it tests in `docs/OPERATIONS.md` and of "Read the log of auditd" and "Watch a web server" in `README.md`, exactly as written. Each threat in
   `docs/THREAT_MODEL.md` needs a test that exists or an accepted risk; `make test` checks that.
 - Parser samples and golden files are in `test/testdata/parsers`. After a wanted change, run
   `go test ./internal/processor/parsers -run TestGolden -update` and read the whole diff.

@@ -16,12 +16,14 @@ import (
 type parser func(envelope.Envelope) (schema.Event, error)
 
 var bySourceType = map[string]parser{
-	"linux.auth":   linuxAuth,
-	"nginx.access": nginxAccess,
-	"json":         jsonLine,
-	"syslog":       syslogRecord,
-	"journald":     journaldEntry,
-	"linux.audit":  auditEvent,
+	"linux.auth":    linuxAuth,
+	"nginx.access":  nginxAccess,
+	"apache.access": apacheAccess,
+	"caddy.access":  caddyAccess,
+	"json":          jsonLine,
+	"syslog":        syslogRecord,
+	"journald":      journaldEntry,
+	"linux.audit":   auditEvent,
 
 	"windows.eventlog": windowsEvent,
 }

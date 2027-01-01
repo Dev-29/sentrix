@@ -23,12 +23,14 @@ const samples = "../../../test/testdata/parsers"
 // The lines in the .log files come from real programs, with changed addresses,
 // host names and key fingerprints. The ones with ISO dates are from Debian 13
 // (OpenSSH 10.0, sudo 1.9.16, su from util-linux), those with classic dates from
-// Ubuntu 18.04 (OpenSSH 7.6, su from shadow). nginx was 1.30. The lines in
-// json.log were written by hand in the formats of common loggers. The first seven
+// Ubuntu 18.04 (OpenSSH 7.6, su from shadow). nginx was 1.30, Apache 2.4.72 and Caddy
+// 2.11.9. The last four lines in apache_access.log were written by hand, and so were those in
+// caddy_access.log from the first with X-Forwarded-For on. The lines in json.log were written by hand in the formats of common loggers. The first seven
 // lines in syslog.log were sent by logger, Python and rsyslog, five others are
 // examples from RFC 3164 and RFC 5424, and the rest were written by hand. In
 // journald.log the entries with a cursor are from systemd 257 on Debian 13, where
-// logger and a copy of it called sudo wrote the forged ones. In
+// logger and a copy of it called sudo wrote the forged ones. The first five with a
+// CONTAINER_NAME are from Docker 28.5, and the last five were written by hand. In
 // audit.log, the events before 09:50 are from auditd 4.0 on Debian 13, with other names,
 // and the rest were written by hand.
 //
@@ -41,6 +43,8 @@ var golden = []struct{ file, sourceType, timezone string }{
 	{"sudo", "linux.auth", "UTC"},
 	{"su", "linux.auth", "UTC"},
 	{"nginx_access", "nginx.access", "UTC"},
+	{"apache_access", "apache.access", "UTC"},
+	{"caddy_access", "caddy.access", "UTC"},
 	{"json", "json", "Asia/Dubai"},
 	{"syslog", "syslog", "UTC"},
 	{"journald", "journald", "UTC"},

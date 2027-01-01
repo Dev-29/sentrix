@@ -274,9 +274,11 @@ The `source_type` of an agent's input chooses the parser:
 |---|---|
 | `linux.auth` | `auth.log` or `secure` with classic or ISO dates: sshd, sudo, su, and PAM lines of any program |
 | `nginx.access` | nginx's `combined` format, the common format, and `combined` followed by `"$http_x_forwarded_for"` |
+| `apache.access` | the same formats of Apache, and Debian's `vhost_combined`, which starts with the name of the site |
+| `caddy.access` | the access log of Caddy in JSON, which is its default |
 | `json` | one JSON object per line |
 | `syslog` | the header of any syslog message, from the network or from a file such as `/var/log/syslog`: time, program, process ID, facility, severity and the structured data of RFC 5424 |
-| `journald` | entries of systemd's journal, see [Read the journal of systemd](#read-the-journal-of-systemd): time, program, process, unit, user ID, facility and severity, and the messages that `linux.auth` knows |
+| `journald` | entries of systemd's journal, see [Read the journal of systemd](#read-the-journal-of-systemd): time, program, process, unit, user ID, facility and severity, and the messages that `linux.auth` knows. Also [requests to web servers in containers](#watch-a-web-server) |
 | `linux.audit` | the log of auditd, see [Read the log of auditd](#read-the-log-of-auditd): files, started programs, changes to auditd itself, accounts, services and logins |
 | `windows.eventlog` | events of the Windows Event Log as XML, see [Install the agent on a Windows host](#install-the-agent-on-a-windows-host): logins, started processes, installed services and cleared logs. The values of all other events become attributes |
 
@@ -323,8 +325,10 @@ Good to know when you search or write rules:
   | Defender 5007, 5013 | `antivirus_setting_changed` | the outcome is `failure` if Defender refused the change (5013) |
 
   The other values are in attributes such as `winlog.event_id` and `winlog.event_data.TargetUserSid`. The text that the Event Viewer shows isn't in the event.
-- **nginx behind a proxy.** `source.ip` is the address that connected, so it is the proxy's unless you set up nginx's
-  `real_ip` module. The `X-Forwarded-For` header is only an attribute, because anyone can send it.
+- **Web requests.** Each request is there as the web server wrote it, in `url.path` and `url.query`, and once more in `url.decoded` for rules and searches: there, `%27` is `'` even if it was
+  encoded twice, a `+` in the query is a blank, and comments in SQL are at the end, so that `UNION/*x*/SELECT` reads `UNION SELECT`. `raw` always has the original.
+- **A web server behind a proxy.** `source.ip` is the address that connected, so it is the proxy's unless the web server knows better: with `real_ip` in nginx, `mod_remoteip` in Apache
+  or `trusted_proxies` in Caddy. The `X-Forwarded-For` header is only an attribute, because anyone can send it.
 - **JSON.** Names of the SIEM's own schema, such as `user.name` or `{"source": {"ip": ...}}`, fill those fields.
   The time comes from `@timestamp`, `timestamp`, `time` or `ts`. Everything else becomes an attribute, up to
   200 per event. A line can't set what the SIEM decides, such as `agent.id` or `threat.match`.
@@ -630,6 +634,26 @@ Without the option, nothing about auditd is changed.
 - **To undo it,** delete `/etc/audit/rules.d/sentrix.rules`, remove the entry from `inputs`, and start the host again.
 - **What it can't do.** Whoever is root can turn it off. The SIEM reports that, but then the host is blind. `kill -9` leaves no trace at all. The kernel doesn't tell containers
   from the host. And io_uring, another way to open files, isn't covered by these rules.
+
+### Watch a web server
+
+The rules for web servers look for attacks in the addresses that visitors ask for. The package from the page "Agents" finds the logs with one option, on a new host or on one that already has the agent:
+
+```sh
+sudo sh sentrix-agent-linux.sh --web
+```
+
+It adds every access log of nginx, Apache and Caddy in `/var/log/nginx`, `/var/log/apache2`, `/var/log/httpd` and `/var/log/caddy` to `inputs` in the agent's settings, and says which. It changes nothing
+about the web server. Together with `--audit` it takes both options. Run it again after adding a site with a log of its own.
+
+- **Containers.** Web servers in containers usually have no log file, and Docker keeps what they print where only root can read it. With the setting `"log-driver": "journald"` in `/etc/docker/daemon.json`, or with
+  `logging: {driver: journald}` for a service in `compose.yaml`, it goes to the journal, which the agent reads anyway. Docker uses the setting only for containers that are created after it, and `docker logs` still works.
+  A line counts as a request if all of it has the form of an access log of nginx, Apache or Caddy. The name of the container is in `container.name`.
+- **Caddy as a service** writes to the journal if its settings say `log` without a file. That needs no option at all. In a file, Caddy's log belongs to Caddy only, so give it a `mode` and a group that the agent can read.
+- **First start.** The agent reads the current file from its beginning, so the first alerts can be about requests before the installation.
+- **Private data.** Addresses can contain search words, e-mail addresses or tokens, and the SIEM stores them for 30 days. It is best if the application never puts such things in an address. In Caddy, a `filter` can remove parts of it.
+- **What it can't see.** What a form or an upload sends isn't in an access log, and neither are cookies. Many attacks are in there. An address shows that someone tried something, but seldom whether it worked.
+- **Other formats.** A line in another format is stored with the status `failed`, and the page "Health" counts it. If the format is JSON, `"source_type": "json"` reads it, but the rules for web servers then need the fields that [RULES.md](docs/RULES.md#fields) lists.
 
 ## Install the agent on a Windows host
 

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,49 @@ func TestAgentPackage(t *testing.T) {
 		t.Error("the new agent doesn't run, or wouldn't after a restart")
 	}
 	arrives("bob", "web10")
+
+	// With --web, it also reads the logs of web servers, as far as it may.
+	line := func(path string) string {
+		return `203.0.113.9 - - [` + time.Now().UTC().Format("02/Jan/2006:15:04:05 -0700") + `] "GET ` + path + ` HTTP/1.1" 200 3 "-" "x"`
+	}
+	caddy := fmt.Sprintf(`{"ts":%d,"logger":"http.log.access","request":{"remote_ip":"203.0.113.9","method":"GET","uri":"/of%%2Dcaddy"},"status":200}`, time.Now().Unix())
+	for path, text := range map[string]string{
+		"nginx/access.log": line("/of%2Dnginx"), "nginx/shop.access.log": line("/of%2Dshop"), "nginx/error.log": "x", "nginx/access.log.1": line("/old"),
+		"nginx/secret_access.log": line("/secret"), "nginx/a b_access.log": line("/blank"),
+		"apache2/other_vhosts_access.log": "shop.example:80 " + line("/of%2Dapache"), "caddy/access.log": caddy,
+	} {
+		host.Run(t, text+"\n", `umask 027; f="/var/log/`+path+`"; mkdir -p -m 755 "${f%/*}"; cat >"$f"; chgrp adm "$f"`)
+	}
+	sh("chmod 600 /var/log/nginx/secret_access.log")
+	logs := []string{"/var/log/nginx/access.log", "/var/log/nginx/shop.access.log", "/var/log/apache2/other_vhosts_access.log", "/var/log/caddy/access.log"}
+	out = sh(install + " --web")
+	t.Logf("with --web:\n%s", out)
+	for _, want := range []string{
+		"web server from: " + strings.Join(logs, " "), "may not open it: /var/log/nginx/secret_access.log\n", "characters in its name: /var/log/nginx/a b_access.log\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("want %q", want)
+		}
+	}
+	var read []string
+	for _, in := range settings().Inputs {
+		read = append(read, in.Path)
+	}
+	slices.Sort(read)
+	if want := append([]string{""}, slices.Sorted(slices.Values(logs))...); !slices.Equal(read, want) { // the first is the journal
+		t.Errorf("inputs %q, want %q", read, want)
+	}
+	for _, server := range []string{"nginx", "shop", "apache", "caddy"} {
+		testenv.Eventually(t, 40*time.Second, "a request to "+server, func() bool {
+			return slices.ContainsFunc(all(t, s), func(e schema.Event) bool {
+				return e.EventCategory == "web" && e.Attributes["url.decoded"] == "/of-"+server
+			})
+		})
+	}
+	before = sh(kept)
+	if sh(install + " --web"); sh(kept) != before {
+		t.Error("the same again changed something")
+	}
 
 	// An agent that works isn't moved to another address by accident.
 	pack("other.sh", "localhost")

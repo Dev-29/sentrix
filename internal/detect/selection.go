@@ -29,7 +29,7 @@ func ParseSuppression(text string) (clickhouse.Condition, error) {
 	if doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
 		root = doc.Content[0]
 	}
-	c, err := selection(root, schema.Lookup)
+	c, err := selection(root, ownField)
 	if err != nil {
 		return clickhouse.Condition{}, err
 	}
@@ -39,12 +39,25 @@ func ParseSuppression(text string) (clickhouse.Condition, error) {
 	return c, nil
 }
 
-// fieldNames finds the field that a name in a rule stands for.
-type fieldNames func(name string) (schema.Field, bool)
+// fieldNames finds the fields that a name in a rule stands for. If there are several, one
+// of them must fit. If there is none, the name is unknown.
+type fieldNames func(name string) []schema.Field
+
+// anyText is the name that fieldNames gets for a text that a rule looks for without naming
+// a field. It can't be in a rule, where a | ends the name.
+const anyText = "|"
+
+// ownField finds a field by the name that the SIEM itself has for it.
+func ownField(name string) []schema.Field {
+	if f, ok := schema.Lookup(name); ok {
+		return []schema.Field{f}
+	}
+	return nil
+}
 
 // selection reads a Sigma search identifier, which is also the form of where in
 // native rules: names with values that must all fit, or a list of such mappings
-// of which one must fit.
+// of which one must fit. Where events have fields for it, the list can have texts too.
 func selection(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	switch n.Kind {
 	case yaml.MappingNode:
@@ -52,10 +65,11 @@ func selection(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	case yaml.SequenceNode:
 		var options []clickhouse.Condition
 		for _, item := range n.Content {
+			read := allFields
 			if item.Kind != yaml.MappingNode {
-				return clickhouse.Condition{}, at(item, errors.New("keyword searches aren't supported; name a field, such as raw|contains"))
+				read = keyword
 			}
-			c, err := allFields(item, fields)
+			c, err := read(item, fields)
 			if err != nil {
 				return clickhouse.Condition{}, err
 			}
@@ -65,6 +79,15 @@ func selection(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
 	default:
 		return clickhouse.Condition{}, at(n, errors.New("want fields with values, such as user.name: root"))
 	}
+}
+
+// keyword reads a text that can be anywhere in an event.
+func keyword(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
+	anywhere := fields(anyText)
+	if anywhere == nil {
+		return clickhouse.Condition{}, at(n, errors.New("keyword searches are supported only for web servers; name a field, such as raw|contains"))
+	}
+	return compare("keyword", anywhere, clickhouse.Contains, n)
 }
 
 func allFields(n *yaml.Node, fields fieldNames) (clickhouse.Condition, error) {
@@ -126,8 +149,8 @@ func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, erro
 		return clickhouse.Condition{}, at(n, fmt.Errorf(format, args...))
 	}
 	name, modifier, modified := strings.Cut(key.Value, "|")
-	f, ok := fields(name)
-	if !ok {
+	found := fields(name)
+	if found == nil {
 		return fail(key, "unknown field %q; use the SIEM's own names, such as source.ip or attributes.url.path", name)
 	}
 	op, together, dashes := clickhouse.Is, clickhouse.Any, false
@@ -136,6 +159,7 @@ func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, erro
 		if modifier == "contains|windash" {
 			first, dashes = "contains", true
 		}
+		var ok bool
 		if op, ok = modifiers[first]; !ok {
 			return fail(key, "the modifier %q isn't supported; use one of contains, startswith, endswith or cidr, one of them with |all, or contains|windash", modifier)
 		}
@@ -145,8 +169,8 @@ func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, erro
 	}
 	if op == clickhouse.InNetwork {
 		// Sysmon's addresses are text for the other modifiers, as in public rules.
-		if address, ok := fields(name + "|cidr"); ok && address.Type == "IPv6" {
-			f = address
+		if address := fields(name + "|cidr"); address != nil && address[0].Type == "IPv6" {
+			found = address
 		}
 	}
 	values := []*yaml.Node{value}
@@ -157,34 +181,53 @@ func field(key, value *yaml.Node, fields fieldNames) (clickhouse.Condition, erro
 	}
 	var options []clickhouse.Condition
 	for _, v := range values {
-		if v.Kind != yaml.ScalarNode {
-			return fail(v, "%s: want a value or a list of values", name)
-		}
-		if v.Tag == "!!null" || v.Value == "" {
-			return fail(v, "%s: null and empty values aren't supported, because the SIEM doesn't tell a missing value from an empty one", name)
-		}
-		variants := []string{v.Value} // the text as it is written: NO stays NO
-		if dashes {
-			var err error
-			if variants, err = withOtherDashes(v.Value); err != nil {
+		variants := []*yaml.Node{v}
+		if dashes && v.Kind == yaml.ScalarNode {
+			texts, err := withOtherDashes(v.Value)
+			if err != nil {
 				return fail(v, "%s: %w", name, err)
 			}
-		}
-		for _, text := range variants {
-			c := clickhouse.Condition{Op: op, Field: f, Value: text}
-			if f.Type == "String" && op != clickhouse.InNetwork {
-				var err error
-				if c.Op, c.Value, err = wildcards(op, text); err != nil {
-					return fail(v, "%s: %w", name, err)
-				}
+			variants = nil
+			for _, text := range texts {
+				other := *v
+				other.Value = text
+				variants = append(variants, &other)
 			}
-			if err := c.Validate(); err != nil {
-				return clickhouse.Condition{}, at(v, err)
+		}
+		for _, variant := range variants {
+			c, err := compare(name, found, op, variant)
+			if err != nil {
+				return clickhouse.Condition{}, err
 			}
 			options = append(options, c)
 		}
 	}
 	return combine(together, options, value)
+}
+
+// compare reads one value, which must fit one of the fields.
+func compare(name string, fields []schema.Field, op clickhouse.Op, v *yaml.Node) (clickhouse.Condition, error) {
+	if v.Kind != yaml.ScalarNode {
+		return clickhouse.Condition{}, at(v, fmt.Errorf("%s: want a value or a list of values", name))
+	}
+	if v.Tag == "!!null" || v.Value == "" {
+		return clickhouse.Condition{}, at(v, fmt.Errorf("%s: null and empty values aren't supported, because the SIEM doesn't tell a missing value from an empty one", name))
+	}
+	var options []clickhouse.Condition
+	for _, f := range fields {
+		c := clickhouse.Condition{Op: op, Field: f, Value: v.Value} // the text as it is written: NO stays NO
+		if f.Type == "String" && op != clickhouse.InNetwork {
+			var err error
+			if c.Op, c.Value, err = wildcards(op, v.Value); err != nil {
+				return clickhouse.Condition{}, at(v, fmt.Errorf("%s: %w", name, err))
+			}
+		}
+		if err := c.Validate(); err != nil {
+			return clickhouse.Condition{}, at(v, err)
+		}
+		options = append(options, c)
+	}
+	return combine(clickhouse.Any, options, v)
 }
 
 // wildcards applies Sigma's rules for *, ? and backslashes. A * at an end of the

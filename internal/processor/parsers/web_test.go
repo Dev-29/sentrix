@@ -48,6 +48,108 @@ func TestNginxAccess(t *testing.T) {
 	})
 }
 
+// Quotes, brackets and names from the client can't change what the other parts are.
+func TestApacheAccess(t *testing.T) {
+	const at, rest = `[01/Jan/2027:10:00:00 +0000]`, ` "GET /a HTTP/1.1" 200 3`
+	for line, want := range map[string]string{ // site, address, user, method, path, agent
+		`203.0.113.9 - - ` + at + rest:                                "|203.0.113.9||GET|/a|",
+		`shop.example:80 203.0.113.9 - bob ` + at + rest + ` "-" "x"`: "shop.example|203.0.113.9|bob|GET|/a|x",
+		`2001:db8::7 - a b ` + at + rest:                              "|2001:db8::7|a b|GET|/a|",
+		`203.0.113.9 - x\" ` + at + `\" ` + at + rest:                 `|203.0.113.9|x\" ` + at + `\"|GET|/a|`,
+		`203.0.113.9 - - ` + at + rest + ` "-" "x\" \"y\\"`:           `|203.0.113.9||GET|/a|x\" \"y\\`,
+		`203.0.113.9 - - ` + at + ` "GET /a\" 200 3 HTTP/1.1" 404 3`:  `|203.0.113.9||GET|/a\" 200 3|`,
+	} {
+		ev := parse(t, "apache.access", line)
+		a := ev.Attributes
+		if got := strings.Join([]string{a["url.domain"], ev.SourceIP.Unmap().String(), ev.UserName, a["http.request.method"], a["url.path"], a["user_agent.original"]}, "|"); got != want {
+			t.Errorf("%s\n got %s\nwant %s", line, got, want)
+		}
+	}
+	rejected(t, "apache.access", map[string]string{
+		"empty":                   "",
+		"only a site":             "shop.example:80 ",
+		"unescaped quote":         `203.0.113.9 - - ` + at + rest + ` "-" "x" y"`,
+		"backslash at the end":    `203.0.113.9 - - ` + at + rest + ` "-" "x\"`,
+		"another line at the end": `203.0.113.9 - - ` + at + rest + "\n203.0.113.9 - - " + at + rest,
+	})
+}
+
+// Docker and the unit of Caddy can't be forged, but any user can write the other fields.
+func TestWebServersInTheJournal(t *testing.T) {
+	const (
+		line   = `203.0.113.9 - - [01/Jan/2027:10:00:00 +0000] \"GET /a HTTP/1.1\" 200 3`
+		caddy  = `{\"ts\":1,\"logger\":\"http.log.access\",\"request\":{\"remote_ip\":\"203.0.113.9\",\"method\":\"GET\",\"uri\":\"/a\"},\"status\":200}`
+		docker = `"_UID":"0","_TRANSPORT":"journal","CONTAINER_NAME":"shop"`
+	)
+	for name, tc := range map[string]struct {
+		fields, message string
+		request         bool
+	}{
+		"container":                    {docker, line, true},
+		"Caddy in a container":         {docker, caddy, true},
+		"Caddy as a service":           {`"_UID":"996","_TRANSPORT":"stdout","_SYSTEMD_UNIT":"caddy.service"`, caddy, true},
+		"another user":                 {strings.Replace(docker, `"0"`, `"1000"`, 1), line, false},
+		"a service that prints it":     {`"_UID":"0","_TRANSPORT":"stdout","CONTAINER_NAME":"shop"`, line, false},
+		"another unit":                 {`"_UID":"996","_TRANSPORT":"stdout","_SYSTEMD_UNIT":"app.service"`, caddy, false},
+		"text before it":               {docker, "saw " + line, false},
+		"text after it":                {docker, line + " x", false},
+		"another message in JSON":      {docker, `{\"status\":200}`, false},
+		"another program that is root": {`"_UID":"0","_TRANSPORT":"journal"`, line, false},
+	} {
+		ev := parse(t, "journald", `{`+tc.fields+`,"__REALTIME_TIMESTAMP":"1798797600000001","MESSAGE":"`+tc.message+`"}`)
+		if got := ev.EventCategory == web; got != tc.request {
+			t.Errorf("%s: a request = %v, want %v", name, got, tc.request)
+		}
+		// The journal's own time counts, and the text isn't stored twice.
+		if _, kept := ev.Attributes["message"]; kept == tc.request || ev.Timestamp.UnixMicro() != 1798797600000001 || (ev.SourceIP != nil) != tc.request {
+			t.Errorf("%s: %s", name, describe(ev, nil))
+		}
+	}
+}
+
+func TestDecodedAddress(t *testing.T) {
+	for address, want := range map[string]string{
+		"/a?b=c":                                  "/a?b=c",
+		"/a+b?c+d=e%2Bf":                          "/a+b?c d=e+f", // a plus is a blank only behind the question mark
+		"/%75nion?q=%27%20OR%201%3D1":             "/union?q=' OR 1=1",
+		"/?q=%2527":                               "/?q='",
+		"/?q=%25252527":                           "/?q=%27", // after three times it ends
+		"/?q=UNION/**/SELECT":                     "/?q=UNION SELECT",
+		"/?q=UNION/*x*/SELECT/*y*/1":              "/?q=UNION SELECT 1 x y",
+		"/?q=/*<script>*/":                        "/?q= <script>", // nothing can hide in a comment
+		"/?q=/*!50000UNION*/+SELECT":              "/?q= UNION SELECT",
+		"/?q=UNION--%0aSELECT%23x%0a1":            "/?q=UNION SELECT 1 x",
+		"/?q=UNION%0d%0a%09%00SELECT%a0":          "/?q=UNION SELECT\xa0",
+		"/?q=/*open":                              "/?q=/*open",
+		"/a/*/b":                                  "/a/*/b",
+		"/100%?a=%zz%4":                           "/100%?a=%zz%4",
+		"/%c3%a4%ff":                              "/ä\xff",
+		"/%2e%2e%2f%2e%2e/etc/passwd":             "/../../etc/passwd",
+		"/x?q=" + strings.Repeat("%25", 5) + "41": "/x?q=%%%%A",
+	} {
+		if got := decodedAddress(address); got != want {
+			t.Errorf("%q: got %q, want %q", address, got, want)
+		}
+	}
+}
+
+func FuzzDecodedAddress(f *testing.F) {
+	for _, s := range []string{"/?q=UNION/*x*/SELECT%2527", "/a+b?c+d--%0a", "%23%0a/*!1*/", "%2f**%2f", "#0\n0"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, address string) {
+		got := decodedAddress(address)
+		if len(got) > len(address) {
+			t.Errorf("%q became longer: %q", address, got)
+		}
+		for i := range len(got) {
+			if got[i] < ' ' || got[i] == 0x7f {
+				t.Errorf("%q has a control character", got)
+			}
+		}
+	})
+}
+
 func TestJSON(t *testing.T) {
 	t.Run("limits", func(t *testing.T) {
 		var b strings.Builder

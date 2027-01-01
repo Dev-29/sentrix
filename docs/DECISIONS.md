@@ -524,3 +524,18 @@ With 5,000 lines per second, 37 MB/s went to the disk, and 16 MB/s with 500. The
   - **`sysmon -u` raises two alerts on the laptop,** "Uninstall Sysinternals Sysmon" and "Sysmon stopped or its settings changed". The installer then set Sysmon up again, also from a folder with a space in its name.
   - **In 75 minutes without a restart,** Sysmon added 904 events to 1,620 on the laptop, which is 1.6 times as many as without it.
   - **Not tested yet:** other versions of Windows, and a Sysmon that someone else set up.
+- **Sentrix watches web servers,** in two parts that the owner of the project approved on 1 January 2027: first their access logs, then what the web server's user does on the host. The specification had only nginx.
+  Tests on a free server on the internet were put off. Attacks are tested in machines that only this computer can reach.
+  - **Apache and Caddy have parsers of their own,** because each escapes quotes in its own way. The samples are from Apache 2.4.72, Caddy 2.11.9 and nginx 1.30, which got the same odd requests. Caddy doesn't log a request that isn't valid HTTP at all.
+  - **Each address is stored twice,** as it was sent and decoded (`url.decoded`). Before that, the rule for SQL injection found the plain attack and none of five disguises. The copy is never longer than the original, so it needs no limit of its own.
+    The plan had one. Comments in SQL move to its end instead of vanishing, because an attack could hide in one otherwise. Fuzzing found a mistake there at once.
+  - **Web servers in containers are read from the journal,** without a setting in Sentrix. The plan had a setting that names the containers. But the form of a whole line says enough, and root's fields in the journal say that Docker wrote it. Another user can't forge that.
+  - **The log source `webserver` now means every web request,** not only those of nginx, and knows the names of IIS. `cs-uri-query` stands for three fields, because public rules write an address as it was sent or decoded.
+  - **Texts without a field are supported for web servers only.** They were refused until now. But SQL injection, scripts and templates in the public collection all need them. Elsewhere, such a search would have to read `raw`, and what it means would be unclear. 78 of 87 public rules can be read now.
+  - **15 public rules were chosen and two left out on purpose,** which report the links of advertisements and every `git clone`. Our own rules find those attacks with narrower patterns.
+  - **"Web scan" counts different pages** instead of errors: 20 within 5 minutes instead of 100 errors. One missing picture on a busy page no longer counts.
+  - **Measured on a laptop on battery,** one minute with 5,000 lines per second: the decoded address takes 12% more disk (162 instead of 144 MB per million events), 94 rules take 4.2 s a round instead of 2.6 s for 75, and nothing was lost.
+  - **`--web` is a choice,** because addresses can contain private data. It adds the logs that it finds and the agent may read, and names the others.
+  - **Tested on two fresh machines with Debian 13,** with nginx, Apache, Caddy and nginx in a container. Attacks on each of the four raised the alerts they should. 126 ordinary requests to each raised none. Every request in the logs was stored exactly once, also after the logs were rotated.
+    `make test-install` repeats it.
+  - **Not tested yet:** real visitors, other distributions, Caddy's log in a file on a real host, and sites behind a proxy. How often the rules are wrong on a real website isn't known.

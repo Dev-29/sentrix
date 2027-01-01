@@ -6,7 +6,7 @@ A rule is a YAML file in one of two formats:
 - **Sigma rules** describe single events. The SIEM supports the part of [Sigma](https://sigmahq.io) listed below.
 
 A file with anything that the SIEM doesn't support is refused, and the error says why. Nothing is ignored, because
-that would change what the rule means. The 75 rules in [rules/](../rules) are good starting points.
+that would change what the rule means. The 94 rules in [rules/](../rules) are good starting points.
 
 ## From file to alert
 
@@ -118,9 +118,10 @@ Everything else that a parser finds is an attribute. Write `attributes.` before 
 | From | Attributes |
 |---|---|
 | `linux.auth` | `user.target.name`, `user.target.group.name`, `event.reason`, `process.tty`, `process.working_directory`, `ssh.auth_method`, `ssh.invalid_user`, `source.address` |
-| `nginx.access` | `url.path`, `url.query`, `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
+| `nginx.access`, `apache.access`, `caddy.access`, and web servers in `journald` | `url.decoded`, `url.path`, `url.query`, `url.domain` (not from nginx), `http.request.method`, `http.response.status_code`, `http.response.body.bytes`, `http.version`, `http.request.referrer`, `http.request.forwarded_for`, `user_agent.original`, `source.address` |
 | `linux.audit` | `audit.key`, `audit.type`, `audit.id`, `audit.syscall`, `audit.exit`, `audit.op`, `audit.result`, `file.path`, `file.previous_path`, `user.audit.name`, `user.effective.name`, `user.target.name`, `process.parent.pid`, `process.tty`, `process.working_directory`, `service.name` |
 | `windows.eventlog` | `winlog.event_id`, `winlog.channel`, `winlog.provider_name`, `winlog.event_data.<name>`, `winlog.user_data.<name>`, `winlog.logon.type`, `winlog.cleared_channel`, `event.reason`, `user.domain`, `user.target.name`, `user.target.group.name`, `process.parent.executable`, `process.integrity_level`, `file.path`, `malware.name`, `service.name`, `service.command_line`, `service.account`, `source.address`, `log.level` |
+| containers in `journald` | `container.name`, `container.image.name` |
 | `json` | every name in the line that isn't a field above |
 | Threat feeds | `threat.feed`, `threat.indicator`, `threat.field`, `threat.description` |
 
@@ -132,14 +133,15 @@ because any name is possible: test the rule.
 A rule needs `id`, `title`, `level`, `logsource` and `detection`. `level` and `id` are optional in Sigma, but not here.
 
 **Rules from the public Sigma collection:** those for Windows mostly work as they are, because the SIEM knows their names for fields. On 31 December 2026 it could read 1,090 of the 1,193 about program starts, 152 of the 165 about PowerShell scripts, 132 of the 146
-about the log Security, and 535 of the 583 about what only Sysmon records, without those about loaded libraries (`image_load`). The others need changes before they work: their fields have other names, such as `cs-uri-query` instead of `attributes.url.query`. The SIEM refuses the names it doesn't know. Try each rule with your own events before you rely on it.
+about the log Security, and 535 of the 583 about what only Sysmon records, without those about loaded libraries (`image_load`). Of those about web servers, it could read 78 of 87 on 1 January 2027. The others need changes before they work. The SIEM refuses the names it doesn't know. Try each rule with your own events before you rely on it.
 
 | `logsource` | Events |
 |---|---|
 | `product: linux`, `service: auth` | all of `linux.auth`, and those of `journald` with the facility `auth` or `authpriv` |
 | `product: linux`, `service: sshd` or `sudo` | those of that program |
 | `product: linux`, `service: auditd` | all of `linux.audit` |
-| `category: webserver`, with or without `product: nginx` | `nginx.access` |
+| `category: webserver` | requests to web servers, from every log that has them (`event.category` is `web`) |
+| `category: webserver`, `product: nginx` | `nginx.access` only |
 | `product: windows`, `category: process_creation` | started programs, from the event 4688 or from Sysmon |
 | `product: windows`, `category: ps_script` | PowerShell scripts, the event 4104 |
 | `product: windows`, `service: security`, `system`, `powershell`, `windefend` or `sysmon` | all of that log |
@@ -152,7 +154,7 @@ about the log Security, and 535 of the 583 about what only Sysmon records, witho
 
 | Part | Supported | Refused |
 |---|---|---|
-| Selections | fields with a value or a list, lists of such blocks | keywords without a field, `null` and empty values |
+| Selections | fields with a value or a list, lists of such blocks | `null` and empty values. Texts without a field work only for `category: webserver` |
 | Modifiers | `contains`, `startswith`, `endswith`, `cidr`, one per field. After one of them, `all` means that every value of the list must fit. `contains\|windash` also finds `/x` and longer dashes for `-x` | `re`, `cased`, `gt`, `lt`, `exists`, `base64` and all others |
 | `condition` | `and`, `or`, `not`, brackets, `1 of name_*`, `all of name_*`, `1 of them`, `all of them` | `2 of`, `\| count()` and other aggregations, a list of conditions |
 | Other | the usual descriptive keys | `timeframe`, correlation rules, filters, `taxonomy` |
@@ -171,6 +173,19 @@ With `product: windows`, the usual names work next to the SIEM's own:
 | `SourcePort`, `DestinationPort`, and with `cidr` also `SourceIp` and `DestinationIp` | `source.port`, `destination.port`, `source.ip`, `destination.ip` |
 | `EventID`, `Channel`, `Provider_Name` | `attributes.winlog.event_id`, `attributes.winlog.channel`, `attributes.winlog.provider_name` |
 | any other name, except in `process_creation` | `attributes.winlog.event_data.<name>`, so a misspelt one isn't an error. That is also true for the kinds of events that only Sysmon records. With `service: windefend`, `NewValue` stands for `New Value`, and so on |
+
+With `category: webserver`, the names from the logs of IIS work, as public rules use them:
+
+| Name | Field |
+|---|---|
+| `cs-uri-query`, `cs-uri` | the address, in any of three forms: `attributes.url.decoded`, `attributes.url.path` or `attributes.url.query`. In public rules, this name stands for the whole address, and some of them write it decoded and others as it was sent |
+| `cs-uri-stem` | `attributes.url.path`, as it was sent |
+| `cs-method`, `sc-status`, `cs-host` | `attributes.http.request.method`, `attributes.http.response.status_code`, `attributes.url.domain` |
+| `cs-user-agent`, `cs-referer`, `cs-username`, `c-ip` | `attributes.user_agent.original`, `attributes.http.request.referrer`, `user.name`, `source.ip` |
+| a text without a name, in a list | the address in the three forms, the user agent or the referrer contains it |
+
+In your own rules, compare `attributes.url.decoded`, where an attack has only one form: lower or upper case doesn't matter, `%27` is `'`, a `+` in the query is a blank, and several blanks are one.
+A comment in SQL is a blank too, and its text stands at the end. Put a blank where a word must end: `union select ` doesn't fit "credit union selection".
 
 A selection that the condition doesn't use is refused too, unless its name starts with `_`.
 
@@ -274,10 +289,28 @@ What linPEAS mostly does is reading files, and only auditd shows that.
 - **"Account became administrator"** knows the group Administrators and the three groups of administrators in a domain. It doesn't report someone who gets the same rights in another way, for example with the group Backup Operators.
 - **"Service with a suspicious command installed"** looks at the command only. A service that starts a harmful program from `C:\Windows` looks like any other.
 
+**The rules for web servers** need [the log of one](../README.md#watch-a-web-server). Seven are the project's own, and 15 are from the Sigma project, listed below. They were tried with 39 invented requests, in the formats of nginx, Apache and Caddy:
+
+| | Found |
+|---|---|
+| 21 attacks, among them SQL injection in several disguises, scripts, paths to other folders, Log4Shell and commands | 21 |
+| 5 attacks that are known to be missed | 0 |
+| 13 harmless requests that look similar | 0 |
+
+The rules were written with these attacks in mind, so real ones will be found less often. Their limits:
+
+- **They see addresses, not what a form sends.** The attack wp2shell on WordPress, for example, does its decisive steps in forms. The rules know only the address it uses, the name of the tool and the web shell it leaves.
+- **Most of them report that someone tried,** not that it worked. On a website that anyone can reach, expect such alerts every day. "Web server delivered a sensitive file", "Web shell of wp2shell opened in WordPress" and the rule for Grafana also look at the answer.
+- **"SQL injection attempt" and "Command or code in a web request"** also report searches about programming. They miss attacks without typical words, such as `?cmd=ls`, `(SELECT password FROM users)` and commands in Base64.
+- **"Web scan"** counts 20 different pages with an error within 5 minutes. Someone who takes more time, or uses many addresses, stays below it. A search engine that looks for pages you have deleted may reach it.
+- **"Web password guessing"** needs an answer with 401 or 403. Many applications answer 200 to a wrong password. For WordPress there is a rule of its own.
+- **Behind a proxy** all visitors have one address, and the rules that count become useless or wrong, unless [the web server takes the address from the proxy](../README.md#log-formats).
+
 ### Rules from the Sigma project
 
-The 47 rules in [rules/sigmahq](../rules/sigmahq) are from the public collection, unchanged and under [a license of their own](../rules/sigmahq/LICENSE.md). 25 of them need the [recording of programs and scripts](../README.md#record-programs-and-scripts-on-windows), which `Install with more logging.cmd` turns on.
-These were chosen because they work without Sysmon, cover what attackers do on almost every host, and expect few false alerts.
+The 62 rules in [rules/sigmahq](../rules/sigmahq) are from the public collection, unchanged and under [a license of their own](../rules/sigmahq/LICENSE.md). 47 of them are for Windows and 15 for web servers.
+
+25 need the [recording of programs and scripts](../README.md#record-programs-and-scripts-on-windows), which `Install with more logging.cmd` turns on. These were chosen because they work without Sysmon, cover what attackers do on almost every host, and expect few false alerts.
 
 | Rule | Level |
 |---|---|
@@ -346,6 +379,28 @@ The other 22 need [Sysmon](../README.md#record-more-with-sysmon). Only "Uninstal
 - **Names of computers in connections stay empty** (`DestinationHostname`), because Sysmon would have to ask for each one. Rules that need them find nothing. The names are in the DNS queries.
 - **"New RUN Key Pointing to Suspicious Folder"** also reports ordinary programs that start themselves from `AppData\Roaming`. Add a [suppression](../README.md#suppressions) for them.
 - **"HackTool - Potential CobaltStrike Process Injection"** looks at the end of an address. By chance, about one in 20,000 is the same.
+
+The 15 for web servers were chosen because their patterns are specific, or because the weakness is in software that people often run themselves:
+
+| Rule | Level |
+|---|---|
+| Grafana Path Traversal Exploitation CVE-2021-43798 | critical |
+| CVE-2021-41773 Exploitation Attempt | high |
+| Cross Site Scripting Strings | high |
+| Java Payload Strings | high |
+| JNDIExploit Pattern | high |
+| Log4j RCE CVE-2021-44228 in Fields | high |
+| Potential CVE-2022-46169 Exploitation Attempt | high |
+| Potential CVE-2023-23752 Exploitation Attempt | high |
+| Potential CVE-2023-25157 Exploitation Attempt | high |
+| WordPress Wp2shell Exploitation Tool User-Agent | high |
+| CVE-2023-22518 Exploitation Attempt - Vulnerable Endpoint Connection (Webserver) | medium |
+| Path Traversal Exploitation Attempts | medium |
+| RedTail Cryptominer User-Agent | medium |
+| Suspicious User-Agents Related To Recon Tools | medium |
+| WordPress Wp2shell REST Batch Endpoint Exploitation | medium |
+
+Two public rules were left out on purpose, because they report ordinary requests: "Server Side Template Injection Strings" finds the `{{campaign.name}}` of many advertisements, and "Source Code Enumeration Detection by Keyword" each `git clone` from a server of your own.
 
 So without auditd the rules see mostly what goes through `sudo`, SSH, `su` and the web server, and miss what an intruder does in a root shell. With it, they also see the usual ways to stay on a host. Only a small part of Atomic Red Team was tried,
 and nothing of it on Windows.

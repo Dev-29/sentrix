@@ -1,0 +1,2 @@
+{"source_type": "nginx.access", "host.name": "web01", "raw": "203.0.113.9 - - [01/Jan/2027:10:00:00 +0000] \"GET /cgi-bin/.%2e/.%2e/.%2e/.%2e/bin/id HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}
+{"source_type": "apache.access", "host.name": "web01", "raw": "203.0.113.9 - - [01/Jan/2027:10:00:05 +0000] \"GET /icons/.%2e/%2e%2e/%2e%2e/etc/hosts HTTP/1.1\" 200 512 \"-\" \"curl/8.23.0\""}

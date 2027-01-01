@@ -219,6 +219,7 @@ async function everyPage(page: Page, look: (path: string, times: number) => Prom
 test('text from a log is only text on every page', async () => {
   const page = as('admin')
   await everyPage(page, async (path, times) => {
+    if (path === '/rules') await page.getByLabel('Find a rule').fill(setup.hostile) // the list shows only the first rules
     if (times > 0) await harmless(page, times)
     await picture(page, path.slice(1).replaceAll(/\W+/g, '-'))
   })
@@ -497,6 +498,7 @@ test('each role sees what it can do', async () => {
   await viewer.goto('/users')
   await expect(viewer.getByRole('heading', { name: 'Not found' })).toBeVisible()
   await viewer.goto('/rules')
+  await viewer.getByLabel('Find a rule').fill('login failed')
   await expect(viewer.getByRole('link', { name: /^Login failed/ })).toBeVisible()
   await expect(viewer.getByRole('switch')).toHaveCount(0)
   await expect(viewer.getByRole('button', { name: 'Add a rule' })).toHaveCount(0)
@@ -568,8 +570,13 @@ test('an admin adds an agent', async () => {
   await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh')
   await page.getByLabel('Collect').selectOption('Also files and programs')
   await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh --audit')
+  await page.getByLabel('Also its web server').check()
+  await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh --audit --web')
+  await expect(page.getByText('private data, such as search words')).toBeVisible()
   await picture(page, 'add-linux-audit')
   await page.getByLabel('Collect').selectOption('Logins, sudo and services')
+  await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh --web')
+  await page.getByLabel('Also its web server').uncheck()
   await expect(command).toHaveText('sudo sh sentrix-agent-linux.sh')
   await page.getByLabel('Address of this server').selectOption('127.0.0.1')
   const { name: file, data: packed } = await downloadPackage(page)
@@ -621,7 +628,7 @@ test('an admin manages rules, agents and users', async ({ browser }) => {
   await page.goto('/rules')
   const listed = page.locator('.panel').filter({ hasText: 'What happens on your hosts' }).locator('tbody tr')
   await expect(listed).toHaveCount(25)
-  await page.getByRole('button', { name: 'Show more of the 76 rules' }).click()
+  await page.getByRole('button', { name: 'Show more of the 95 rules' }).click()
   await expect(listed).toHaveCount(50)
   await expect(page.locator('header.page')).toContainText('of the 14 attack stages')
   await page.getByLabel('Find a rule').fill('nothing like this')

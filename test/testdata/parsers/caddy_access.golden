@@ -1,0 +1,241 @@
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":0.000070603,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:35:57.986503Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.request.referrer] = "https://example.com/start"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/"
+  attributes[user_agent.original] = "Mozilla/5.0 (X11; Linux x86_64)"
+
+{"level":"info","ts":1798803357.9875653,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/index.html?id=1&name=a%20b","headers":{"Connection":["close"],"User-Agent":["curl/8.23.0"]}},"bytes_read":0,"user_id":"","duration":0.000111082,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:35:57.987565Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/index.html"
+  attributes[url.query] = "id=1&name=a%20b"
+  attributes[user_agent.original] = "curl/8.23.0"
+
+{"level":"info","ts":1798803357.9884892,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/missing?q=%2527%2520UNION%252f**%252fSELECT","headers":{"Connection":["close"]}},"bytes_read":0,"user_id":"","duration":0.000100727,"size":2,"status":404,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:35:57.988489Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "failure"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "404"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/missing?q=' UNION SELECT"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/missing"
+  attributes[url.query] = "q=%2527%2520UNION%252f**%252fSELECT"
+
+{"level":"info","ts":1798803357.9891143,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/secret/","headers":{"Connection":["close"]}},"bytes_read":0,"user_id":"","duration":0.000064378,"size":0,"status":401,"resp_headers":{"Www-Authenticate":["Basic realm=\"restricted\""],"Server":["Caddy"]}}
+  @timestamp = 2027-01-01T11:35:57.989114Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "failure"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "0"
+  attributes[http.response.status_code] = "401"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/secret/"
+
+{"level":"info","ts":1798803359.1193268,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/secret/","headers":{"Connection":["close"],"Authorization":["REDACTED"]}},"bytes_read":0,"user_id":"","duration":1.129570922,"size":0,"status":401,"resp_headers":{"Server":["Caddy"],"Www-Authenticate":["Basic realm=\"restricted\""]}}
+  @timestamp = 2027-01-01T11:35:59.119327Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "failure"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "0"
+  attributes[http.response.status_code] = "401"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/secret/"
+
+{"level":"info","ts":1798803361.238087,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/a\"b\\c<d>","headers":{"Connection":["close"]}},"bytes_read":0,"user_id":"","duration":0.000070413,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:01.238087Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/a\"b\\c<d>"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/a\"b\\c<d>"
+
+{"level":"info","ts":1798803373.294977,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"other.example","uri":"http://other.example/x","headers":{"Connection":["close"]}},"bytes_read":0,"user_id":"","duration":0.00007,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:13.294977Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "http://other.example/x"
+  attributes[url.domain] = "other.example"
+  attributes[url.path] = "http://other.example/x"
+
+{"level":"info","ts":1798803373.2960985,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"POST","host":"shop.example","uri":"/login","headers":{"Connection":["close"],"Content-Length":["3"]}},"bytes_read":0,"user_id":"","duration":0.000064517,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:13.296098Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "POST"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/login"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/login"
+
+{"level":"info","ts":1798803373.2969377,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/ä?\ufffd=1","headers":{"Connection":["close"]}},"bytes_read":0,"user_id":"","duration":0.000058602,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:13.296938Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/ä?�=1"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/ä"
+  attributes[url.query] = "�=1"
+
+{"level":"info","ts":1798803398.6862106,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/secret/","headers":{"Connection":["close"],"Authorization":["REDACTED"]}},"bytes_read":0,"user_id":"alice","duration":1.464428088,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:38.686211Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  user.name = "alice"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/secret/"
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"198.51.100.1","proto":"HTTP/1.1","method":"GET","host":"[2001:db8::1]:8443","uri":"/","headers":{"X-Forwarded-For":["198.51.100.1","10.0.0.1"],"User-Agent":"a\u001b[31m\""}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:35:57.986503Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 198.51.100.1
+  attributes[http.request.forwarded_for] = "198.51.100.1, 10.0.0.1"
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
+  attributes[url.domain] = "2001:db8::1"
+  attributes[url.path] = "/"
+  attributes[user_agent.original] = "a\x1b[31m\""
+
+{"level":"info","ts":"2027-01-01T11:36:38.5Z","logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/3.0","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:36:38.5Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.request.referrer] = "https://example.com/start"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "3.0"
+  attributes[url.decoded] = "/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/"
+  attributes[user_agent.original] = "Mozilla/5.0 (X11; Linux x86_64)"
+
+{"level":"info","ts":"soon","logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  parse_status = "partial"
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.request.referrer] = "https://example.com/start"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/"
+  attributes[user_agent.original] = "Mozilla/5.0 (X11; Linux x86_64)"
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":0,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  @timestamp = 2027-01-01T11:35:57.986503Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "unknown"
+  source.ip = 203.0.113.9
+  source.port = 41342
+  attributes[http.request.method] = "GET"
+  attributes[http.request.referrer] = "https://example.com/start"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/"
+  attributes[user_agent.original] = "Mozilla/5.0 (X11; Linux x86_64)"
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":"200","resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  error: line doesn't match a known format
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.error","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"GET","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  error: line doesn't match a known format
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1","method":"","host":"shop.example","uri":"/","headers":{"Connection":["close"],"User-Agent":["Mozilla/5.0 (X11; Linux x86_64)"],"Referer":["https://example.com/start"]}},"bytes_read":0,"user_id":"","duration":7.0603e-05,"size":2,"status":200,"resp_headers":{"Server":["Caddy"],"Content-Type":["text/plain; charset=utf-8"]}}
+  error: line doesn't match a known format
+
+{"level":"info","ts":1798803355.7,"msg":"serving initial configuration"}
+  error: line doesn't match a known format
+
+not JSON
+  error: line doesn't match a known format
+
+{"level":"info","ts":1798803357.9865031,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.9","remote_port":"41342","client_ip":"203.0.113.9","proto":"HTTP/1.1",
+  error: line doesn't match a known format
+

@@ -10,11 +10,14 @@ Ideas that are out of the current phase's scope. Nothing here is approved.
 - Replace the CA without enrolling every agent again, by trusting the old and the new one for a while.
 - Add a command that changes the passwords of the databases.
 - Warn an operator when a used or expired token is tried, and when an agent's certificate is about to expire.
-- Parse other programs in `auth.log` (`useradd`, `passwd`, `systemd-logind`) and Apache's access log.
+- Parse other programs in `auth.log` (`useradd`, `passwd`, `systemd-logind`).
 - Support domains and file hashes as threat indicators, and let indicators expire.
 - Check stored events against newly imported indicators.
 - Add commands that list the imported assets and feeds.
-- Support regular expressions, `*` inside values and empty values in Sigma rules, and the usual field names for web servers, so that more public rules work unchanged.
+- Support regular expressions, `*` inside values and empty values in Sigma rules, so that more public rules work unchanged.
+- Report a WordPress login that works after many that failed, as for SSH.
+- Parse the error logs of web servers and PHP.
+- Read events of applications about logins and refused access, with the names that OWASP suggests, and add rules for them. IIS and the logs of web application firewalls could follow.
 - Say when a rule needs something that no host sends, such as values that only Sysmon records.
 - Show on the page "Health" when Sysmon reports that it lost events, as it does while Windows starts.
 - Add a rule for connections of Sysmon to addresses on a threat list, and compare file hashes and DNS names with such lists.

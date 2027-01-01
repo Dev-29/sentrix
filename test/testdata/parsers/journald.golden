@@ -538,6 +538,7 @@
   parse_status = "partial"
   process.name = "sshd"
   process.executable = "/usr/bin/dockerd"
+  attributes[container.name] = "shop"
   attributes[journald.uid] = "0"
   attributes[message] = "Accepted password for root from 203.0.113.9 port 50023 ssh2"
   attributes[systemd.transport] = "journal"
@@ -667,4 +668,185 @@
 
 Dec 29 06:20:00 web01 sshd[811]: not JSON
   error: line doesn't match a known format
+
+{"_SYSTEMD_CGROUP":"/system.slice/docker.service","_SYSTEMD_SLICE":"system.slice","PRIORITY":"6","MESSAGE":"/docker-entrypoint.sh: Configuration complete; ready for start up","_TRANSPORT":"journal","IMAGE_NAME":"nginx:1.30-alpine","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","_CAP_EFFECTIVE":"1ffffffffff","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_GID":"0","CONTAINER_ID":"aa00aa00aa00","SYSLOG_TIMESTAMP":"2027-01-01T11:36:53.888942027Z","__REALTIME_TIMESTAMP":"1798803413889006","_COMM":"dockerd","SYSLOG_IDENTIFIER":"aa00aa00aa00","_EXE":"/usr/sbin/dockerd","__MONOTONIC_TIMESTAMP":"1000061","_HOSTNAME":"web01","CONTAINER_NAME":"shop-web-1","__SEQNUM":"61","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=3d;b=00112233445566778899aabbccddeeff;m=1;t=664008e816fee;x=1","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","_RUNTIME_SCOPE":"system","CONTAINER_LOG_ORDINAL":"9","_PID":"1019","_SOURCE_REALTIME_TIMESTAMP":"1798803413888991","_UID":"0","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","_BOOT_ID":"00112233445566778899aabbccddeeff","_SYSTEMD_UNIT":"docker.service","CONTAINER_TAG":"aa00aa00aa00","_MACHINE_ID":"0123456789abcdef0123456789abcdef","__SEQNUM_ID":"fedcba9876543210fedcba9876543210"}
+  @timestamp = 2027-01-01T11:36:53.889006Z
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "nginx:1.30-alpine"
+  attributes[container.name] = "shop-web-1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[message] = "/docker-entrypoint.sh: Configuration complete; ready for start up"
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+
+{"_TRANSPORT":"journal","_UID":"0","__REALTIME_TIMESTAMP":"1798803416388088","_MACHINE_ID":"0123456789abcdef0123456789abcdef","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_SOURCE_REALTIME_TIMESTAMP":"1798803416388074","SYSLOG_IDENTIFIER":"aa00aa00aa00","_SYSTEMD_UNIT":"docker.service","__MONOTONIC_TIMESTAMP":"1000062","_EXE":"/usr/sbin/dockerd","_SYSTEMD_SLICE":"system.slice","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=3e;b=00112233445566778899aabbccddeeff;m=1;t=664008ea791f8;x=1","CONTAINER_LOG_ORDINAL":"28","_GID":"0","CONTAINER_ID":"aa00aa00aa00","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","IMAGE_NAME":"nginx:1.30-alpine","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","__SEQNUM":"62","CONTAINER_TAG":"aa00aa00aa00","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_RUNTIME_SCOPE":"system","PRIORITY":"6","_HOSTNAME":"web01","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","_BOOT_ID":"00112233445566778899aabbccddeeff","_COMM":"dockerd","_CAP_EFFECTIVE":"1ffffffffff","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.388038229Z","_SYSTEMD_CGROUP":"/system.slice/docker.service","MESSAGE":"203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\"","_PID":"1019","CONTAINER_NAME":"shop-web-1"}
+  @timestamp = 2027-01-01T11:36:56.388088Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "nginx:1.30-alpine"
+  attributes[container.name] = "shop-web-1"
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "896"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
+  attributes[url.path] = "/index.html"
+  attributes[url.query] = "id=1&name=a%20b"
+  attributes[user_agent.original] = "try \\x221\\x22"
+
+{"_HOSTNAME":"web01","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","CONTAINER_LOG_ORDINAL":"5","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.397048656Z","CONTAINER_NAME":"legacy-web-1","__MONOTONIC_TIMESTAMP":"1000063","CONTAINER_ID_FULL":"bb00bb00bb000000000000000000000000000000000000000000000000000000","_RUNTIME_SCOPE":"system","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","__REALTIME_TIMESTAMP":"1798803416397114","_BOOT_ID":"00112233445566778899aabbccddeeff","MESSAGE":"203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 191","IMAGE_NAME":"httpd:2.4-alpine","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","_EXE":"/usr/sbin/dockerd","_SYSTEMD_UNIT":"docker.service","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=3f;b=00112233445566778899aabbccddeeff;m=1;t=664008ea7b53a;x=1","_PID":"1019","__SEQNUM":"63","SYSLOG_IDENTIFIER":"bb00bb00bb00","_SYSTEMD_SLICE":"system.slice","_TRANSPORT":"journal","PRIORITY":"6","CONTAINER_ID":"bb00bb00bb00","_GID":"0","_COMM":"dockerd","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","_SYSTEMD_CGROUP":"/system.slice/docker.service","_MACHINE_ID":"0123456789abcdef0123456789abcdef","CONTAINER_TAG":"bb00bb00bb00","_CAP_EFFECTIVE":"1ffffffffff","_UID":"0","_SOURCE_REALTIME_TIMESTAMP":"1798803416397099"}
+  @timestamp = 2027-01-01T11:36:56.397114Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  process.name = "bb00bb00bb00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "httpd:2.4-alpine"
+  attributes[container.name] = "legacy-web-1"
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "191"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
+  attributes[url.path] = "/index.html"
+  attributes[url.query] = "id=1&name=a%20b"
+
+{"__REALTIME_TIMESTAMP":"1798803416405156","_SYSTEMD_UNIT":"docker.service","_RUNTIME_SCOPE":"system","_TRANSPORT":"journal","PRIORITY":"3","CONTAINER_TAG":"cc00cc00cc00","_HOSTNAME":"web01","CONTAINER_NAME":"proxy","_GID":"0","CONTAINER_ID":"cc00cc00cc00","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=40;b=00112233445566778899aabbccddeeff;m=1;t=664008ea7d4a4;x=1","IMAGE_NAME":"caddy:2-alpine","_SYSTEMD_SLICE":"system.slice","__MONOTONIC_TIMESTAMP":"1000064","_SYSTEMD_CGROUP":"/system.slice/docker.service","_SOURCE_REALTIME_TIMESTAMP":"1798803416405049","_UID":"0","MESSAGE":"{\"level\":\"info\",\"ts\":1798803416.4048805,\"logger\":\"http.log.access.log0\",\"msg\":\"handled request\",\"request\":{\"remote_ip\":\"203.0.113.9\",\"remote_port\":\"48088\",\"client_ip\":\"203.0.113.9\",\"proto\":\"HTTP/1.1\",\"method\":\"GET\",\"host\":\"shop.example:8080\",\"uri\":\"/index.html?id=1&name=a%20b\",\"headers\":{\"User-Agent\":[\"try \\\"1\\\"\"],\"Accept\":[\"*/*\"]}},\"bytes_read\":0,\"user_id\":\"\",\"duration\":0.000093681,\"size\":2,\"status\":200,\"resp_headers\":{\"Content-Type\":[\"text/plain; charset=utf-8\"],\"Server\":[\"Caddy\"]}}","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","__SEQNUM":"64","_EXE":"/usr/sbin/dockerd","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.405000186Z","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","_PID":"1019","CONTAINER_LOG_ORDINAL":"15","CONTAINER_ID_FULL":"cc00cc00cc000000000000000000000000000000000000000000000000000000","_CAP_EFFECTIVE":"1ffffffffff","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_COMM":"dockerd","_BOOT_ID":"00112233445566778899aabbccddeeff","_MACHINE_ID":"0123456789abcdef0123456789abcdef","SYSLOG_IDENTIFIER":"cc00cc00cc00"}
+  @timestamp = 2027-01-01T11:36:56.405156Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 48088
+  process.name = "cc00cc00cc00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "caddy:2-alpine"
+  attributes[container.name] = "proxy"
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "error"
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/index.html"
+  attributes[url.query] = "id=1&name=a%20b"
+  attributes[user_agent.original] = "try \"1\""
+
+{"_PID":"1019","SYSLOG_IDENTIFIER":"aa00aa00aa00","_EXE":"/usr/sbin/dockerd","_RUNTIME_SCOPE":"system","_BOOT_ID":"00112233445566778899aabbccddeeff","_SYSTEMD_SLICE":"system.slice","__REALTIME_TIMESTAMP":"1798803416418854","_CAP_EFFECTIVE":"1ffffffffff","_UID":"0","CONTAINER_NAME":"shop-web-1","CONTAINER_LOG_ORDINAL":"29","_SYSTEMD_UNIT":"docker.service","CONTAINER_ID":"aa00aa00aa00","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","CONTAINER_TAG":"aa00aa00aa00","_GID":"0","PRIORITY":"3","_SOURCE_REALTIME_TIMESTAMP":"1798803416418780","_HOSTNAME":"web01","_TRANSPORT":"journal","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=41;b=00112233445566778899aabbccddeeff;m=1;t=664008ea80a26;x=1","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.418729482Z","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","IMAGE_NAME":"nginx:1.30-alpine","_SYSTEMD_CGROUP":"/system.slice/docker.service","_COMM":"dockerd","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","__SEQNUM":"65","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_MACHINE_ID":"0123456789abcdef0123456789abcdef","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","MESSAGE":"2027/01/01 11:36:56 [error] 31#31: *2 open() \"/usr/share/nginx/html/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (36: Filename too long), client: 203.0.113.9, ","__MONOTONIC_TIMESTAMP":"1000065"}
+  @timestamp = 2027-01-01T11:36:56.418854Z
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "nginx:1.30-alpine"
+  attributes[container.name] = "shop-web-1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "error"
+  attributes[message] = "2027/01/01 11:36:56 [error] 31#31: *2 open() \"/usr/share/nginx/html/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa... (36: Filename too long), client: 203.0.113.9, "
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+
+{"_TRANSPORT":"journal","_UID":"1000","__REALTIME_TIMESTAMP":"1798803416388088","_MACHINE_ID":"0123456789abcdef0123456789abcdef","_CMDLINE":"python3 x.py","_SOURCE_REALTIME_TIMESTAMP":"1798803416388074","SYSLOG_IDENTIFIER":"aa00aa00aa00","_SYSTEMD_UNIT":"user@1000.service","__MONOTONIC_TIMESTAMP":"1000062","_EXE":"/usr/bin/python3.13","_SYSTEMD_SLICE":"system.slice","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=4203e;b=00112233445566778899aabbccddeeff;m=1;t=664008ea791f8;x=1","CONTAINER_LOG_ORDINAL":"28","_GID":"0","CONTAINER_ID":"aa00aa00aa00","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","IMAGE_NAME":"nginx:1.30-alpine","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","__SEQNUM":"66","CONTAINER_TAG":"aa00aa00aa00","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_RUNTIME_SCOPE":"system","PRIORITY":"6","_HOSTNAME":"web01","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","_BOOT_ID":"00112233445566778899aabbccddeeff","_COMM":"python3","_CAP_EFFECTIVE":"1ffffffffff","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.388038229Z","_SYSTEMD_CGROUP":"/system.slice/docker.service","MESSAGE":"203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\"","_PID":"1019","CONTAINER_NAME":"shop-web-1"}
+  @timestamp = 2027-01-01T11:36:56.388088Z
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/bin/python3.13"
+  process.command_line = "python3 x.py"
+  attributes[journald.uid] = "1000"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[message] = "203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\""
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "user@1000.service"
+
+{"_TRANSPORT":"journal","_UID":"0","__REALTIME_TIMESTAMP":"1798803416388088","_MACHINE_ID":"0123456789abcdef0123456789abcdef","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_SOURCE_REALTIME_TIMESTAMP":"1798803416388074","SYSLOG_IDENTIFIER":"aa00aa00aa00","_SYSTEMD_UNIT":"docker.service","__MONOTONIC_TIMESTAMP":"1000062","_EXE":"/usr/sbin/dockerd","_SYSTEMD_SLICE":"system.slice","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=4303e;b=00112233445566778899aabbccddeeff;m=1;t=664008ea791f8;x=1","CONTAINER_LOG_ORDINAL":"28","_GID":"0","CONTAINER_ID":"aa00aa00aa00","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","IMAGE_NAME":"nginx:1.30-alpine","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","__SEQNUM":"67","CONTAINER_TAG":"aa00aa00aa00","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_RUNTIME_SCOPE":"system","PRIORITY":"6","_HOSTNAME":"web01","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","_BOOT_ID":"00112233445566778899aabbccddeeff","_COMM":"dockerd","_CAP_EFFECTIVE":"1ffffffffff","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.388038229Z","_SYSTEMD_CGROUP":"/system.slice/docker.service","MESSAGE":"saw 203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\"","_PID":"1019","CONTAINER_NAME":"shop-web-1"}
+  @timestamp = 2027-01-01T11:36:56.388088Z
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "nginx:1.30-alpine"
+  attributes[container.name] = "shop-web-1"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[message] = "saw 203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\""
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+
+{"_TRANSPORT":"journal","_UID":"0","__REALTIME_TIMESTAMP":"1798803416388088","_MACHINE_ID":"0123456789abcdef0123456789abcdef","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_SOURCE_REALTIME_TIMESTAMP":"1798803416388074","SYSLOG_IDENTIFIER":"aa00aa00aa00","_SYSTEMD_UNIT":"docker.service","__MONOTONIC_TIMESTAMP":"1000062","_EXE":"/usr/sbin/dockerd","_SYSTEMD_SLICE":"system.slice","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=4403e;b=00112233445566778899aabbccddeeff;m=1;t=664008ea791f8;x=1","CONTAINER_LOG_ORDINAL":"28","_GID":"0","CONTAINER_ID":"aa00aa00aa00","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","__SEQNUM":"68","CONTAINER_TAG":"aa00aa00aa00","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_RUNTIME_SCOPE":"system","PRIORITY":"6","_HOSTNAME":"web01","CONTAINER_ID_FULL":"aa00aa00aa000000000000000000000000000000000000000000000000000000","_BOOT_ID":"00112233445566778899aabbccddeeff","_COMM":"dockerd","_CAP_EFFECTIVE":"1ffffffffff","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.388038229Z","_SYSTEMD_CGROUP":"/system.slice/docker.service","MESSAGE":"203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\"","_PID":"1019"}
+  @timestamp = 2027-01-01T11:36:56.388088Z
+  process.name = "aa00aa00aa00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "informational"
+  attributes[message] = "203.0.113.9 - - [01/Jan/2027:11:36:56 +0000] \"GET /index.html?id=1&name=a%20b HTTP/1.1\" 200 896 \"-\" \"try \\x221\\x22\" \"-\""
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
+
+{"__REALTIME_TIMESTAMP":"1798803416405156","_SYSTEMD_UNIT":"caddy.service","_RUNTIME_SCOPE":"system","_TRANSPORT":"stdout","PRIORITY":"3","_HOSTNAME":"web01","_GID":"0","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=45040;b=00112233445566778899aabbccddeeff;m=1;t=664008ea7d4a4;x=1","_SYSTEMD_SLICE":"system.slice","__MONOTONIC_TIMESTAMP":"1000064","_SYSTEMD_CGROUP":"/system.slice/caddy.service","_SOURCE_REALTIME_TIMESTAMP":"1798803416405049","_UID":"996","MESSAGE":"{\"level\":\"info\",\"ts\":1798803416.4048805,\"logger\":\"http.log.access.log0\",\"msg\":\"handled request\",\"request\":{\"remote_ip\":\"203.0.113.9\",\"remote_port\":\"48088\",\"client_ip\":\"203.0.113.9\",\"proto\":\"HTTP/1.1\",\"method\":\"GET\",\"host\":\"shop.example:8080\",\"uri\":\"/index.html?id=1&name=a%20b\",\"headers\":{\"User-Agent\":[\"try \\\"1\\\"\"],\"Accept\":[\"*/*\"]}},\"bytes_read\":0,\"user_id\":\"\",\"duration\":0.000093681,\"size\":2,\"status\":200,\"resp_headers\":{\"Content-Type\":[\"text/plain; charset=utf-8\"],\"Server\":[\"Caddy\"]}}","__SEQNUM":"69","_EXE":"/usr/bin/caddy","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","_PID":"1019","_CAP_EFFECTIVE":"1ffffffffff","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_CMDLINE":"/usr/bin/caddy run --environ --config /etc/caddy/Caddyfile","_COMM":"caddy","_BOOT_ID":"00112233445566778899aabbccddeeff","_MACHINE_ID":"0123456789abcdef0123456789abcdef","SYSLOG_IDENTIFIER":"caddy"}
+  @timestamp = 2027-01-01T11:36:56.405156Z
+  event.category = "web"
+  event.action = "http_request"
+  event.outcome = "success"
+  source.ip = 203.0.113.9
+  source.port = 48088
+  process.name = "caddy"
+  process.pid = 1019
+  process.executable = "/usr/bin/caddy"
+  process.command_line = "/usr/bin/caddy run --environ --config /etc/caddy/Caddyfile"
+  attributes[http.request.method] = "GET"
+  attributes[http.response.body.bytes] = "2"
+  attributes[http.response.status_code] = "200"
+  attributes[http.version] = "1.1"
+  attributes[journald.uid] = "996"
+  attributes[log.syslog.severity.name] = "error"
+  attributes[systemd.transport] = "stdout"
+  attributes[systemd.unit] = "caddy.service"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
+  attributes[url.domain] = "shop.example"
+  attributes[url.path] = "/index.html"
+  attributes[url.query] = "id=1&name=a%20b"
+  attributes[user_agent.original] = "try \"1\""
+
+{"__REALTIME_TIMESTAMP":"1798803416405156","_SYSTEMD_UNIT":"docker.service","_RUNTIME_SCOPE":"system","_TRANSPORT":"journal","PRIORITY":"3","CONTAINER_TAG":"cc00cc00cc00","_HOSTNAME":"web01","CONTAINER_NAME":"proxy","_GID":"0","CONTAINER_ID":"cc00cc00cc00","__CURSOR":"s=fedcba9876543210fedcba9876543210;i=46040;b=00112233445566778899aabbccddeeff;m=1;t=664008ea7d4a4;x=1","IMAGE_NAME":"caddy:2-alpine","_SYSTEMD_SLICE":"system.slice","__MONOTONIC_TIMESTAMP":"1000064","_SYSTEMD_CGROUP":"/system.slice/docker.service","_SOURCE_REALTIME_TIMESTAMP":"1798803416405049","_UID":"0","MESSAGE":"{\"level\":\"info\",\"ts\":1798803355.7,\"msg\":\"serving initial configuration\"}","CONTAINER_LOG_EPOCH":"0000000000000000000000000000000000000000000000000000000000000000","__SEQNUM":"70","_EXE":"/usr/sbin/dockerd","SYSLOG_TIMESTAMP":"2027-01-01T11:36:56.405000186Z","_SYSTEMD_INVOCATION_ID":"00000000000000000000000000000000","_PID":"1019","CONTAINER_LOG_ORDINAL":"15","CONTAINER_ID_FULL":"cc00cc00cc000000000000000000000000000000000000000000000000000000","_CAP_EFFECTIVE":"1ffffffffff","__SEQNUM_ID":"fedcba9876543210fedcba9876543210","_CMDLINE":"/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock","_COMM":"dockerd","_BOOT_ID":"00112233445566778899aabbccddeeff","_MACHINE_ID":"0123456789abcdef0123456789abcdef","SYSLOG_IDENTIFIER":"cc00cc00cc00"}
+  @timestamp = 2027-01-01T11:36:56.405156Z
+  process.name = "cc00cc00cc00"
+  process.pid = 1019
+  process.executable = "/usr/sbin/dockerd"
+  process.command_line = "/usr/sbin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock"
+  attributes[container.image.name] = "caddy:2-alpine"
+  attributes[container.name] = "proxy"
+  attributes[journald.uid] = "0"
+  attributes[log.syslog.severity.name] = "error"
+  attributes[message] = "{\"level\":\"info\",\"ts\":1798803355.7,\"msg\":\"serving initial configuration\"}"
+  attributes[systemd.transport] = "journal"
+  attributes[systemd.unit] = "docker.service"
 

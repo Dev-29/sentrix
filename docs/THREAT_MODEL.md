@@ -99,8 +99,9 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 
 | | Threat | Answer | Shown by |
 |---|---|---|---|
-| S | A line looks like one from another program, or a name in it looks like the rest of a message | The parsers read each format from the side that the program controls. What stays unclear is marked `partial` | `TestLinuxAuthResistsForgery`, `TestAuditNamesStayNames`, `TestWindowsLogCleared`, `TestParseSyslogKeepsTheHeader` |
+| S | A line looks like one from another program, or a name in it looks like the rest of a message | The parsers read each format from the side that the program controls. What stays unclear is marked `partial` | `TestLinuxAuthResistsForgery`, `TestAuditNamesStayNames`, `TestWindowsLogCleared`, `TestParseSyslogKeepsTheHeader`, `TestApacheAccess`, `TestWebServersInTheJournal` |
 | S | A line sets fields that the SIEM decides, such as the agent's ID | The parsers can't set them | `TestJSON`, `TestLookupAttributes` |
+| T | An attack is written in another way, so that no rule finds it | Rules for web servers compare an address after it was decoded, which can't be longer than the original. Other ways remain, and [RULES.md](RULES.md#what-the-starter-rules-find) lists those that are known | `TestDecodedAddress`, `TestWebRequests` |
 | T | A value becomes a part of an SQL statement | Values are bound as parameters. Names of fields come from a fixed list | `TestHostileFilterValuesAreData`, `TestRuleValuesAreData`, `TestValuesStayOutOfTheSQL`, `TestLookupRejectsColumnNamesAndSQL` |
 | T | A value runs as a script in the browser | Text is only ever text, and the page's policy forbids foreign scripts | `TestInterface` |
 | T | A value controls the terminal, or adds lines to the output | Control characters are replaced | `TestPrintableIsSafeForATerminal`, `TestHostileValueStaysOnOneLine` |
@@ -108,7 +109,7 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 | T | A line claims a time that hides it, or has it deleted soon | A time that can't be true is replaced and flagged | `TestEventTime` |
 | R | A line is changed or lost because no parser understands it | It is stored as it came, and marked | `TestNormaliseKeepsWhatDidNotParse`, `TestBatchKeepsRawBytes`, `TestStoresParsedFailedAndDeadLetters` |
 | I | A log holds a password, and everyone who can log in can find it | Nothing hides such text | R7 |
-| D | A line stops a parser, or takes it very long | Every parser is fuzzed, and attributes are limited | `FuzzSSHD`, `FuzzSudo`, `FuzzSu`, `FuzzJSON`, `FuzzNginx`, `FuzzSyslog`, `FuzzJournald`, `FuzzAudit`, `FuzzWindows`, `TestSyslogLimitsAttributes`, `TestWindowsLimits` |
+| D | A line stops a parser, or takes it very long | Every parser is fuzzed, and attributes are limited | `FuzzSSHD`, `FuzzSudo`, `FuzzSu`, `FuzzJSON`, `FuzzNginx`, `FuzzSyslog`, `FuzzJournald`, `FuzzAudit`, `FuzzWindows`, `FuzzApache`, `FuzzCaddy`, `FuzzDecodedAddress`, `TestSyslogLimitsAttributes`, `TestWindowsLimits` |
 | D | Many values, or strange ones, stop a rule or cause a flood of alerts | A rule stops only itself. An attack that goes on stays one alert, and the matches of a run are limited | `TestHostileGroupValuesDontStopARule`, `TestBrokenRuleDoesntStopOthers`, `TestLongAttackIsOneAlert`, `TestLimits`, R8 |
 
 ## 5. Browsers to the API
@@ -183,7 +184,7 @@ Outsiders write into logs whatever they like: the name in a failed login is thei
 | R4 | An intruder can fill the queue with junk, or the disk of the databases. Other agents then have to wait, and they keep their events for as long as their buffers have room | The alert "Events are not stored as fast as they arrive" says so. Revoke the agent that the page "Health" shows as the busiest |
 | R5 | Someone who can reach the port for enrolment can keep new agents from enrolling | It is needed only while you add hosts. Let only their network reach it |
 | R6 | Syslog isn't authenticated. Without TLS it isn't encrypted, and over UDP the sender can be forged | Many devices can't do better. Use TLS where possible, and a network that only the devices can reach |
-| R7 | Logs can hold secrets, for example a password that was typed as the user name, or in a command or script if Windows records those. With Sysmon, they also say which websites people visit | Raw lines are evidence and never changed. Give accounts only to people who may see that, and change such a password |
+| R7 | Logs can hold secrets, for example a password that was typed as the user name, or in a command or script if Windows records those. With Sysmon, they also say which websites people visit, and with the log of a web server, what visitors searched for and which tokens were in an address | Raw lines are evidence and never changed. Give accounts only to people who may see that, and change such a password |
 | R8 | An outsider can cause many alerts, for example by attacking from many addresses | Each address is an alert of its own. Suppressions and the risk score help to find the important ones |
 | R9 | Viewers and analysts can do without one-time codes | It is set up for one person at a time, and the spec asks for it only for admins. The page "Users" shows who has them |
 | R10 | The server's certificate comes from its own CA, which browsers don't know. People who are used to clicking the warning away won't notice an attacker | The installation prints the certificate's fingerprint, so that you can compare it. For more users, give `api.cert_file` a certificate that your browsers trust already. Don't add the SIEM's CA to browsers: whoever gets its key could then pose as any website |

@@ -9,6 +9,7 @@
   attributes[http.response.body.bytes] = "3"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
   attributes[url.path] = "/"
   attributes[user_agent.original] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
 
@@ -22,6 +23,7 @@
   attributes[http.response.body.bytes] = "3"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/index.html?id=1&name=a b"
   attributes[url.path] = "/index.html"
   attributes[url.query] = "id=1&name=a%20b"
   attributes[user_agent.original] = "curl/8.23.0"
@@ -36,6 +38,7 @@
   attributes[http.response.body.bytes] = "169"
   attributes[http.response.status_code] = "301"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/old"
   attributes[url.path] = "/old"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -49,6 +52,7 @@
   attributes[http.response.body.bytes] = "157"
   attributes[http.response.status_code] = "502"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/err"
   attributes[url.path] = "/err"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -63,6 +67,7 @@
   attributes[http.response.body.bytes] = "2"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -77,6 +82,7 @@
   attributes[http.response.body.bytes] = "179"
   attributes[http.response.status_code] = "401"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -90,6 +96,7 @@
   attributes[http.response.body.bytes] = "179"
   attributes[http.response.status_code] = "401"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -104,6 +111,7 @@
   attributes[http.response.body.bytes] = "179"
   attributes[http.response.status_code] = "401"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -118,6 +126,7 @@
   attributes[http.response.body.bytes] = "179"
   attributes[http.response.status_code] = "401"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -131,6 +140,7 @@
   attributes[http.response.body.bytes] = "3"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
   attributes[url.path] = "/"
   attributes[user_agent.original] = "evil\\x22 200 1 \\x22-\\x22 \\x22x\\x1B[31m\\xFF\\x5C"
 
@@ -144,6 +154,7 @@
   attributes[http.response.body.bytes] = "157"
   attributes[http.response.status_code] = "400"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/../../etc/passwd?q=<script>alert(1)</script>"
   attributes[url.path] = "/../../etc/passwd"
   attributes[url.query] = "q=<script>alert(1)</script>"
 
@@ -157,6 +168,7 @@
   attributes[http.response.body.bytes] = "157"
   attributes[http.response.status_code] = "400"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/a b c"
   attributes[url.path] = "/a b c"
 
 203.0.113.9 - - [29/Dec/2026:06:13:20 +0000] "\x16\x03\x01\x02\x00\x01\x00" 400 157 "-" "-"
@@ -177,6 +189,7 @@
   attributes[http.request.method] = "GET"
   attributes[http.response.body.bytes] = "169"
   attributes[http.response.status_code] = "301"
+  attributes[url.decoded] = "/old09"
   attributes[url.path] = "/old09"
 
 203.0.113.9 - - [29/Dec/2026:06:13:20 +0000] "" 400 0 "-" "-"
@@ -198,6 +211,7 @@
   attributes[http.response.body.bytes] = "0"
   attributes[http.response.status_code] = "400"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/slow"
   attributes[url.path] = "/slow"
 
 203.0.113.9 - - [29/Dec/2026:06:13:20 +0000] "PRI * HTTP/2.0" 400 157 "-" "-"
@@ -210,6 +224,7 @@
   attributes[http.response.body.bytes] = "157"
   attributes[http.response.status_code] = "400"
   attributes[http.version] = "2.0"
+  attributes[url.decoded] = "*"
   attributes[url.path] = "*"
 
 203.0.113.9 - - [29/Dec/2026:06:13:20 +0000] "OPTIONS * HTTP/1.1" 400 157 "-" "-"
@@ -222,6 +237,7 @@
   attributes[http.response.body.bytes] = "157"
   attributes[http.response.status_code] = "400"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "*"
   attributes[url.path] = "*"
 
 unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23.0"
@@ -234,6 +250,7 @@ unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
   attributes[source.address] = "unix:"
+  attributes[url.decoded] = "/sock"
   attributes[url.path] = "/sock"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -248,6 +265,7 @@ unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23
   attributes[http.response.body.bytes] = "2"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -262,6 +280,7 @@ unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23
   attributes[http.response.body.bytes] = "179"
   attributes[http.response.status_code] = "401"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/secret/"
   attributes[url.path] = "/secret/"
   attributes[user_agent.original] = "curl/8.23.0"
 
@@ -276,6 +295,7 @@ unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23
   attributes[http.response.body.bytes] = "3"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
   attributes[url.path] = "/"
   attributes[user_agent.original] = "evil\\x22 200 1 \\x22-\\x22 \\x22x\\x1B[31m\\xFF\\x5C"
 
@@ -289,5 +309,6 @@ unix: - - [29/Dec/2026:06:13:20 +0000] "GET /sock HTTP/1.1" 200 3 "-" "curl/8.23
   attributes[http.response.body.bytes] = "3"
   attributes[http.response.status_code] = "200"
   attributes[http.version] = "1.1"
+  attributes[url.decoded] = "/"
   attributes[url.path] = "/"
 

@@ -34,6 +34,12 @@ func journaldEntry(e envelope.Envelope) (schema.Event, error) {
 	}
 	ev := schema.Event{ProcessName: cmp.Or(fields["SYSLOG_IDENTIFIER"], fields["_COMM"])}
 	understood := journaldGenuine(fields, ev.ProcessName) && authMessage(&ev, strings.TrimLeft(fields["MESSAGE"], " "))
+	// Docker says which container an entry is from. Others could write these fields too.
+	container := fields["_UID"] == "0" && fields["_TRANSPORT"] == "journal" && fields["CONTAINER_NAME"] != ""
+	isRequest := false
+	if container || fields["_SYSTEMD_UNIT"] == "caddy.service" {
+		isRequest = webMessage(&ev, fields["MESSAGE"])
+	}
 	if !complete || !understood && authPrograms[ev.ProcessName] {
 		ev.ParseStatus = schema.ParsePartial
 	}
@@ -51,7 +57,13 @@ func journaldEntry(e envelope.Envelope) (schema.Event, error) {
 		ev.Attributes = map[string]string{}
 	}
 	for field, name := range journaldAttributes {
-		setPresent(ev.Attributes, name, fields[field])
+		if name != "message" || !isRequest { // whose parts are attributes already
+			setPresent(ev.Attributes, name, fields[field])
+		}
+	}
+	if container {
+		setPresent(ev.Attributes, "container.name", fields["CONTAINER_NAME"])
+		setPresent(ev.Attributes, "container.image.name", fields["IMAGE_NAME"])
 	}
 	if n := parseUint[uint16](fields["SYSLOG_FACILITY"]); n != nil && int(*n) < len(syslogFacilities) {
 		ev.Attributes["log.syslog.facility.name"] = syslogFacilities[*n]
@@ -60,6 +72,22 @@ func journaldEntry(e envelope.Envelope) (schema.Event, error) {
 		ev.Attributes["log.syslog.severity.name"] = syslogSeverities[*n]
 	}
 	return ev, nil
+}
+
+// webMessage reads what web servers in containers, and Caddy as a service, write to the
+// journal. Only a whole line of an access log is a request.
+func webMessage(ev *schema.Event, text string) bool {
+	parse := apacheAccess // knows the lines of nginx too
+	if strings.HasPrefix(text, "{") {
+		parse = caddyAccess
+	}
+	request, err := parse(envelope.Envelope{Raw: []byte(text)})
+	if err != nil || request.SourceIP == nil { // other text can stand in front of a line
+		return false
+	}
+	request.ProcessName = ev.ProcessName
+	*ev = request
+	return true
 }
 
 // authPrograms run with more rights than the user who started them, and journald

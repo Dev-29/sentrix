@@ -62,11 +62,39 @@ func TestSigmaDetection(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, want := text(rule.counted.where), "((source_type=nginx.access) and "+tc.want+")"; got != want {
+			if got, want := text(rule.counted.where), "((event.category=web) and "+tc.want+")"; got != want {
 				t.Errorf("got  %s\nwant %s", got, want)
 			}
 			if rule.Format != FormatSigma || rule.minCount != 1 || rule.window != sigmaWindow || !rule.partialGroups {
 				t.Errorf("rule: %+v", rule)
+			}
+		})
+	}
+}
+
+// Rules from the public collection use the names in the logs of IIS.
+func TestSigmaForWebServers(t *testing.T) {
+	anywhere := func(value string) string {
+		return fmt.Sprintf("(attributes.url.decoded~%[1]s or attributes.url.path~%[1]s or attributes.url.query~%[1]s or attributes.http.request.referrer~%[1]s or attributes.user_agent.original~%[1]s)", value)
+	}
+	for name, tc := range map[string]struct{ detection, want string }{
+		"address": {"s: {cs-uri-query|contains: a}", "(attributes.url.decoded~a or attributes.url.path~a or attributes.url.query~a)"},
+		"parts of a request": {
+			"s: {cs-method: POST, sc-status: 200, cs-uri-stem|endswith: .php, cs-user-agent|startswith: a, cs-referer: b, cs-host: c, cs-username: d, c-ip|cidr: 10.0.0.0/8}",
+			"(attributes.http.request.method=POST and attributes.http.response.status_code=200 and attributes.url.path$.php and attributes.user_agent.original^a and " +
+				"attributes.http.request.referrer=b and attributes.url.domain=c and user.name=d and source.ipin10.0.0.0/8)"},
+		"own names":                 {"s: {attributes.url.decoded|contains: a}", "attributes.url.decoded~a"},
+		"each text in one of them":  {"s: {cs-uri|contains|all: [a, b]}", "((attributes.url.decoded~a or attributes.url.path~a or attributes.url.query~a) and (attributes.url.decoded~b or attributes.url.path~b or attributes.url.query~b))"},
+		"texts without a field":     {"s: [a, '*b*']", "(" + anywhere("a") + " or " + anywhere("b") + ")"},
+		"texts and a block of them": {"s: [a, {cs-method: GET}]", "(" + anywhere("a") + " or attributes.http.request.method=GET)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule, err := Parse([]byte(sigmaRule(tc.detection + "\ncondition: s")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := text(rule.counted.where), "((event.category=web) and "+tc.want+")"; got != want {
+				t.Errorf("got  %s\nwant %s", got, want)
 			}
 		})
 	}
@@ -241,7 +269,13 @@ author: "a\nb"`, 1), "author must be one line"},
 		"empty value":         {sigmaRule("s: {user.name: ''}\ncondition: s"), "null and empty"},
 		"empty list":          {sigmaRule("s: {user.name: []}\ncondition: s"), "nothing to compare"},
 		"empty selection":     {sigmaRule("s: {}\ncondition: s"), "nothing to compare"},
-		"keywords":            {sigmaRule("s: [a, b]\ncondition: s"), "keyword searches"},
+		"keywords":            {windowsRule("service: security", "s: [a, b]"), "keyword searches"},
+		"keywords in native":  {threshold("{user.name: a}", "[a, b]"), "keyword searches"},
+		"empty keyword":       {sigmaRule("s: [a, '']\ncondition: s"), "null and empty"},
+		"list as a keyword":   {sigmaRule("s: [a, [b]]\ncondition: s"), "want a value"},
+		"no name":             {sigmaRule("s: {'': a}\ncondition: s"), `unknown field ""`},
+		"only a modifier":     {sigmaRule("s: {'|contains': a}\ncondition: s"), `unknown field ""`},
+		"cookies":             {sigmaRule("s: {cs-cookie|contains: a}\ncondition: s"), `unknown field "cs-cookie"`},
 		"wildcard inside":     {sigmaRule("s: {raw: 'a*b'}\ncondition: s"), "wildcards are supported only"},
 		"question mark":       {sigmaRule("s: {raw: 'a?'}\ncondition: s"), "wildcards are supported only"},
 		"only a wildcard":     {sigmaRule("s: {raw: '*'}\ncondition: s"), "fits everything"},

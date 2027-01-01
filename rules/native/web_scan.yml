@@ -1,12 +1,16 @@
 id: 1c3c3c76-6ab6-4b06-bb11-f827fe1bee6a
 title: Web scan
 description: >
-  An address causes at least 100 HTTP errors within 5 minutes, as tools do that search for files and
-  weaknesses. Behind a proxy all requests have the proxy's address, unless nginx uses its real_ip module.
+  An address asks for at least 20 different pages that don't exist or aren't allowed within 5 minutes, as tools do
+  that search for files and weaknesses. Behind a proxy all requests have the proxy's address, unless the web server
+  takes the visitor's address from it (real_ip in nginx, mod_remoteip in Apache, trusted_proxies in Caddy).
 level: low
 type: threshold
 group_by: [source.ip, host.name]
 window: 5m
-where: { event.category: web, event.outcome: failure }
-min_count: 100
+where:
+  event.category: web
+  attributes.http.response.status_code: [400, 401, 403, 404, 405, 410]
+distinct: attributes.url.path
+min_count: 20
 tags: [attack.reconnaissance, attack.t1595.003]

@@ -237,12 +237,27 @@ If the whole server is down it can't tell you, so [watch it from another system]
 
 ## 8. Collect more
 
-**Log files.** Add them to `inputs` in `/etc/siem-agent/agent.json` on the host, for example for nginx:
+**Web servers.** With the log of nginx, Apache or Caddy, the SIEM sees who looks for weaknesses in your website: SQL injection, attack tools, guessed passwords and files that nobody should get. Tick "Also its web server"
+under "Add an agent", or simply add `--web` to the command. This also works on a computer that has the agent already, and then it needs no token:
+
+```sh
+sudo sh sentrix-agent-linux.sh --web
+```
+
+For web servers in containers, Docker has to write to the journal. Put this into `/etc/docker/daemon.json`, restart Docker, and create the containers again, for example with `docker compose up -d --force-recreate`:
+
+```json
+{"log-driver": "journald"}
+```
+
+[Watch a web server](../README.md#watch-a-web-server) says more about it, also what this can't see.
+
+**Other log files.** Add them to `inputs` in `/etc/siem-agent/agent.json` on the host, for example for an application:
 
 ```json
 "inputs": [
   {"type": "journald"},
-  {"path": "/var/log/nginx/access.log", "source_type": "nginx.access", "timezone": "UTC"}
+  {"path": "/var/log/shop/events.log", "source_type": "json", "timezone": "UTC"}
 ]
 ```
 

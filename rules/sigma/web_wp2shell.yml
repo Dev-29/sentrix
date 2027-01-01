@@ -1,0 +1,23 @@
+title: Web shell of wp2shell opened in WordPress
+id: 9e1550ac-5313-4e52-9363-9d32330fe11d
+status: test
+description: >
+  Somebody opened the plugin that the attack tool wp2shell installs after it has broken into WordPress
+  (CVE-2026-63030), and the web server answered with content. Through this plugin, they can run any command.
+  Disconnect the host, and look for other accounts of administrators and for new files.
+date: 2027-01-01
+references:
+  - https://labs.eye.security/wp2shell-defenders-guide/
+tags:
+  - attack.persistence
+  - attack.t1505.003
+logsource:
+  category: webserver
+detection:
+  selection:
+    attributes.url.decoded|contains: '/wp-content/plugins/wp2shell'
+    attributes.http.response.status_code: 200
+  condition: selection
+falsepositives:
+  - Unlikely
+level: critical
