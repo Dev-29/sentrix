@@ -14,7 +14,12 @@ $failed = 0
 function global:Note([string] $What) { $global:calls.Add($What) }
 function global:Get-Service {
     param($Name, $ErrorAction)
-    if ($Name -like 'Sysmon*') { if ($global:sysmon) { [pscustomobject]@{ Name = 'Sysmon'; Status = 'Running' } }; return }
+    if ($Name -like 'Sysmon*') {
+        # The part of Windows brings a service that is turned off until sysmon -i
+        if ($global:sysmon) { [pscustomobject]@{ Name = 'Sysmon'; StartType = 'Automatic' } }
+        elseif ($global:feature -in 'Enabled', 'DisablePending') { [pscustomobject]@{ Name = 'Sysmon'; StartType = 'Disabled' } }
+        return
+    }
     if ($global:service) { [pscustomobject]@{ Name = $Name; Status = $global:service } }
 }
 function global:New-Service { param($Name, $DisplayName, $StartupType, $Description, $BinaryPathName) Note "create service: $BinaryPathName"; $global:service = 'Stopped' }
@@ -250,6 +255,15 @@ try {
     $global:feature = 'Enabled'; $global:sysmon = (Get-FileHash "$package/sysmon.xml").Hash
     Install -MoreLogging -Sysmon
     Assert 'an admin has loaded our settings by hand' ($code -eq 0 -and $output -like $works -and (At 'sysmon -? *') -lt 0)
+
+    New-Computer
+    $global:feature = 'DisablePending'; $global:sysmon = (Get-FileHash "$package/sysmon.xml").Hash
+    Install -MoreLogging -Sysmon
+    Assert 'turned off, but not restarted yet' ($code -eq 0 -and $output -like $works -and (At 'turn on Sysmon*') -ge 0 -and (At 'sysmon -? *') -lt 0)
+    New-Computer
+    $global:feature = 'Enabled'
+    Install -MoreLogging -Sysmon
+    Assert 'turned on, but never set up' ($code -eq 0 -and $output -like $works -and (At 'turn on*') -lt 0 -and (At "sysmon -i $package/sysmon.xml") -ge 0)
 
     # A Sysmon that someone else set up, and a Windows without it
     foreach ($case in @(

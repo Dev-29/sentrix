@@ -2,7 +2,7 @@ title: Sysmon stopped or its settings changed
 id: 3c9ba91e-f85b-489a-8568-c3e25b47915c
 status: test
 description: >
-  Someone stopped Sysmon, gave it other settings, or its driver doesn't answer any more. Intruders do that to hide what comes next.
+  Someone stopped or removed Sysmon, gave it other settings, or its driver doesn't answer any more. Intruders do that to hide what comes next.
   Loading the settings that come with Sentrix raises no alert. Removing Sysmon can delete its log before the agent has read the end.
   The rule "Uninstall Sysinternals Sysmon" looks for the command that does it.
 date: 2026-12-31
@@ -24,7 +24,17 @@ detection:
   driver:
     EventID: 255
     ID: DriverCommunication
-  condition: stopped or (changed and not ours) or driver
+  # Turning off the part of Windows that Sysmon is, whether with a command or in a window,
+  # leaves nothing else: Sysmon goes on until the restart and records how its services go.
+  removed:
+    EventID: 12
+    EventType:
+      - DeleteValue
+      - DeleteKey
+    TargetObject|endswith:
+      - \Services\Sysmon\ImagePath
+      - \Services\SysmonDrv\ImagePath
+  condition: stopped or (changed and not ours) or driver or removed
 falsepositives:
-  - An administrator who changes the settings, or updates Sysmon
+  - An administrator who changes the settings, or updates or removes Sysmon
 level: high

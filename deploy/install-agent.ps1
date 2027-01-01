@@ -143,8 +143,8 @@ function Get-SysmonFeature { Get-WindowsOptionalFeature -Online | Where-Object {
 function Enable-Sysmon {
     $log = 'Microsoft-Windows-Sysmon/Operational'
     $feature = Get-SysmonFeature
-    $isThere = [bool] (Get-Service -Name 'Sysmon*')
-    if ($isThere -and (-not $feature -or $feature.State -ne 'Enabled')) {
+    $services = @(Get-Service -Name 'Sysmon*')
+    if ($services.Count -and (-not $feature -or $feature.State -like 'Disabled*')) {
         Write-Host "NOTE: there is a Sysmon already that isn't the part of Windows. It stays as it is, and the agent reads its log."
         return
     }
@@ -162,7 +162,8 @@ function Enable-Sysmon {
     # An update replaces settings that came from here, and no others. Sysmon says which it
     # uses, with their hash. The copy next to the agent tells the next update what came from here.
     $copy = Join-Path $programDir 'sysmon.xml'
-    if (-not $isThere) {
+    # The part of Windows brings a service, which is turned off until sysmon -i.
+    if (-not @($services | Where-Object { $_.StartType -ne 'Disabled' }).Count) {
         Invoke-Program 'sysmon.exe' @('-i', $sysmonSettings) | Out-Null
     } else {
         # Some programs of Sysinternals write two bytes for each character, and the second one is zero.

@@ -720,7 +720,7 @@ The package for Windows has a third file to start for that, on a new host or on 
 - **The search for devices in the network is left out,** because it was most of the connections: packets to all devices at once, and what Windows and installed programs ask a device of the local network on the ports 53, 1900 and 5353. Other programs are recorded there too.
 - **While Windows starts, Sysmon can lose events,** because more happen than it can take. It then writes an event `sysmon_error` with the numbers. No rule reports that. On the laptop it lost about 66,000 in 10 seconds: almost all were changes in the registry, before the settings chose the few to keep, but 150 were started programs.
 - **To change the settings,** edit a copy of `sysmon.xml` and load it with `sysmon -c <file>`. The SIEM reports that, as it should. A later update leaves such settings alone, but replaces those that came from Sentrix.
-- **To remove it,** run `sysmon -u` and then `Disable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart`. The SIEM reports that too.
+- **To remove it,** run `sysmon -u` and then `Disable-WindowsOptionalFeature -Online -FeatureName Sysmon -NoRestart` in PowerShell as administrator, and restart. Don't use the one with "(x86)" in its name, which doesn't find `sysmon`. The SIEM reports that Sysmon is gone, also if only the second command was used.
 - **By hand,** without the file from the package, run this in PowerShell as administrator, in a folder with `deploy/sysmon.xml`:
 
   ```powershell
@@ -785,7 +785,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10 and a full or cleared Security channel haven't been
   tested on a real Windows.
-- Sysmon was tried on that laptop only, for about an hour, and turned on by hand there. `Install with Sysmon.cmd` was tested without a real Windows only. Of the rules, five found what they should. The others were tried with invented events or some that others recorded.
+- Sysmon and `Install with Sysmon.cmd` were tried on that laptop only, with a few hours of use. A Windows without Sysmon, and one where someone else had set it up, were tested with stand-ins only. Of the rules, five found what they should. The others were tried with invented events or some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent
