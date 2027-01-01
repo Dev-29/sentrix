@@ -162,7 +162,7 @@ function Enable-Sysmon {
     # An update replaces settings that came from here, and no others. Sysmon says which it
     # uses, with their hash. The copy next to the agent tells the next update what came from here.
     $copy = Join-Path $programDir 'sysmon.xml'
-    # The part of Windows brings a service, which is turned off until sysmon -i.
+    # A service that is turned off isn't one that somebody set up.
     if (-not @($services | Where-Object { $_.StartType -ne 'Disabled' }).Count) {
         Invoke-Program 'sysmon.exe' @('-i', $sysmonSettings) | Out-Null
     } else {

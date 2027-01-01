@@ -15,7 +15,7 @@ function global:Note([string] $What) { $global:calls.Add($What) }
 function global:Get-Service {
     param($Name, $ErrorAction)
     if ($Name -like 'Sysmon*') {
-        # The part of Windows brings a service that is turned off until sysmon -i
+        # In case the part of Windows brings a service that is turned off until sysmon -i
         if ($global:sysmon) { [pscustomobject]@{ Name = 'Sysmon'; StartType = 'Automatic' } }
         elseif ($global:feature -in 'Enabled', 'DisablePending') { [pscustomobject]@{ Name = 'Sysmon'; StartType = 'Disabled' } }
         return
