@@ -785,7 +785,7 @@ before the agent had read them, or couldn't be read), `agent_eventlog_gaps_total
 - The log of auditd was tested with auditd 4.0 on Debian 13, 4.1 on Ubuntu 26.04 and 4.2 on Kali Linux. The option `--audit` of the package was tested on Debian and Ubuntu.
 - The agent for Windows has been tested on one laptop with Windows 11 only. Windows Server, Windows 10 and a full or cleared Security channel haven't been
   tested on a real Windows.
-- Sysmon and `Install with Sysmon.cmd` were tried on that laptop only, with a few hours of use. A Windows without Sysmon, and one where someone else had set it up, were tested with stand-ins only. Of the rules, five found what they should. The others were tried with invented events or some that others recorded.
+- Sysmon and `Install with Sysmon.cmd` were tried on that laptop only, with a few hours of use. A Windows without Sysmon, and one where someone else had set it up, were tested with stand-ins only. Of the rules, six found what they should. The others were tried with invented events or some that others recorded.
 - The log of Microsoft Defender was read on that laptop only, for less than an hour so far.
 - `Install with more logging.cmd` was tried on that laptop only. In the first 21 minutes it sent 1,886 events, and 1,293 of them were started programs. Most of those came from a development tool that starts another program every 2 seconds, so other hosts can differ a lot.
 - If a log is truncated and then filled again with the same first and last 256 bytes before the agent

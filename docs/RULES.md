@@ -340,7 +340,7 @@ The other 22 need [Sysmon](../README.md#record-more-with-sysmon). Only "Uninstal
 | Uninstall Sysinternals Sysmon | high |
 | Wdigest Enable UseLogonCredential | high |
 
-"Sysmon stopped or its settings changed" isn't from the collection. For 9 of the 22, the Sigma project has a recorded event, and each finds its own. All were tried with invented events. On a real laptop, four of the 22 and "Sysmon stopped or its settings changed" found harmless tests, and none raised a false alert in the first half hour. Known limits:
+"Sysmon stopped or its settings changed" isn't from the collection. For 9 of the 22, the Sigma project has a recorded event, and each finds its own. All were tried with invented events. On a real laptop, five of the 22 and "Sysmon stopped or its settings changed" found harmless tests, and none raised a false alert in a few hours of use. Known limits:
 
 - **They see what [deploy/sysmon.xml](../deploy/sysmon.xml) records,** and nothing else. It would record 42 of the 49 attacks on the registry that the Sigma project has recorded, but only 10 of the 28 with new files: most of those write to places where ordinary programs write all the time. Of the connections, it leaves out the [search for devices](../README.md#record-more-with-sysmon) in the local network.
 - **Names of computers in connections stay empty** (`DestinationHostname`), because Sysmon would have to ask for each one. Rules that need them find nothing. The names are in the DNS queries.
