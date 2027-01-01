@@ -70,7 +70,7 @@ make release
 ls dist/sentrix-*.tar.gz
 ```
 
-**Check:** the last command shows one file, such as `dist/sentrix-v1.6.0.tar.gz`. It has everything that the server and the agents need. If you built
+**Check:** the last command shows one file, such as `dist/sentrix-v1.7.0.tar.gz`. It has everything that the server and the agents need. If you built
 it on another computer, copy it to your home directory on the server:
 
 ```
@@ -245,6 +245,8 @@ sudo sh sentrix-agent-linux.sh --web
 ```
 
 With `--audit --web`, the SIEM also reports when an attack seems to have worked: if the web server starts programs that attackers use, or writes a new PHP file. Restart the web server once after that.
+
+If the script doesn't know `--web`, it is from before version 1.7.0: download the package again on the page "Agents".
 
 For web servers in containers, Docker has to write to the journal. Put this into `/etc/docker/daemon.json`, restart Docker, and create the containers again, for example with `docker compose up -d --force-recreate`:
 
